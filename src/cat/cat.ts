@@ -279,6 +279,21 @@ export class Cat {
   private pivotBlocked = 0;
   private headSide = 0;
   private headRel = 0;
+  private lastDt = 1 / 120;
+  /**
+   * 고개 움직임 (몸 기준 좌우 hy·위아래 hp, rad): 목표로 가는 용수철(조금 덜 감쇠 → 살짝 지나쳤다 돌아옴).
+   * 새로 볼 곳이 생기면 귀가 먼저 돌고 고개는 0.1~0.18초 뒤에, 크게 돌 땐 반쯤 돌고 잠깐 멈췄다가 마저 돈다
+   */
+  private readonly hm = {
+    y: 0, vy: 0, p: 0, vp: 0, // 지금 각도·속도
+    ty: 0, tp: 0, // 용수철 목표
+    py: 0, pp: 0, // 다음에 볼 곳 (지연 뒤 목표가 된다)
+    delay: 0, split: false, pause: 0,
+    roll: 0, vroll: 0, troll: 0, rollIn: 0,
+    earY: 0, vEarY: 0, earAim: 0,
+    twitch: [0, 0], twitchT: [3, 5], twitchSign: [1, 1],
+    noiseT: 0, ph: [Math.random() * 6, Math.random() * 6, Math.random() * 6, Math.random() * 6],
+  };
   private pathLen: number[] = [];
   private pathS = 0;
   private pathIdx = 0;
@@ -791,6 +806,7 @@ export class Cat {
 
   update(dt: number) {
     this.time += dt;
+    this.lastDt = dt;
     if (this.jump) {
       this.jump.update(dt);
     } else if (this.sit) {
@@ -2381,12 +2397,109 @@ export class Cat {
     return damp(7, dt); // 가만히 있을 땐 휙 돌아본다
   }
 
+  /**
+   * 고개 각도 목표 → 실제 각도. 기계처럼 일정하게 다가가지 않고:
+   *  - 새로 볼 곳(10° 넘게 바뀜)이 생기면 귀가 먼저 그쪽으로, 고개는 0.1~0.18초 뒤에 출발
+   *  - 용수철(감쇠비 0.62): 천천히 출발해 빨라졌다가 약 5% 지나쳐 멈춘다
+   *  - 57° 넘게 돌아야 하면 55% 만 돌고 0.1~0.25초 멈췄다가 마저
+   *  - 멈춰 있을 땐 아주 작게 흔들리고(±1~2°), 가만히 볼 땐 가끔 고개를 10~15° 갸웃
+   */
+  private headMotion(ty: number, tp: number, dt: number) {
+    const h = this.hm;
+    const idle = this.speed < 0.05 && !this.jump;
+    if (Math.abs(ty - h.py) > 0.17 || Math.abs(tp - h.pp) > 0.17) {
+      // 새로 볼 곳 — 귀가 먼저
+      h.earAim = ty;
+      if (idle) {
+        h.delay = 0.1 + Math.random() * 0.08;
+        // 가만히 볼 때 가끔 갸웃 (보기 시작하고 0.8초쯤 뒤)
+        h.troll = 0;
+        h.rollIn = Math.random() < 0.3 ? 0.8 + Math.random() * 0.6 : -1;
+      }
+    } else h.earAim = lerp(h.earAim, ty, damp(6, dt));
+    h.py = ty;
+    h.pp = tp;
+    if (h.delay > 0) h.delay -= dt;
+    else if (h.pause > 0) h.pause -= dt;
+    else if (h.split) {
+      // 반쯤 돌고 멈췄다 — 거의 섰으면 잠깐 쉬고 마저 돈다
+      if (Math.abs(h.vy) < 0.4) {
+        h.split = false;
+        h.pause = 0.1 + Math.random() * 0.15;
+      }
+    } else {
+      if (idle && Math.abs(h.py - h.y) > 1.0) {
+        h.ty = h.y + (h.py - h.y) * 0.55;
+        h.split = true;
+      } else h.ty = h.py;
+      h.tp = h.pp;
+    }
+    // 용수철 (걸을 땐 조금 더 단단하게 — 길을 따라가는 시선이 늦지 않게)
+    const w = idle ? 13 : 16;
+    const z = 0.62;
+    h.vy += (w * w * (h.ty - h.y) - 2 * z * w * h.vy) * dt;
+    h.vp += (w * w * (h.tp - h.p) - 2 * z * w * h.vp) * dt;
+    // 고개는 아무리 빨라도 초당 약 260° 이상 돌지 않는다
+    h.vy = clamp(h.vy, -4.5, 4.5);
+    h.vp = clamp(h.vp, -4, 4);
+    h.y = clamp(h.y + h.vy * dt, -1.2, 1.2);
+    h.p = clamp(h.p + h.vp * dt, -1.05, 0.65);
+    // 갸웃
+    if (h.rollIn > 0) {
+      h.rollIn -= dt;
+      if (h.rollIn <= 0) h.troll = (Math.random() < 0.5 ? -1 : 1) * (0.17 + Math.random() * 0.1);
+    }
+    if (!idle) h.troll = 0;
+    h.vroll += (36 * (h.troll - h.roll) - 2 * 0.8 * 6 * h.vroll) * dt;
+    h.roll += h.vroll * dt;
+    // 아주 작은 흔들림 (서로 다른 박자의 사인 두 개씩 — 멈춰 있을 때 더)
+    h.noiseT += dt;
+    const n = h.noiseT;
+    const amp = idle ? 1 : 0.35;
+    const ny = amp * (0.018 * Math.sin(0.7 * n + h.ph[0]) + 0.009 * Math.sin(1.9 * n + h.ph[1]));
+    const np = amp * (0.012 * Math.sin(0.9 * n + h.ph[2]) + 0.006 * Math.sin(2.4 * n + h.ph[3]));
+    return { rel: h.y + ny, pitch: h.p + np, roll: h.roll };
+  }
+
+  /**
+   * 귀: 볼 곳 쪽으로 고개보다 먼저 돈다 (귓바퀴를 세로축으로 비틂). 가끔 한쪽 귀만 톡 까딱.
+   * 뼈 로컬 Y = 귀 방향, +각 = 귓구멍이 왼쪽으로
+   */
+  private solveEars() {
+    const h = this.hm;
+    const dt = this.lastDt;
+    const target = clamp((h.earAim - h.y) * 0.9, -0.9, 0.9);
+    h.vEarY += (30 * 30 * (target - h.earY) - 2 * 0.7 * 30 * h.vEarY) * dt;
+    h.earY += h.vEarY * dt;
+    for (let k = 0; k < 2; k++) {
+      h.twitchT[k] -= dt;
+      if (h.twitchT[k] <= 0) {
+        h.twitch[k] = 0.3;
+        h.twitchSign[k] = Math.random() < 0.5 ? -1 : 1;
+        h.twitchT[k] = 2.5 + Math.random() * 6;
+      }
+      if (h.twitch[k] > 0) h.twitch[k] = Math.max(0, h.twitch[k] - dt);
+    }
+    const names = ['ear_L_01', 'ear_R_01'];
+    for (let k = 0; k < 2; k++) {
+      const b = this.skel.bones.get(names[k]);
+      if (!b) continue;
+      const tw = h.twitch[k] > 0 ? Math.sin(((0.3 - h.twitch[k]) / 0.3) * Math.PI) * 0.45 * h.twitchSign[k] : 0;
+      // 바깥쪽 귀가 더 많이 돈다 (왼쪽을 보면 왼귀가 크게)
+      const side = k === 0 ? 1 : -1;
+      const a = h.earY * (Math.sign(h.earY) === side ? 1 : 0.6) + tw;
+      b.quaternion.copy(this.skel.restLocalQ.get(names[k])!).multiply(_qa.setFromAxisAngle(Y_AXIS, a));
+      b.updateMatrixWorld(true);
+    }
+  }
+
   private solveHead(dt: number) {
     const k = this.updateLook(dt);
     this.gaze.lerp(this.lookTarget, k);
     const N = this.neck1.getWorldPosition(_a);
-    // 시선 방향 (몸 기준 ±63° 까지만)
-    _d.subVectors(this.gaze, N);
+    // 시선 방향 (몸 기준 ±63° 까지만). 고개 목표는 볼 곳 그 자체 — 부드럽게 다가가는 건 headMotion 이 한다
+    // (예전엔 부드럽게 다가가는 시선점을 그대로 겨눠, 언제 새로 볼 곳이 생겼는지 알 수 없었다)
+    _d.subVectors(this.lookTarget, N);
     let gy = Math.atan2(_d.x, _d.z);
     // 도는 중에는 머리가 회전 방향으로 먼저 간다 (머리 → 어깨 → 엉덩이 순)
     this.headLead = lerp(this.headLead, clamp((this.yawRate + this.pivotRate) * 0.45, -0.6, 0.6), damp(8, dt));
@@ -2396,12 +2509,11 @@ export class Cat {
     if (Math.abs(raw) > 2.3 && Math.abs(spin) > 0.05 && Math.sign(raw) !== Math.sign(spin)) raw += Math.sign(spin) * Math.PI * 2;
     else if (Math.abs(raw) > 2.3 && Math.abs(spin) <= 0.05 && Math.sign(raw) !== Math.sign(this.headSide)) raw += Math.sign(this.headSide) * Math.PI * 2;
     this.headSide = raw;
-    // 고개는 아무리 빨라도 초당 약 230° 이상 돌지 않는다 (시선 점이 몸을 가로지를 때 홱 뒤집히지 않게)
     const relTarget = clamp(raw + this.headLead, -1.1, 1.1);
-    this.headRel += clamp(relTarget - this.headRel, -4 * dt, 4 * dt);
-    const rel = this.headRel;
+    const pitchTarget = clamp(Math.atan2(_d.y, Math.hypot(_d.x, _d.z)), -1.0, 0.6);
+    const { rel, pitch, roll } = this.headMotion(relTarget, pitchTarget, dt);
+    this.headRel = rel;
     gy = this.yaw + rel;
-    const pitch = clamp(Math.atan2(_d.y, Math.hypot(_d.x, _d.z)), -1.0, 0.6);
     const dip = clamp01(-pitch / 0.9);
     const rise = clamp01(pitch / 0.6);
 
@@ -2416,6 +2528,7 @@ export class Cat {
     _pole.copy(UP).addScaledVector(nf, -0.4);
     _t.set(Math.sin(gy) * Math.cos(pitch), Math.sin(pitch), Math.cos(gy) * Math.cos(pitch));
     basisQuat(_t, rightFromYaw(gy, _r2), _q).multiply(this.headOffsetQ);
+    if (roll !== 0) _q.premultiply(_qa.setFromAxisAngle(_t, roll)); // 갸웃
     const pose = () => {
       solveTwoBone(N, _c, this.skel.len('neck_01'), this.skel.len('neck_02'), _pole, _mid, _end);
       aimBone(this.neck1, _mid, nr);
@@ -2442,6 +2555,7 @@ export class Cat {
       _c.addScaledVector(_dd, worst + 0.004);
       pose();
     }
+    this.solveEars();
   }
 
   // ── 6. 꼬리: 목표 자세 + 관성(verlet) ──────────────────────────────
