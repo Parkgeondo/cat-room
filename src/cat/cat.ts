@@ -8,6 +8,7 @@ import {
   rightFromYaw, smoothstep, smootherstep, wrapAngle,
 } from '../math';
 import { PAW_H } from './constants';
+import { SitAction } from './pose';
 import { JumpAction, type JumpPhase } from './jump';
 import { FRONT_SWING_KEYS, HIND_SWING_KEYS, keyedAlpha, keyedPawOffset } from './walkKeys';
 
@@ -155,6 +156,7 @@ const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _c = new THREE.Vector3();
 const _d = new THREE.Vector3();
+const _restPts: THREE.Vector3[] = [];
 const _pc = new THREE.Vector3();
 const _pp = new THREE.Vector3();
 const _f = new THREE.Vector3();
@@ -257,6 +259,13 @@ export class Cat {
   bodyOverride: { frontY: number; rearY: number } | null = null;
   /** 점프 중 척추 앞뒤 휨 (null 이면 몸 기울기로 자동) */
   archOverride: number | null = null;
+  /** 쉬는 자세 (앉기) — 있으면 걸음·몸 높이를 넘겨받는다 */
+  sit: SitAction | null = null;
+  /** 쉬는 자세가 뒷발허리 기울기를 정할 때 (w = 섞는 비중) */
+  poseHind: { alpha: number; w: number } | null = null;
+  /** 꼬리를 바닥에 내려 몸 옆으로 감는 정도 0..1, 감는 쪽 (+1 왼쪽) */
+  tailRest = 0;
+  tailRestSide = 1;
   /** 현재 척추 앞뒤 휨 (rad, + = 등이 둥글게) */
   arch = 0;
   /** 점프 중 디딘 뒷발의 뒤꿈치 각 (null 이면 걸음 위상으로 자동) */
@@ -466,6 +475,12 @@ export class Cat {
 
   setGoal(goal: THREE.Vector3): boolean {
     if (this.jump) return false; // 공중에서는 마음을 바꿀 수 없다
+    if (this.sit) {
+      // 앉아 있으면 먼저 일어서고, 다 일어선 뒤 그리로 간다
+      if (!this.nav.findPath(this.chest, goal)) return false;
+      this.sit.stand(goal);
+      return true;
+    }
     const plan = this.nav.findPath(this.chest, goal);
     if (!plan) return false;
     const last = plan[plan.length - 1];
@@ -711,6 +726,47 @@ export class Cat {
     this.stats.jumps++;
   }
 
+  /** 그 자리에 앉는다 (앉을 수 없는 자리면 false) */
+  sitDown(): boolean {
+    if (this.sit || !SitAction.canSit(this)) return false;
+    this.alignYaw = null;
+    this.pendingJump = null;
+    this.speed = 0;
+    this.yawRate = 0;
+    this.pivotRate = 0;
+    this.pivoting = false;
+    this.freq = 0;
+    for (const leg of this.legs) leg.free = false;
+    this.tailRestSide = Math.random() < 0.5 ? 1 : -1;
+    this.sit = new SitAction(this);
+    return true;
+  }
+
+  /** 앉아 있으면 일어선다 */
+  standUp() {
+    this.sit?.stand();
+  }
+
+  private endSit() {
+    const goal = this.sit!.pendingGoal;
+    this.sit = null;
+    this.bodyOverride = null;
+    this.archOverride = null;
+    this.poseHind = null;
+    this.tailRest = 0;
+    this.hf.reset(this.frontY);
+    this.hr.reset(this.rearY);
+    this.resetTrail();
+    this.hasPrev = false;
+    this.groundF = this.groundR = NaN;
+    for (const leg of this.legs) {
+      leg.planted = true;
+      leg.cycleDone = false;
+      leg.u = 0;
+    }
+    if (goal) this.setGoal(goal);
+  }
+
   private endJump() {
     this.jump = null;
     this.bodyOverride = null;
@@ -737,6 +793,9 @@ export class Cat {
     this.time += dt;
     if (this.jump) {
       this.jump.update(dt);
+    } else if (this.sit) {
+      this.sit.update(dt);
+      this.speed = 0;
     } else {
       this.updateController(dt);
       this.updateGait(dt);
@@ -751,6 +810,7 @@ export class Cat {
       if (this.jump.done) this.endJump();
     } else {
       this.measure();
+      if (this.sit?.phase === 'done') this.endSit();
     }
   }
 
@@ -2209,21 +2269,30 @@ export class Cat {
     for (let it = 0; it < 4; it++) {
       _w.copy(UP).multiplyScalar(Math.cos(alpha)).addScaledVector(fwdP, -Math.sin(alpha));
       K = this.reachFix(H, P, _w, ch.lc, ch.la + ch.lb, _wp);
-      solveTwoBone(H, K, ch.la, ch.lb, _pole.copy(fwd), _mid, _end); // 무릎은 앞으로
+      solveTwoBone(H, K, ch.la, ch.lb, this.hindPole(fwd), _mid, _end); // 무릎은 앞으로
       _a.subVectors(_mid, H);
       const femur = Math.atan2(_a.dot(fwdP), -_a.dot(UP)); // 0 = 수직, + = 앞쪽으로 기울어짐
       alpha = lerp(alpha, clamp(femur + off, -1.1, 1.1), 0.7);
     }
     // 키프레임 스윙이면 발허리 각도도 키 포즈대로 (발목을 접어 발을 감아올렸다가 펴서 딛는다)
     if (!leg.planted && leg.keyed && this.keyedWalk) alpha = lerp(alpha, keyedAlpha(HIND_SWING_KEYS, leg.u), leg.keyW);
+    // 쉬는 자세: 뒷발허리를 정해진 각으로 (앉기 = 바닥에 눕혀 뒤꿈치를 바닥에)
+    if (this.poseHind && leg.planted) alpha = lerp(alpha, this.poseHind.alpha, this.poseHind.w);
     leg.alpha = alpha;
     _w.copy(UP).multiplyScalar(Math.cos(alpha)).addScaledVector(fwdP, -Math.sin(alpha));
     K = this.reachFix(H, P, _w, ch.lc, ch.la + ch.lb, _wp);
-    solveTwoBone(H, K, ch.la, ch.lb, _pole.copy(fwd), _mid, _end);
+    solveTwoBone(H, K, ch.la, ch.lb, this.hindPole(fwd), _mid, _end);
     aimBone(ch.a, _mid, right);
     aimBone(ch.b, _end, right);
     aimBone(ch.c, P, right);
     this.aimDigits(leg, fwdP, right, HIND_CURL);
+  }
+
+  /** 무릎이 튀어나갈 방향: 앞 (앉을 땐 살짝 위로 — 무릎이 바닥에 끌리지 않게) */
+  private hindPole(fwd: THREE.Vector3) {
+    _pole.copy(fwd);
+    if (this.poseHind) _pole.addScaledVector(UP, 0.3 * this.poseHind.w);
+    return _pole;
   }
 
   /** 발허리 위 관절 위치. 다리가 안 닿으면 발허리를 세워서 길이를 번다. */
@@ -2302,7 +2371,7 @@ export class Cat {
       const fwd = forwardFromYaw(this.yaw, _f);
       if (r < 0.35) this.lookTarget.copy(this.chest).addScaledVector(fwd, 1.2).setY(this.frontY + 0.05);
       else if (r < 0.6) this.lookTarget.set(lerp(-1.8, 1.8, Math.random()), Math.random() * 1.3, lerp(-1.4, 1.4, Math.random()));
-      else if (r < 0.82) this.lookTarget.copy(this.viewer);
+      else if (r < 0.82 || this.sit) this.lookTarget.copy(this.viewer); // 앉아 있을 땐 발 앞 바닥은 안 본다
       else {
         this.lookTarget.copy(this.chest).addScaledVector(fwd, 0.25);
         this.lookTarget.y = this.room.heightAt(this.lookTarget.x, this.lookTarget.z);
@@ -2422,6 +2491,47 @@ export class Cat {
       p = this.tailDesired[i + 1].copy(p).addScaledVector(_t, this.tailLen[i]);
       // 처지는 곡선 + 끝을 위로 말기 (걸을 땐 더 크게 — 물음표 꼬리)
       pitch += lerp(-0.11, -0.13, mood) + lerp(0.16, 0.32, mood) * smoothstep((t - 0.55) / 0.45);
+    }
+    // 쉬는 자세: 꼬리를 바닥으로 내려 엉덩이를 돌아 몸 옆을 따라 앞으로 감는다 (끝만 가끔 톡톡).
+    // 엉덩이(골반보다 4cm 앞)를 중심으로 앞뒤 11cm·옆 9cm 타원을 따라가는 길을 만들고 꼬리 마디 길이로 다시 나눈다
+    if (this.tailRest > 0) {
+      const fx = -bx;
+      const fz = -bz;
+      const sx = rx * -this.tailRestSide; // 감는 쪽 (+1 = 왼쪽)
+      const sz = rz * -this.tailRestSide;
+      this.skel.bone('pelvis').getWorldPosition(_a);
+      const cx = _a.x + fx * 0.04;
+      const cz = _a.z + fz * 0.04;
+      const fy = this.room.heightAt(cx, cz) + 0.013;
+      const pts = _restPts;
+      pts.length = 0;
+      pts.push(base.clone());
+      for (let k = 0; k <= 30; k++) {
+        const phi = (k / 30) * 3.0;
+        pts.push(new THREE.Vector3(cx - fx * Math.cos(phi) * 0.11 + sx * Math.sin(phi) * 0.09, fy, cz - fz * Math.cos(phi) * 0.11 + sz * Math.sin(phi) * 0.09));
+      }
+      // 길 위를 꼬리 마디 길이만큼씩 걸어가며 점을 찍는다
+      let seg = 0;
+      let along = 0;
+      let cur = pts[0].clone();
+      for (let i = 0; i < TAIL_COUNT; i++) {
+        let need = this.tailLen[i];
+        while (seg < pts.length - 1) {
+          const rest = cur.distanceTo(pts[seg + 1]);
+          if (rest >= need) {
+            cur.lerp(pts[seg + 1], need / rest);
+            break;
+          }
+          need -= rest;
+          cur.copy(pts[seg + 1]);
+          seg++;
+        }
+        along += this.tailLen[i];
+        _t.copy(cur);
+        if (i >= TAIL_COUNT - 2) _t.y += Math.max(0, flick) * 0.05; // 끝을 톡 든다
+        this.tailDesired[i + 1].lerp(_t, this.tailRest);
+      }
+      void along;
     }
   }
 

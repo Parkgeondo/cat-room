@@ -6,6 +6,7 @@ import { NavGrid } from './world/nav';
 import { Cat } from './cat/cat';
 import { CapsuleCat } from './cat/visual';
 import { ModelCat, bonesFromJson } from './cat/modelCat';
+import { SIT } from './cat/pose';
 import TABBY_RIG from './cat/rig_tabby.json';
 import { JUMP_PHASE_LABELS } from './cat/jump';
 import { FRONT_SWING_KEYS, HIND_SWING_KEYS } from './cat/walkKeys';
@@ -112,8 +113,24 @@ const wander = {
   enabled: true,
   wait: 1.5,
   last: -1,
+  /** 도착해서 멈추면 이 확률로 앉아 쉰다 (콘솔에서 바꿔 볼 수 있다) */
+  sitChance: 0.5,
+  wasWalking: false,
+  /** 앉으려고 기다리는 시간 (도착 직후엔 발이 아직 정리 중이라 조금 뒤에 앉는다). < 0 = 안 앉음 */
+  sitIn: -1,
   update(dt: number) {
-    if (!this.enabled || cat.isWalking) return;
+    if (!this.enabled) return;
+    const walking = cat.isWalking;
+    if (this.wasWalking && !walking) this.sitIn = Math.random() < this.sitChance ? 0.6 : -1;
+    this.wasWalking = walking;
+    if (walking) return;
+    if (this.sitIn >= 0) {
+      this.sitIn -= dt;
+      if (this.sitIn < 0) {
+        if (cat.sitDown()) this.wait = 6 + Math.random() * 8; // 앉으면 좀 오래 쉰다
+        else this.sitIn = 0.3; // 발 정리 중이거나 자리가 좁으면 쉬는 동안 0.3초마다 다시 본다
+      }
+    }
     this.wait -= dt;
     if (this.wait > 0) return;
     for (let tries = 0; tries < 6; tries++) {
@@ -381,6 +398,10 @@ Object.assign(window, {
     wander,
     /** 걷기 스윙 키 포즈 표 (콘솔에서 값을 바꿔 보며 다듬을 수 있다) */
     keys: { front: FRONT_SWING_KEYS, hind: HIND_SWING_KEYS },
+    /** 앉은 자세 값 (높이·각도). 바꾸면 다음에 앉을 때부터 */
+    sitPose: SIT,
+    sit: () => cat.sitDown(),
+    stand: () => cat.standUp(),
     /** 시험용: 실시간 진행을 멈추고(true) 카메라를 고양이에 맞춰 한 장 그린다. view: 'top' | 'side' | 'front' */
     snap(view: 'top' | 'side' | 'front' = 'top', dist = 0.9) {
       paused = true;
