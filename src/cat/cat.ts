@@ -323,6 +323,8 @@ export class Cat {
   private readonly headOffsetQ = new THREE.Quaternion();
   private readonly spineBones: THREE.Bone[];
   private readonly neck1: THREE.Bone;
+  /** 기본 자세에서 목 밑동 → 머리 관절 (z 앞, y 위) */
+  private readonly neckRest = new THREE.Vector3();
   private readonly neck2: THREE.Bone;
   private readonly head: THREE.Bone;
 
@@ -345,6 +347,7 @@ export class Cat {
     this.headOffsetQ.copy(basisQuat(new THREE.Vector3(0, 0, 1), right0).invert().multiply(s.restWorldQ.get('head')!));
     this.spineBones = ['spine_01', 'spine_02', 'spine_03', 'chest'].map((n) => s.bone(n));
     this.neck1 = s.bone('neck_01');
+    this.neckRest.subVectors(rt('neck_02'), rh('neck_01'));
     this.neck2 = s.bone('neck_02');
     this.head = s.bone('head');
 
@@ -1834,8 +1837,10 @@ export class Cat {
     // 몸 아랫면(배·가슴)이 단 모서리에 닿지 않을 높이 — 아래 한계. 모서리를 넘는 동안 등을 둥글게도 한다(solveSpine)
     const need = this.clearanceNeed(0.03);
     this.clearNeedMid = need.mid;
-    tf = Math.max(tf, this.frontY + need.front + 0.5 * need.mid);
-    tr = Math.max(tr, this.rearY + need.rear + 0.5 * need.mid);
+    // (닿을 게 없을 땐 걸지 않는다 — 예전엔 need 가 0 이어도 '지금 높이 아래로는 못 내려감'이 되어
+    //  걸을 때 엉덩이를 드는 값이 매 프레임 쌓여 엉덩이가 1~2cm 떠 있었다)
+    if (need.front > 0 || need.mid > 0) tf = Math.max(tf, this.frontY + need.front + 0.5 * need.mid);
+    if (need.rear > 0 || need.mid > 0) tr = Math.max(tr, this.rearY + need.rear + 0.5 * need.mid);
     // 발의 허락: 낮은 쪽 발이 닿는 높이까지만. 위 한계로 딱 자르지 않고 부드럽게 다가간다 (Johansen 2009, §7.4.2)
     // 뒷발은 발꿈치를 들어 조금 더 닿지만, 발이 몸 뒤로 멀리 처져 있으면 그만큼 덜 닿는다
     const lagR = Math.max(this.lagBehind(LH), this.lagBehind(RH));
@@ -1877,7 +1882,9 @@ export class Cat {
     const slope = this.slopeAmount();
     // 걸을 때 웅크림은 앞(어깨)에만. 엉덩이는 오히려 살짝 들어 등이 수평~약간 앞으로 기울게 (뒤가 처져 무거워 보이지 않게)
     const walkK = clamp01(this.speed / 0.3);
-    tf -= 0.012 * walkK + 0.015 * slope;
+    // 앞 1.2 → 2cm: 엉덩이가 위로 쌓이던 버그(위 clearance)를 고친 뒤 몸이 덜 숙여져, 거의 곧게 선 모델 앞다리가
+    // 보폭 끝에서 모자랐다 (10분 ×3: 3cm 넘는 다리 오차 1.2cm 일 때 평균 511, 2cm 일 때 241 프레임)
+    tf -= 0.02 * walkK + 0.015 * slope;
     tr += 0.008 * walkK - 0.015 * slope;
     // 내리막: 앞다리를 더 굽혀 제동한다
     if (tf < tr - 0.03) tf -= 0.012 * slope;
@@ -2246,7 +2253,8 @@ export class Cat {
         }
       }
       if (!found) {
-        const p = this.pointAtS(Math.min(total, this.pathS + ahead), _t);
+        // 평지에선 두세 걸음 앞(약 0.8m)을 본다. 0.4m 앞 바닥을 보면 고개를 30° 넘게 숙여 땅만 보고 걷는 것처럼 보였다
+        const p = this.pointAtS(Math.min(total, this.pathS + ahead * 1.8), _t);
         if (Math.hypot(p.x - this.chest.x, p.z - this.chest.z) < 0.1) {
           p.copy(this.chest).addScaledVector(forwardFromYaw(this.yaw, _f), 0.6);
         }
@@ -2298,7 +2306,10 @@ export class Cat {
     // 목: 몸이 기울어도 머리는 수평을 유지하려 한다 (머리 안정화)
     const ny = this.yaw + rel * 0.5;
     const nf = forwardFromYaw(ny, _f);
-    _c.copy(N).addScaledVector(nf, 0.072 + 0.012 * dip).addScaledVector(UP, 0.046 - 0.035 * dip + 0.012 * rise);
+    // 목 끝 목표: 기본 자세의 목(밑동 → 머리 관절) 그대로 + 내려다볼 땐 앞으로·아래로, 올려다볼 땐 위로.
+    // (예전엔 캡슐 고양이 목(앞 7.2·위 4.6cm)으로 고정 → 목이 짧은 모델은 목이 앞으로 쭉 뻗고 머리가 6cm 처졌다)
+    const nk = this.neckRest.length() / 0.085;
+    _c.copy(N).addScaledVector(nf, this.neckRest.z + 0.012 * nk * dip).addScaledVector(UP, this.neckRest.y + (-0.035 * dip + 0.012 * rise) * nk);
     const nr = rightFromYaw(ny, _r);
     _pole.copy(UP).addScaledVector(nf, -0.4);
     _t.set(Math.sin(gy) * Math.cos(pitch), Math.sin(pitch), Math.cos(gy) * Math.cos(pitch));

@@ -181,6 +181,61 @@ def auto_weights(body, rig):
     return unweighted
 
 
+LIMB = ('scapula', 'upperarm', 'forearm', 'hand', 'fingers', 'thigh', 'shin', 'foot', 'toes')
+
+
+def is_limb(name):
+    return name.split('_')[0] in LIMB
+
+
+def fix_trunk_weights(body, rig, near=0.03, far=0.05):
+    """열 확산은 배 아랫면을 다리뼈에 붙인다 (척추가 배에서 13cm 위라 가장 가까운 뼈가 다리) →
+    다리가 움직이면 배 피부가 끌려 주머니처럼 처진다.
+    다리뼈를 뺀 몸통 가중치를 한 번 더 구해, 다리뼈(선분)에서 near 안은 원래 가중치, far 밖은 몸통 가중치, 사이는 섞는다."""
+    full = {v.index: {body.vertex_groups[g.group].name: g.weight for g in v.groups if g.weight > 1e-4} for v in body.data.vertices}
+    trunk_obj = body.copy()
+    trunk_obj.data = body.data.copy()
+    bpy.context.scene.collection.objects.link(trunk_obj)
+    trunk_obj.modifiers.clear()
+    trunk_obj.vertex_groups.clear()
+    trunk_obj.parent = None
+    for b in rig.data.bones:
+        if is_limb(b.name) or b.name == 'root':
+            b.use_deform = False
+    auto_weights(trunk_obj, rig)
+    for b in rig.data.bones:
+        b.use_deform = True
+    trunk = {v.index: {trunk_obj.vertex_groups[g.group].name: g.weight for g in v.groups if g.weight > 1e-4} for v in trunk_obj.data.vertices}
+    bpy.data.objects.remove(trunk_obj, do_unlink=True)
+
+    segs = [(rig.matrix_world @ b.head_local, rig.matrix_world @ b.tail_local) for b in rig.data.bones if is_limb(b.name)]
+
+    def seg_dist(p, a, b):
+        ab = b - a
+        t = max(0.0, min(1.0, (p - a).dot(ab) / ab.length_squared))
+        return (p - (a + ab * t)).length
+
+    changed = 0
+    for v in body.data.vertices:
+        d = min(seg_dist(v.co, a, b) for a, b in segs)
+        l = max(0.0, min(1.0, (far - d) / (far - near)))
+        if l >= 1.0 or not trunk[v.index]:
+            continue
+        w = {}
+        for k, x in full[v.index].items():
+            w[k] = w.get(k, 0.0) + l * x
+        for k, x in trunk[v.index].items():
+            w[k] = w.get(k, 0.0) + (1 - l) * x
+        s = sum(w.values())
+        for k in list(full[v.index]):
+            body.vertex_groups[k].remove([v.index])
+        for k, x in w.items():
+            if x / s > 1e-3:
+                body.vertex_groups[k].add([v.index], x / s, 'REPLACE')
+        changed += 1
+    log('trunk weights blended on', changed, 'of', len(body.data.vertices), 'verts')
+
+
 def join_parts(body, parts):
     for vg in list(parts.vertex_groups):
         vg.name = vg.name[len('part_'):]
@@ -294,6 +349,7 @@ def main(src_blend, out_blend, glb, rig_json):
     lm = landmarks(body, parts)
     set_edit_bones(rig, lm)
     auto_weights(body, rig)
+    fix_trunk_weights(body, rig)
     join_parts(body, parts)
     pose_neutral(rig, lm)
     bake_pose_as_rest(body, rig)

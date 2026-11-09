@@ -362,6 +362,12 @@ Object.assign(window, {
       renderer.render(scene, camera);
       return 'ok';
     },
+    /** 시험용: 지금 카메라로 한 장 그린다 (snap 뒤 카메라를 옮겨 다른 각도로 볼 때) */
+    render() {
+      controls.update();
+      renderer.render(scene, camera);
+      return 'ok';
+    },
     /**
      * 회전 시험: (x,z)에 yaw 로 세운 뒤 (gx,gz)로 가게 하고, 다 갈 때까지 회전 품질을 잰다.
      * 자동 산책은 끈다 (끝나면 원래대로).
