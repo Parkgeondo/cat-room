@@ -60,6 +60,11 @@ const BODY_PROBES: { bone: string; y: number; rel?: boolean; z: number; part: Pr
   { bone: 'head', y: 0.07, z: -0.03, part: 'head', s: 1 },
   { bone: 'head', y: 0.092, z: -0.008, part: 'head', s: 1 }, // 코끝
   { bone: 'jaw', y: 0.035, z: -0.013, part: 'head', s: 1 },
+  // 가슴 앞면·이마·귀 끝 (예전엔 몸·머리 아랫면만 봐서, 가구 앞에서 돌거나 위를 올려다볼 때 가슴 앞과 이마가 옆면에 3~4cm 박혔다)
+  { bone: 'chest', y: 2.2, rel: true, z: -0.03, part: 'front', s: 1 },
+  { bone: 'head', y: 0.06, z: 0.03, part: 'head', s: 1 },
+  { bone: 'ear_L_02', y: 1, rel: true, z: 0, part: 'head', s: 1 },
+  { bone: 'ear_R_02', y: 1, rel: true, z: 0, part: 'head', s: 1 },
 ];
 /** 몸 아랫면과 지형 사이에 남길 틈 (m) */
 const BODY_CLEAR = 0.008;
@@ -150,6 +155,8 @@ const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _c = new THREE.Vector3();
 const _d = new THREE.Vector3();
+const _pc = new THREE.Vector3();
+const _pp = new THREE.Vector3();
 const _f = new THREE.Vector3();
 const _f2 = new THREE.Vector3();
 const _r = new THREE.Vector3();
@@ -241,6 +248,8 @@ export class Cat {
   pathVersion = 0;
   /** 점프 직전: 점프 방향으로 몸을 돌리는 중 */
   private alignYaw: number | null = null;
+  private alignBendMin = Infinity;
+  private alignStall = 0;
   private alignTimer = 0;
   private pendingJump: Extract<NavSegment, { kind: 'jump' }> | null = null;
   jump: JumpAction | null = null;
@@ -536,6 +545,8 @@ export class Cat {
       this.pendingJump = seg;
       this.alignYaw = seg.yaw;
       this.alignTimer = 0;
+      this.alignBendMin = Infinity;
+      this.alignStall = 0;
     }
   }
 
@@ -972,9 +983,18 @@ export class Cat {
       const lowJ = !!this.pendingJump && Math.abs(this.pendingJump.dh) < 0.2;
       const tol = lowJ ? 0.15 : 0.05;
       if (Math.abs(err) > tol) pivotCmd = clamp(err * 2.5, -1.2, 1.2);
-      const settled = this.legs.every((l) => l.planted && !l.needsStep);
-      const bodyStraight = Math.abs(wrapAngle(this.yaw - this.chordYaw)) < (lowJ ? 0.3 : 0.08); // 하체까지 다 따라왔는지
-      if ((Math.abs(err) <= tol && Math.abs(this.pivotRate) < 0.05 && (settled || lowJ) && bodyStraight) || this.alignTimer > (lowJ ? 1.2 : 3)) {
+      // 발이 다 디뎌 있으면 된다. (예전엔 중립 자리 2cm 안까지 요구 — 방향을 맞추는 동안 발은 계속 제자리걸음을 해서
+      //  한 번도 만족하지 못하고 늘 3초 제한까지 꼼지락거렸다. 남은 발 정리는 점프가 시작하며 한다)
+      const settled = this.legs.every((l) => l.planted);
+      const bend = Math.abs(wrapAngle(this.yaw - this.chordYaw));
+      const bodyStraight = bend < (lowJ ? 0.3 : 0.15); // 하체까지 거의 따라왔는지 (남은 건 점프가 시작하며 편다)
+      // 좁은 곳(스툴 위)에선 엉덩이가 돌 자리가 없어 더 펴지지 않는다 → 0.5초 동안 나아지지 않으면 그대로 뛴다
+      if (bend < this.alignBendMin - 0.005) {
+        this.alignBendMin = bend;
+        this.alignStall = 0;
+      } else this.alignStall += dt;
+      const aligned = Math.abs(err) <= tol && Math.abs(this.pivotRate) < 0.05;
+      if ((aligned && (settled || lowJ) && (bodyStraight || this.alignStall > 0.5)) || this.alignTimer > (lowJ ? 1.2 : 3)) {
         this.startJump();
         return;
       }
@@ -1010,6 +1030,7 @@ export class Cat {
       this.gatedT = 0;
     }
 
+    _pc.copy(this.chest);
     this.yaw = wrapAngle(this.yaw + this.yawRate * dt);
     this.chest.addScaledVector(forwardFromYaw(this.yaw, _f), this.speed * dt);
     this.chest.add(this.pushF); // 가슴 옆면이 벽·가구에 닿았으면 그 면 바깥쪽으로
@@ -1094,12 +1115,19 @@ export class Cat {
     // 뒷발이 바닥을 밀 때(디딤 후반) 엉덩이가 조금 더 나아간다 → 끌려가지 않고 밀고 가는 박자
     const sp = clamp01(this.speed / 0.25) * (this.freq > 0 ? 1 : 0);
     dh -= 0.007 * sp * Math.cos(4 * Math.PI * (this.phase - this.duty * 0.8));
+    _pp.copy(this.pelvis);
     if (!this.pelvisFromTrail(dh)) {
       _d.subVectors(this.chest, this.pelvis).setY(0);
       const len = _d.length();
       if (len > 1e-6) this.pelvis.copy(this.chest).addScaledVector(_d, -dh / len);
     }
     this.pelvis.add(this.pushR); // 엉덩이 옆면이 벽·가구에 닿았으면 그 면 바깥쪽으로
+    // 엉덩이는 가슴이 움직인 것보다 초당 40cm 넘게 더 빨리 움직이지 않는다.
+    // (몸이 U자로 휜 채 제자리 회전을 시작하면 자취가 '골반 → 가슴 직선'으로 다시 만들어지는데, 그 직선이 몸 길이보다
+    //  짧아 엉덩이가 한 프레임에 10cm 튕겨 나갔다)
+    const maxMove = this.chest.distanceTo(_pc) + 0.4 * dt;
+    const moved = this.pelvis.distanceTo(_pp);
+    if (moved > maxMove) this.pelvis.lerpVectors(_pp, this.pelvis, maxMove / moved);
     this.idleTime = this.path ? 0 : this.idleTime + dt;
   }
 
@@ -1689,9 +1717,14 @@ export class Cat {
     // 넘으면 지금 발과 목표 사이에서 딛을 수 있는 중간 단(예: 계단 한 칸)을 찾고, 없으면 제자리
     const src = leg.planted ? leg.pos : leg.liftPos;
     const cur = src.y - PAW_H;
-    // 위로는 걸어 오를 수 있는 높이(7cm)까지만. 단, 몸(거들) 아래가 이미 그 높이면 따라 올라간다 (점프 착지 뒤 등)
+    // 위로는 걸어 오를 수 있는 높이(9cm)까지만, 아래로도 걸어 내려갈 수 있는 높이까지만.
+    // 단, 몸(거들) 아래가 이미 그 높이면 따라간다 (점프 착지 뒤 등).
+    // (예전엔 아래로는 몸과 상관없이 32cm 까지 디뎌, 책상 위에서 돌다 앞발 하나가 30cm 아래 스툴로 내려가 몸이 책상 모서리에
+    //  11cm 끌려 박히고, 단상 옆에서 앞발 하나만 계단 아래 칸에 서 있었다)
     const reachable = (h: number) =>
-      h < 2 && cur - h <= 0.32 && (h - cur <= this.nav.maxUp + 0.005 || (Math.abs(h - gh) < 0.01 && h - cur <= 0.22));
+      h < 2 && cur - h <= 0.32 &&
+      (h - cur <= this.nav.maxUp + 0.005 || (Math.abs(h - gh) < 0.01 && h - cur <= 0.22)) &&
+      (cur - h <= this.nav.maxDown + 0.005 || Math.abs(h - gh) < 0.01);
     if (!reachable(out.y)) {
       const tx = out.x;
       const tz = out.z;

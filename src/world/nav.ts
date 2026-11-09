@@ -59,8 +59,12 @@ export const MAX_JUMP_UP = 0.6;
 export const MAX_JUMP_DOWN = 0.95;
 /** 올라갈 때 착지 후 가슴(목 밑동)이 모서리에서 들어가 있는 거리 — 뒷발까지 위에 올라가야 하므로 몸 길이만큼 */
 const LAND_DISTS_UP = [0.36, 0.34, 0.38, 0.32];
-/** 내려갈 때: 엉덩이까지 모서리를 벗어나 떨어지도록 몸 길이 이상 앞으로 뛴다 */
-const LAND_DISTS_DOWN = [0.6, 0.55, 0.65, 0.5];
+/**
+ * 내려갈 때 (모서리에서 가슴 착지점까지): 멀리 뛰지 않고 앞발부터 흘러내린다.
+ * 착지 순간 골반 뼈는 가슴보다 약 28cm 뒤, 엉덩이 살은 그보다 6cm 더 뒤 → 42cm 면 엉덩이가 모서리를 약 8cm 벗어난다
+ * (예전 50~65cm 는 뛰어내리는 궤적, 34cm 는 엉덩이가 스툴 옆면에 스쳤다)
+ */
+const LAND_DISTS_DOWN = [0.44, 0.42, 0.48, 0.52];
 /** 낮은 단(20cm 미만)에서 내려갈 땐 가볍게 툭: 엉덩이가 모서리를 막 벗어날 만큼만 */
 const LAND_DISTS_DOWN_LOW = [0.36, 0.33, 0.4, 0.3];
 
@@ -104,15 +108,15 @@ export class NavGrid {
   constructor(
     private readonly room: Room,
     /**
-     * 걸어서 오를 수 있는 단 높이. 방석(8cm) 높이부터는 모두 점프로 오른다 (사용자 지정, 11/08).
-     * 발 단계에서도 이 높이를 넘게 딛지 않는다 — Cat.footTarget
+     * 걸어서 오를 수 있는 단 높이. 방석(8cm)은 점프하지 않고 걸어서 넘어간다 (사용자 지정, 11/09 — 11/08 엔 방석부터 점프).
+     * 상자(15cm)부터는 점프. 발 단계에서도 이 높이를 넘게 딛지 않는다 — Cat.footTarget
      */
-    readonly maxUp = 0.07,
+    readonly maxUp = 0.09,
     readonly clearance = 0.12,
     /** 내려갈 수 없는 낭떠러지(단차 > maxDown)에서 떨어져 있어야 하는 거리 — 발이 옆으로 빠지지 않게 */
     readonly edgeMargin = 0.11,
-    /** 걸어서 내려갈 수 있는 단 높이. 점프로 오르는 높이(방석 8cm 부터)는 내려올 때도 점프 (사용자 지정, 11/08) */
-    readonly maxDown = 0.07,
+    /** 걸어서 내려갈 수 있는 단 높이. 방석(8cm)은 걸어서 내려오고, 상자(15cm)부터는 점프 (사용자 지정, 11/09) */
+    readonly maxDown = 0.09,
   ) {
     const b = room.bounds;
     this.x0 = b.minX;
@@ -243,7 +247,9 @@ export class NavGrid {
             }
             if (this.walkable(dh)) break; // 걸어서 갈 수 있는 단차 → 이 방향은 걷기로
             const sStart = k * DS;
-            let okRange = dh > 0 ? dh <= MAX_JUMP_UP && sStart <= 0.42 : -dh <= MAX_JUMP_DOWN && sStart <= 0.2;
+            // 뛰어오를 땐 모서리에서 18cm 이상 떨어져 선다: 코끝이 목 밑동보다 13cm 앞이라, 더 가까우면 위를 올려다볼 때
+            // 이마·가슴 앞이 옆면에 3~6cm 박혔다
+            let okRange = dh > 0 ? dh <= MAX_JUMP_UP && sStart >= 0.18 && sStart <= 0.42 : -dh <= MAX_JUMP_DOWN && sStart <= 0.2;
             // 올라갈 때: 도약 지점에서 착지면 모서리까지 몸 폭(좌우 7cm) 띠 안에 출발 바닥보다 높은 다른 단이 없어야 한다
             // (가운데 줄만 보면 옆의 계단 모서리에 가슴이 박힌 채 웅크렸다 뛴다)
             if (okRange && dh > 0) {
@@ -262,10 +268,12 @@ export class NavGrid {
                 const lz = az + dz * sl;
                 const j = this.idxOf(lx, lz);
                 if (!this.ok[j]) continue;
-                // 네 발이 닿을 자리(앞발·뒷발, 좌우)가 모두 같은 면인지
+                // 착지한 몸이 놓일 자리(가슴 → 엉덩이 살 끝 36cm, 폭 ±7cm)가 모두 같은 면인지.
+                // (예전엔 네 발 자리 네 점만 봐서, 책상에서 대각선으로 뛰어내릴 때 엉덩이가 스툴 옆면에 붙은 자리에 착지했다
+                //  → 엉덩이가 스툴에 박히고 뒷발이 스툴 위를 넘어 휘었다)
                 let flat = true;
-                for (const back of [0, 0.3]) {
-                  for (const lat of [-0.045, 0.045]) {
+                for (const back of [0, 0.1, 0.2, 0.3, 0.36]) {
+                  for (const lat of [-0.07, -0.035, 0, 0.035, 0.07]) {
                     const px = lx - dx * back + dz * lat;
                     const pz = lz - dz * back - dx * lat;
                     if (Math.abs(this.room.heightAt(px, pz) - h0) > 0.005) flat = false;

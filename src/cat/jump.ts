@@ -49,6 +49,9 @@ const FRONT_FWD_DOWN: [number, number][] = [[0, 0.04], [1, 0.1]];
 const FRONT_DOWN_DOWN: [number, number][] = [[0, 0.14], [1, 0.19]];
 const HIND_FWD: [number, number][] = [[0, -0.14], [0.45, -0.03], [1, 0.02]];
 const HIND_DOWN: [number, number][] = [[0, 0.18], [0.45, 0.13], [1, 0.17]];
+// 내려갈 때 뒷발: 세게 차지 않고 모서리에서 떨어져 몸 밑으로 접었다가 앞발 바로 뒤로 뻗는다
+const HIND_FWD_DESC: [number, number][] = [[0, -0.05], [0.5, 0.0], [1, 0.03]];
+const HIND_DOWN_DESC: [number, number][] = [[0, 0.16], [0.5, 0.1], [1, 0.16]];
 
 /** 3차 에르미트 보간: p0(속도 m0) → p1(속도 m1), m 은 '구간 길이 × 속도' */
 function hermite(p0: THREE.Vector3, m0: THREE.Vector3, p1: THREE.Vector3, m1: THREE.Vector3, u: number, out: THREE.Vector3) {
@@ -110,6 +113,14 @@ export class JumpAction {
   private readonly gather: GatherStep[] = [];
   /** 뒷발을 앞발 가까이 모으고 뛰는지 (높이 뛰어오를 때만) */
   private gatherOn = false;
+  /**
+   * 점프를 시작할 때의 실제 몸 (가슴·골반 자리, 방향). 방향 맞추기가 덜 끝난 채(하체가 덜 돌았거나 몸이 휜 채)
+   * 시작해도 한 프레임에 일직선으로 바뀌지 않고, 이 시간 동안 엉덩이가 점프 방향 뒤로 돌아온다
+   */
+  private readonly chest0 = new THREE.Vector3();
+  private readonly pelvis0 = new THREE.Vector3();
+  private readonly yaw0: number;
+  private readonly blendT: number;
 
   constructor(private readonly cat: Cat, to: THREE.Vector3, dh: number, yaw: number) {
     this.up = dh > 0;
@@ -121,11 +132,25 @@ export class JumpAction {
     const half = c.chordRest / 2;
     // 낮은 점프(방석·상자 정도)는 재고 웅크리는 시간을 줄여 가볍게 툭 뛴다: 8cm → 1, 33cm 이상 → 0
     const low = 1 - smoothstep((Math.abs(dh) - 0.08) / 0.25);
-    this.gatherOn = this.up && dh > 0.2; // 뒷발 모으기는 20cm 넘게 뛰어오를 때만
+    // 뒷발 모으기: 20cm 넘게 뛰어오를 때, 그리고 12cm 넘게 내려갈 때 (모서리에서 몸을 모아 앞발부터 흘러내린다)
+    this.gatherOn = this.up ? dh > 0.2 : dh < -0.12;
+    /** 내려가는 깊이 0..1 (12cm → 0, 60cm → 1) */
+    const drop = this.up ? 0 : clamp01((-dh - 0.12) / 0.48);
 
-    // 지금 서 있는 자세
-    this.comStand.set((c.chest.x + c.pelvis.x) / 2, (c.frontY + c.rearY) / 2, (c.chest.z + c.pelvis.z) / 2);
+    // 지금 서 있는 자세. 가슴(앞발) 자리는 그대로 두고 몸을 점프 방향으로 곧게 편 자세를 기준으로 삼는다
+    // (예전엔 가슴·골반의 가운데를 기준으로 → 몸이 휘어 있으면 가슴과 엉덩이가 한 프레임에 8~10cm 튀었다)
     this.pitchStand = Math.asin(clamp((c.frontY - c.rearY) / c.chordRest, -1, 1));
+    this.comStand.copy(c.chest).addScaledVector(this.fwd, -Math.cos(this.pitchStand) * half);
+    this.comStand.y = (c.frontY + c.rearY) / 2;
+    this.chest0.copy(c.chest).setY(0);
+    this.pelvis0.copy(c.pelvis).setY(0);
+    this.yaw0 = c.yaw;
+    const pelvisAligned = new THREE.Vector3().copy(this.comStand).addScaledVector(this.fwd, -Math.cos(this.pitchStand) * half).setY(0);
+    const pelvisMove = pelvisAligned.distanceTo(this.pelvis0);
+    const turnLeft = Math.abs(Math.atan2(Math.sin(yaw - c.yaw), Math.cos(yaw - c.yaw)));
+    // 엉덩이를 옮길 거리·남은 회전에 따라 0.25~0.7초
+    this.blendT = pelvisMove > 0.01 || turnLeft > 0.03 ? clamp(0.25 + pelvisMove * 2.5 + turnLeft * 0.3, 0.25, 0.7) : 0;
+    const settle = pelvisMove > 0.025; // 엉덩이가 많이 옮겨 가면 뒷발도 한 발씩 따라 디딘다
 
     // 착지 후 서 있을 자세: 가슴(목 밑동)이 to, 몸은 점프 방향으로 곧게
     const hb = c.room.heightAt(to.x, to.z);
@@ -140,12 +165,14 @@ export class JumpAction {
       this.pitchLaunch = 0.5;
       this.pitchLand = -0.05;
     } else {
-      // 내려갈 때: 앞을 낮춰 내려다보고, 짧게 떠서 앞발부터 떨어진다
-      this.comCrouch.copy(this.comStand).addScaledVector(UP, -0.02).addScaledVector(this.fwd, 0.01);
-      this.pitchCrouch = this.pitchStand - 0.15;
-      this.comLaunch.copy(this.comCrouch).addScaledVector(this.fwd, 0.06).addScaledVector(UP, 0.03);
-      this.pitchLaunch = -0.15;
-      this.pitchLand = -0.3;
+      // 내려갈 때: 뒷발을 앞발 쪽으로 모으며(엉덩이가 앞으로) 앞을 낮춰 내려다본다.
+      // 도약은 '뛰기'가 아니라 앞발이 먼저 아래로 뻗고 몸이 앞으로 기울며 흘러내리는 것 — 뒷발은 모서리에 남아 있다가 따라간다
+      this.comCrouch.copy(this.comStand).addScaledVector(UP, -0.02)
+        .addScaledVector(this.fwd, 0.015 + (this.gatherOn ? (c.chordRest * (1 - GATHER_CHORD)) / 2 : 0));
+      this.pitchCrouch = this.pitchStand - lerp(0.15, 0.25, drop);
+      this.comLaunch.copy(this.comCrouch).addScaledVector(this.fwd, 0.07).addScaledVector(UP, -0.01);
+      this.pitchLaunch = -lerp(0.3, 0.55, drop) * (1 - 0.4 * low);
+      this.pitchLand = -lerp(0.3, 0.4, drop);
     }
     // 착지 순간: 앞발 위의 가슴은 최종 자리보다 3.5cm 뒤, 몸은 모은 길이(LAND_CHORD) — 뒷발이 앞발 바로 뒤에 내리도록
     this.comLand.copy(to).addScaledVector(this.fwd, -0.035 - (c.chordRest * LAND_CHORD) / 2);
@@ -155,7 +182,8 @@ export class JumpAction {
     const y0 = this.comLaunch.y;
     const y1 = this.comLand.y;
     // 내려갈 때도 살짝 떠야 엉덩이가 모서리를 넘어간 뒤에 떨어진다 (높을수록 조금 더)
-    const apex = Math.max(y0, y1) + lerp(this.up ? 0.07 : 0.05 + 0.04 * clamp01(-dh / 0.9), this.up ? 0.035 : 0.025, low);
+    // (뛰어오르지 않고 흘러내리므로 내려갈 땐 조금만 — 엉덩이가 모서리를 넘을 만큼)
+    const apex = Math.max(y0, y1) + lerp(this.up ? 0.07 : 0.03 + 0.03 * drop, this.up ? 0.035 : 0.02, low);
     const vy = Math.sqrt(2 * GRAVITY * (apex - y0));
     const T = Math.max(0.18, (vy + Math.sqrt(Math.max(0, vy * vy - 2 * GRAVITY * (y1 - y0)))) / GRAVITY);
     this.flightT = T;
@@ -163,14 +191,16 @@ export class JumpAction {
     this.vLand.set(this.vLaunch.x, vy - GRAVITY * T, this.vLaunch.z);
 
     // 시간표
-    const aim = lerp(this.up ? 0.7 + Math.random() * 0.5 : 0.45 + Math.random() * 0.3, 0.12 + Math.random() * 0.1, low);
+    let aim = lerp(this.up ? 0.7 + Math.random() * 0.5 : 0.45 + Math.random() * 0.3, 0.12 + Math.random() * 0.1, low);
+    aim = Math.max(aim, this.blendT + 0.02, settle ? 0.15 * this.blendT + 0.36 : 0); // 몸을 곧게 펴고 뒷발을 정리할 시간
     const crouch = this.gatherOn ? 0.55 : lerp(this.up ? 0.42 : 0.25, this.up ? 0.2 : 0.12, low); // 모을 땐 뒷발 두 걸음 시간 포함
-    const takeoff = lerp(this.up ? 0.13 : 0.11, 0.09, low);
+    // 내려갈 때 도약 = 앞발이 먼저 떠서 아래로 뻗는 동안 (뒷발은 아직 모서리에)
+    const takeoff = this.up ? lerp(0.13, 0.09, low) : lerp(0.2 + 0.08 * drop, 0.12, low);
     this.t0 = aim;
     this.t1 = this.t0 + crouch;
     this.t2 = this.t1 + takeoff;
     this.t3 = this.t2 + T;
-    this.t4 = this.t3 + 0.32;
+    this.t4 = this.t3 + (this.up ? 0.32 : 0.4);
 
     // 착지점: 앞발은 가슴 아래(최종 자리보다 조금 뒤), 뒷발은 앞발이 내린 자리 바로 뒤 (모두 같은 면 위, 모서리는 피해서)
     const fx = to.x - this.fwd.x * 0.08;
@@ -189,6 +219,19 @@ export class JumpAction {
     const spot = (gx: number, gz: number, side: number, track: number) => spotOn(gx, gz, side, track, hb);
     void sameH;
     const [LF, RF, LH, RH] = c.legs;
+    // 엉덩이를 점프 방향 뒤로 옮기는 동안 뒷발도 새 엉덩이 아래로 한 발씩 (왼뒤 → 오른뒤)
+    if (settle) {
+      const rp = c.skel.restHead.get('pelvis')!;
+      const rt = c.skel.restHead.get('toes_L')!;
+      const ahead = rt.z - rp.z; // 서 있을 때 뒷발바닥은 골반 관절보다 이만큼 앞
+      const sx = pelvisAligned.x + this.fwd.x * ahead;
+      const sz = pelvisAligned.z + this.fwd.z * ahead;
+      const T = this.blendT;
+      this.gather.push(
+        { leg: LH, liftT: 0.15 * T, touchT: 0.15 * T + 0.2, target: spotOn(sx, sz, 1, Math.abs(rt.x), c.room.heightAt(LH.pos.x, LH.pos.z)), lifted: false, landed: false },
+        { leg: RH, liftT: 0.15 * T + 0.14, touchT: 0.15 * T + 0.34, target: spotOn(sx, sz, -1, Math.abs(rt.x), c.room.heightAt(RH.pos.x, RH.pos.z)), lifted: false, landed: false },
+      );
+    }
     // 모으기 (높이 뛰어오를 때): 뒷발이 한 발씩 앞발 바로 뒤로 온다 — 왼뒤 → 오른뒤
     if (this.gatherOn) {
       const h0 = c.room.heightAt(LF.pos.x, LF.pos.z);
@@ -200,17 +243,20 @@ export class JumpAction {
       );
     }
     // 앞발은 도약과 함께 뜨고, 뒷발은 끝까지 밀어낸 뒤 뜬다. 착지는 앞 → 뒤 (좌우가 살짝 어긋나야 자연스럽다)
+    // 내려갈 땐 뒷발이 더 늦게 따라 내린다 (앞발로 받은 뒤 엉덩이가 내려온다)
+    const hindLag = this.up ? 0 : lerp(0.07, 0.03, low);
     this.legPlans.push(
       { leg: LF, liftT: this.t1, touchT: this.t3, target: spot(fx, fz, 1, 0.032), lifted: false, landed: false },
       { leg: RF, liftT: this.t1 + 0.02, touchT: this.t3 + 0.03, target: spot(fx, fz, -1, 0.032), lifted: false, landed: false },
-      { leg: LH, liftT: this.t2 - 0.01, touchT: this.t3 + 0.08, target: spot(hx, hz, 1, 0.036), lifted: false, landed: false },
-      { leg: RH, liftT: this.t2, touchT: this.t3 + 0.1, target: spot(hx, hz, -1, 0.036), lifted: false, landed: false },
+      { leg: LH, liftT: this.t2 - 0.01, touchT: this.t3 + 0.08 + hindLag, target: spot(hx, hz, 1, 0.036), lifted: false, landed: false },
+      { leg: RH, liftT: this.t2, touchT: this.t3 + 0.1 + hindLag, target: spot(hx, hz, -1, 0.036), lifted: false, landed: false },
     );
     this.landSpot.copy(this.legPlans[0].target).lerp(this.legPlans[1].target, 0.5);
     this.lookAt.copy(this.landSpot);
   }
 
   update(dt: number) {
+    const c = this.cat;
     this.t += dt;
     const t = this.t;
     const com = _v;
@@ -255,7 +301,7 @@ export class JumpAction {
       arch = lerp(CROUCH_ARCH, PUSH_ARCH, smoothstep(u));
       chord = lerp(this.gatherOn ? GATHER_CHORD : 1, 1, smoothstep(u));
       // 엉덩이 → 무릎 → 발목 순서로 펴진다 (몸통이 먼저 솟고, 발목은 마지막에 차낸다)
-      heel = lerp(0.15, -0.75, smoothstep((u - 0.4) / 0.6));
+      heel = lerp(0.15, this.up ? -0.75 : -0.3, smoothstep((u - 0.4) / 0.6)); // 내려갈 땐 차내지 않고 발끝으로 떨어진다
     } else if (t < this.t3) {
       // ④ 공중: 포물선. 펴졌던 등이 뒷다리를 끌어당기며 다시 굽는다
       this.phase = 'flight';
@@ -286,9 +332,49 @@ export class JumpAction {
     this.cat.archOverride = arch;
     this.cat.jumpHeel = heel;
     this.applyBody(com, pitch, lateral, chord);
+    if (t < this.blendT) {
+      // 시작할 때의 실제 몸에서 점프 자세로 (가슴은 거의 그대로, 엉덩이가 돌아 들어온다)
+      const k = smoothstep(t / this.blendT);
+      // 엉덩이는 가슴을 중심으로 돌아 들어온다 (직선으로 옮기면 몸이 크게 휘었을 때 가운데서 몸 길이가 줄어 접힌다)
+      const a0 = Math.atan2(this.pelvis0.x - this.chest0.x, this.pelvis0.z - this.chest0.z);
+      const d0 = Math.hypot(this.pelvis0.x - this.chest0.x, this.pelvis0.z - this.chest0.z);
+      const a1 = Math.atan2(c.pelvis.x - c.chest.x, c.pelvis.z - c.chest.z);
+      const d1 = Math.hypot(c.pelvis.x - c.chest.x, c.pelvis.z - c.chest.z);
+      const a = a0 + Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0)) * k;
+      const d = lerp(d0, d1, k);
+      c.chest.set(lerp(this.chest0.x, c.chest.x, k), 0, lerp(this.chest0.z, c.chest.z, k));
+      c.pelvis.set(c.chest.x + Math.sin(a) * d, 0, c.chest.z + Math.cos(a) * d);
+      c.yaw = this.yaw0 + Math.atan2(Math.sin(this.yaw - this.yaw0), Math.cos(this.yaw - this.yaw0)) * k;
+    }
     if (frontDip > 0 && this.cat.bodyOverride) this.cat.bodyOverride.frontY -= frontDip;
+    if (!this.up && this.phase !== 'aim') this.keepAboveLedge();
     this.updateGather(t);
     this.updateLegs(t);
+  }
+
+  /**
+   * 내려갈 때 앞을 숙이며 흘러내리는 동안, 몸 아랫면이 아직 그 아래 있는 가구 윗면보다 낮아지지 않게 한다
+   * (가슴이 모서리를 넘기 전에 앞이 내려가 배가 모서리에 4~5cm 박혔다). 척추 → 배 깊이 = 서 있는 높이의 약 48%
+   */
+  private keepAboveLedge() {
+    const c = this.cat;
+    const bo = c.bodyOverride;
+    if (!bo) return;
+    const depthF = c.NF * 0.48;
+    const depthR = c.NR * 0.5;
+    for (let i = 0; i <= 4; i++) {
+      const k = i / 4; // 0 = 가슴, 1 = 골반
+      const x = lerp(c.chest.x, c.pelvis.x, k);
+      const z = lerp(c.chest.z, c.pelvis.z, k);
+      const need = c.room.heightAt(x, z) + lerp(depthF, depthR, k) + 0.005;
+      const y = lerp(bo.frontY, bo.rearY, k);
+      if (y < need) {
+        // 모자란 만큼 그 점 쪽 끝을 더 올린다 (몸이 덜 숙여진다)
+        const d = need - y;
+        bo.frontY += d * (1 - k);
+        bo.rearY += d * k;
+      }
+    }
   }
 
   /** 웅크리는 동안 뒷발을 앞발 바로 뒤로 한 걸음씩 옮긴다 */
@@ -347,8 +433,8 @@ export class JumpAction {
       a = this.up ? keyCurve(FRONT_FWD_UP, s) : keyCurve(FRONT_FWD_DOWN, s);
       b = this.up ? keyCurve(FRONT_DOWN_UP, s) : keyCurve(FRONT_DOWN_DOWN, s);
     } else {
-      a = keyCurve(HIND_FWD, s);
-      b = keyCurve(HIND_DOWN, s);
+      a = keyCurve(this.up ? HIND_FWD : HIND_FWD_DESC, s);
+      b = keyCurve(this.up ? HIND_DOWN : HIND_DOWN_DESC, s);
     }
     const side = -leg.side * (leg.front ? 0.032 : 0.036);
     out.copy(g).addScaledVector(this.fwd, a).addScaledVector(this.right, side);

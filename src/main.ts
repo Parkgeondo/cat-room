@@ -342,6 +342,40 @@ Object.assign(window, {
           }
         }
       }
+      // 모델 고양이(스킨 메시): 몸통·머리 뼈에 가장 크게 붙은 꼭짓점만 (예전엔 캡슐 메시만 봐서 모델은 늘 0 이었다)
+      cat.object.traverse((o) => {
+        const sm = o as THREE.SkinnedMesh;
+        if (!sm.isSkinnedMesh) return;
+        let idx = sm.userData.trunkVerts as number[] | undefined;
+        if (!idx) {
+          const si = sm.geometry.getAttribute('skinIndex');
+          const sw = sm.geometry.getAttribute('skinWeight');
+          const boneNames = sm.skeleton.bones.map((b) => b.name);
+          idx = [];
+          for (let i = 0; i < si.count; i++) {
+            let best = 0;
+            let bi = 0;
+            for (let k = 0; k < 4; k++) {
+              const w = sw.getComponent(i, k);
+              if (w > best) {
+                best = w;
+                bi = si.getComponent(i, k);
+              }
+            }
+            if (names.includes(boneNames[bi])) idx.push(i);
+          }
+          sm.userData.trunkVerts = idx;
+        }
+        sm.updateMatrixWorld(true);
+        for (const i of idx) {
+          sm.getVertexPosition(i, v).applyMatrix4(sm.matrixWorld);
+          const p = room.penetration(v.x, v.y, v.z);
+          if (p.depth > depth) {
+            depth = p.depth;
+            where = { bone: 'model', x: +v.x.toFixed(3), y: +v.y.toFixed(3), z: +v.z.toFixed(3), solid: p.solid >= 0 ? BOX_DEFS[p.solid].name : 'floor' };
+          }
+        }
+      });
       return { depth, where };
     },
     wander,
@@ -431,7 +465,7 @@ Object.assign(window, {
     diagBody(sec: number, every = 3) {
       cat.placeAt(-0.2, 0.05, 0.9);
       const frames = Math.round(sec / FIXED);
-      type Ev = { t: number; frames: number; max: number; where: unknown; fy: number; ry: number; feet: string[]; speed: number; jump: boolean };
+      type Ev = { t: number; frames: number; max: number; where: unknown; fy: number; ry: number; feet: string[]; speed: number; jump: string | false };
       const evs: Ev[] = [];
       let cur: Ev | null = null;
       let over1 = 0;
@@ -448,7 +482,7 @@ Object.assign(window, {
           if (p.depth > cur.max) {
             Object.assign(cur, {
               max: +p.depth.toFixed(3), where: p.where, fy: +cat.frontY.toFixed(3), ry: +cat.rearY.toFixed(3),
-              feet: cat.legs.map((l) => `${l.id}:${l.pos.y.toFixed(2)}${l.planted ? '' : '~'}`), speed: +cat.speed.toFixed(2), jump: !!cat.jump,
+              feet: cat.legs.map((l) => `${l.id}:${l.pos.y.toFixed(2)}${l.planted ? '' : '~'}`), speed: +cat.speed.toFixed(2), jump: cat.jump ? `${cat.jump.up ? "up" : "down"} ${cat.jump.dh.toFixed(2)} ${cat.jump.phase} ${cat.jump.t.toFixed(2)}` : false,
             });
           }
         } else cur = null;
