@@ -82,7 +82,9 @@ const MATE: Record<LegId, number> = { LF: 1, RF: 0, LH: 3, RH: 2 };
 // TODO(자세): 실제 고양이는 디딤 가운데에 아래팔(요골)이 거의 수직이고 손목만 약 20° 앞으로 꺾인다
 // (Caliebe 등 1991 X선 연구: 디딤 내내 손목 각 ≈ 200°). 지금은 아래팔이 약 20° 앞으로 기운다.
 // 앞발 위치만 뒤로 옮겨서는 견갑골·팔꿈치가 같이 따라가 나아지지 않았다 → 팔꿈치/견갑골 IK 를 손봐야 한다
-const NEUTRAL_FWD = { front: 0.03, hind: -0.01 };
+// 앞발 중립 3 → 5.5cm 앞: 예전엔 앞발이 어깨 관절 4.5cm 앞에서 딛고 11cm 뒤에서 떼 디딤의 3/4이 어깨 뒤에서 일어났다 (실제 ≈ 7cm 앞 / 10cm 뒤)
+// 앞발 중립 3 → 2cm 앞: 견갑골 회전을 줄이자 어깨 관절이 뒤에 머물러 디딤이 앞으로 쏠렸다 (목 밑동 기준 착지 +8.8 / 뗌 −12.8cm → 실제 ≈ +4 / −15)
+const NEUTRAL_FWD = { front: 0.02, hind: -0.01 };
 /** 고양이는 발을 거의 한 줄로 놓는다 */
 const TRACK = { front: 0.029, hind: 0.033 };
 
@@ -90,7 +92,7 @@ const TRACK = { front: 0.029, hind: 0.033 };
  * alpha = 발허리뼈의 기울기(수직 기준, rad). + 면 위쪽 관절(앞발목/뒤꿈치)이 발 뒤쪽에 있다.
  * 앞발 스윙: 앞발목이 꺾이며 발이 뒤로 접혔다가(−) 착지 직전에 앞으로 펴진다.
  */
-const FRONT_SWING_ALPHA: [number, number][] = [[0, -0.3], [0.32, -1.3], [0.7, -0.35], [0.9, 0.25], [1, 0.4]];
+const FRONT_SWING_ALPHA: [number, number][] = [[0, -0.3], [0.25, -1.1], [0.55, -0.3], [0.8, 0.25], [1, 0.4]]; // 손목은 스윙 중반(55%)이면 거의 펴진다
 /** 판토그래프 관계: 발허리 기울기 = 넓적다리 기울기 + δ (기본 자세에서 36° vs 22°) */
 const HIND_PANTO_DELTA = -0.25;
 /** 스윙 중 추가로 접는 양 (−: 발이 뒤꿈치 뒤로 처짐) */
@@ -159,6 +161,8 @@ const _c = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _restPts: THREE.Vector3[] = [];
 const _pc = new THREE.Vector3();
+const _latC = new THREE.Vector3();
+const _latP = new THREE.Vector3();
 const _ext = new THREE.Vector3();
 const _pp = new THREE.Vector3();
 const _f = new THREE.Vector3();
@@ -341,6 +345,11 @@ export class Cat {
   private readonly tailPrev: THREE.Vector3[] = [];
   private readonly tailDesired: THREE.Vector3[] = [];
   private tailMood = 0;
+  /** 숨 위상 (서 있을 때 가슴 오르내림·등 굽힘) */
+  private breathPh = 0;
+  /** 출발 문: 멈춰 있다 길을 받으면 첫발이 떠날 때까지 몸이 먼저 나가지 않는다 */
+  private startGateOn = false;
+  private startGateT = 0;
   private tailPhase = 0;
   private tailFlickTimer = 4;
   private tailFlickAge = 9;
@@ -728,6 +737,10 @@ export class Cat {
   }
 
   private setPath(path: THREE.Vector3[]) {
+    if (this.speed < 0.02 && !this.path) {
+      this.startGateOn = true;
+      this.startGateT = 0;
+    }
     this.path = path;
     this.pathLen = [0];
     for (let i = 1; i < path.length; i++) {
@@ -1096,7 +1109,13 @@ export class Cat {
     if ((bendNow > MAX_BEND * 0.85 && pivotCmd > 0) || (bendNow < -MAX_BEND * 0.85 && pivotCmd < 0)) pivotCmd = 0;
     this.yawRate = lerp(this.yawRate, rateCmd, damp(10, dt));
     this.pivotRate = lerp(this.pivotRate, pivotCmd, damp(6, dt));
-    const acc = targetSpeed > this.speed ? 0.6 : 1.2;
+    // 출발: 첫발이 떠날 때까지(최대 0.6초) 몸은 거의 나가지 않는다 — 예전엔 발을 떼기도 전에 몸이 먼저 미끄러져 나갔다
+    if (this.startGateOn) {
+      this.startGateT += dt;
+      if (this.legs.some((l) => !l.planted) || this.startGateT > 0.6 || !this.path) this.startGateOn = false;
+      else targetSpeed = Math.min(targetSpeed, 0.03);
+    }
+    const acc = targetSpeed > this.speed ? 0.45 : 1.2; // 0.6 → 0.45: 최고 속도까지 두 걸음쯤 걸린다
     this.speed += clamp(targetSpeed - this.speed, -acc * dt, acc * dt);
 
     // 안전장치: 바로 앞이 벽이거나 내려갈 수 없는 낭떠러지면 멈춘다
@@ -1506,7 +1525,9 @@ export class Cat {
         if (inSwing && !leg.cycleDone && u < 0.6 && airNow <= 1) {
           const tgt = this.footTarget(leg, u, _t);
           // 걷고 있으면 박자대로, 멈춰 있으면(점프 전 방향 맞추기·제자리 회전·단 앞에서 기다림) 발이 정말 옮겨야 할 때만 든다
-          if ((moving && this.speed > 0.02) || tgt.distanceTo(leg.pos) > 0.015) {
+          // (멈춘 뒤엔 5cm 넘게 어긋난 발만 — 1.5cm 로 하면 도착하고 1초 동안 네 발을 다 고쳐 디뎠다. 제자리 회전·점프 전 정렬은 그대로 1.5cm)
+          const idleTol = this.pivoting || this.alignYaw !== null ? 0.015 : 0.05;
+          if ((moving && this.speed > 0.02) || tgt.distanceTo(leg.pos) > (moving ? 0.015 : idleTol)) {
             leg.planted = false;
             leg.liftPos.copy(leg.pos);
             leg.surfSwitched = false;
@@ -1550,7 +1571,8 @@ export class Cat {
 
   /** 발을 옮겨야 하나: 중립 위치에서 2cm 넘게 벗어났거나, (뒷발) 엉덩이가 아직 몸을 다 따라 돌지 못했을 때 */
   private needsStepNow(leg: Leg) {
-    if (this.footTarget(leg, 0.5, _t).distanceTo(leg.pos) > 0.02) return true;
+    // 멈춰 있을 땐 6cm 까지는 그대로 둔다 (2cm 로 하면 멈춘 뒤 1초 동안 네 번이나 발을 고쳐 디뎠다). 걸을 땐 2cm
+    if (this.footTarget(leg, 0.5, _t).distanceTo(leg.pos) > (this.speed < 0.05 && !this.path ? 0.06 : 0.02)) return true;
     if (leg.planted && Math.abs(this.pawTwist(leg)) > 0.8) return true;
     return !leg.front && Math.abs(wrapAngle(this.yaw - this.chordYaw)) > this.bendComfort() + 0.03 && this.speed < 0.05;
   }
@@ -2011,9 +2033,15 @@ export class Cat {
     }
     // 걸을 때 몸이 살짝 오르내림 (각 거들의 디딤 중간에서 가장 높다)
     // 살금살금: 고양이는 효율보다 은밀함 — 몸을 거의 오르내리지 않고, 빨라질수록 더 웅크린다 (Bishop 등 2008)
-    const bob = 0.002 * clamp01(this.speed / 0.3);
+    // (2mm 로 했더니 몸이 레일 위를 미끄러지듯 보였다 → 6mm: 어깨가 약 1.2cm 오르내림. 실제 걷는 고양이 어깨 높이 변화 3~4%)
+    const bob = 0.006 * clamp01(this.speed / 0.3);
     tf += bob * Math.cos(4 * Math.PI * (this.phase - 0.25 - this.duty * 0.5));
     tr += bob * Math.cos(4 * Math.PI * (this.phase - this.duty * 0.5));
+    // 서 있을 때 숨쉬기 (분당 약 27번): 가슴이 ±1.8mm, 엉덩이는 조금 늦게 ±0.8mm. 걷기 시작하면 사라진다
+    this.breathPh += dt * Math.PI * 2 * 0.45;
+    const idleK = 1 - clamp01(this.speed / 0.08);
+    tf += 0.0018 * Math.sin(this.breathPh) * idleK;
+    tr += 0.0008 * Math.sin(this.breathPh + 0.4) * idleK;
     const slope = this.slopeAmount();
     // 걸을 때 웅크림은 앞(어깨)에만. 엉덩이는 오히려 살짝 들어 등이 수평~약간 앞으로 기울게 (뒤가 처져 무거워 보이지 않게)
     const walkK = clamp01(this.speed / 0.3);
@@ -2044,6 +2072,17 @@ export class Cat {
   private solveSpine(dt: number) {
     const F = _F.set(this.chest.x, this.frontY, this.chest.z);
     const P = _P.set(this.pelvis.x, this.rearY, this.pelvis.z);
+    // 걸을 때 몸이 디딘 발 쪽으로 실린다: 왼뒷발이 떠 있으면 엉덩이가 오른쪽으로 1cm, 가슴은 앞발 박자에 맞춰 7mm
+    // (예전엔 0 — 두 발로 서는 순간에도 몸이 전혀 쏠리지 않아 레일 위를 가는 것처럼 보였다)
+    {
+      const s = this.jump || this.freq === 0 ? 0 : clamp01(this.speed / 0.25);
+      if (s > 0) {
+        const ph = this.phase * Math.PI * 2;
+        const sw = ((1 + this.duty) / 2) * Math.PI * 2;
+        P.addScaledVector(rightFromYaw(this.hipYaw, _latP), 0.01 * s * Math.cos(ph - sw));
+        F.addScaledVector(rightFromYaw(this.yaw, _latC), 0.007 * s * Math.cos(ph - sw - Math.PI * 0.5));
+      }
+    }
     const fr = _d.subVectors(F, P).normalize();
     this.chordYaw = Math.atan2(fr.x, fr.z);
     const right = rightFromYaw(this.chordYaw, _r);
@@ -2146,7 +2185,8 @@ export class Cat {
     const s = this.jump || this.freq === 0 ? 0 : clamp01(this.speed / 0.25);
     const out = this.swayOut;
     if (s <= 0) {
-      out.rollP = out.rollC = out.bend = out.arch = out.yawP = 0;
+      out.rollP = out.rollC = out.bend = out.yawP = 0;
+      out.arch = this.jump ? 0 : 0.012 * Math.sin(this.breathPh + 0.6); // 숨에 맞춰 등이 아주 조금 굽었다 펴짐
       return out;
     }
     const ph = this.phase * Math.PI * 2;
@@ -2218,7 +2258,9 @@ export class Cat {
     // 디딤 중엔 아래팔(요골)이 정해진 각도로 서도록 견갑골 각을 거꾸로 푼다 — 앞다리 움직임은 견갑골이 주도한다(Fischer 등 2002).
     // 아래팔: 착지 때 약 17° 앞으로 기울었다가 디딤 40% 쯤 수직, 떼기 직전 약 26° 뒤로. 손목은 그 위에서 약 20° 꺾인다(Caliebe 등 1991)
     const rel = _t.subVectors(P, S).dot(fwd) - (NEUTRAL_FWD.front - 0.002);
-    let ang = clamp(rel * 3.0, -0.6, 0.7);
+    // 견갑골 회전 범위 ±0.6/0.7 → −0.35/0.4 rad: 예전엔 어깨 관절이 한 걸음에 위아래 6cm·앞뒤 7cm 움직여(약 55°) 펌프질처럼 보였다.
+    // 실제 걷는 고양이의 견갑골 회전은 30~35° (Boczek-Funcke 등 1996)
+    let ang = clamp(rel * 2.2, -0.3, 0.36);
     // 스윙 끝 무렵(60% 이후)부터는 착지 자세(아래팔 약 17° 앞으로)를 미리 맞춘다 → 착지 뒤 어깨가 크게 되돌아가지 않게
     const late = !leg.planted && !this.bodyOverride ? smoothstep((leg.u - 0.6) / 0.4) : 0;
     if ((leg.planted && !this.bodyOverride) || late > 0) {
@@ -2257,8 +2299,8 @@ export class Cat {
       _tmp.copy(armLocal).applyQuaternion(_q).add(scap.position).applyMatrix4(parentM);
       return _tmp.distanceTo(E) - la;
     };
-    const LO = -0.6;
-    const HI = 0.8;
+    const LO = -0.3;
+    const HI = 0.36;
     const N = 14;
     let best = near;
     let bestScore = Infinity;
@@ -2541,7 +2583,11 @@ export class Cat {
     this.headSide = raw;
     const relTarget = clamp(raw + this.headLead, -1.1, 1.1);
     const pitchTarget = clamp(Math.atan2(_d.y, Math.hypot(_d.x, _d.z)), -1.0, 0.6);
-    const { rel, pitch, roll } = this.headMotion(relTarget, pitchTarget, dt);
+    const { rel, pitch: pitch0, roll } = this.headMotion(relTarget, pitchTarget, dt);
+    // 걸을 때 머리가 걸음에 맞춰 살짝 끄덕인다 (앞발이 딛을 때 아래로 약 1.7°, 목 밑동도 ±4mm) — 머리가 몸에 용접된 느낌을 없앤다
+    const gs = this.jump || this.freq === 0 ? 0 : clamp01(this.speed / 0.25);
+    const nodPh = 4 * Math.PI * (this.phase - 0.25 - this.duty * 0.5);
+    const pitch = pitch0 - 0.02 * gs * Math.cos(nodPh);
     this.headRel = rel;
     gy = this.yaw + rel;
     const dip = clamp01(-pitch / 0.9);
@@ -2553,7 +2599,8 @@ export class Cat {
     // 목 끝 목표: 기본 자세의 목(밑동 → 머리 관절) 그대로 + 내려다볼 땐 앞으로·아래로, 올려다볼 땐 위로.
     // (예전엔 캡슐 고양이 목(앞 7.2·위 4.6cm)으로 고정 → 목이 짧은 모델은 목이 앞으로 쭉 뻗고 머리가 6cm 처졌다)
     const nk = this.neckRest.length() / 0.085;
-    _c.copy(N).addScaledVector(nf, this.neckRest.z + 0.012 * nk * dip).addScaledVector(UP, this.neckRest.y + (-0.035 * dip + 0.012 * rise) * nk);
+    _c.copy(N).addScaledVector(nf, this.neckRest.z + 0.012 * nk * dip).addScaledVector(UP, this.neckRest.y + (-0.035 * dip + 0.012 * rise) * nk)
+      .addScaledVector(UP, 0.004 * gs * Math.cos(nodPh));
     const nr = rightFromYaw(ny, _r);
     _pole.copy(UP).addScaledVector(nf, -0.4);
     _t.set(Math.sin(gy) * Math.cos(pitch), Math.sin(pitch), Math.cos(gy) * Math.cos(pitch));
@@ -2618,15 +2665,16 @@ export class Cat {
     this.tailFlickAge += dt;
     const flick = this.tailFlickAge < 0.7 ? Math.sin(this.tailFlickAge * Math.PI * 2 * 3.2) * Math.exp(-this.tailFlickAge * 5) * 0.45 * this.tailFlickSign : 0;
 
-    let pitch = lerp(-0.08, 0.42, mood) - bodyPitch * 0.7;
+    // 밑동: 서 있을 땐 뒤로 약 17° 아래로 늘어뜨리고, 걸을 땐 약 40° 들어 올린다 (예전 −5°/+24° 는 지금 모델에서 수평 막대기로 보였다)
+    let pitch = lerp(-0.3, 0.7, mood) - bodyPitch * 0.7;
     // 꼬리 전체가 좌우로 쓸고, 끝은 조금 늦게(꼬리 길이에 걸쳐 약 90°) 따라온다.
     // (지연이 너무 크면 좌우가 서로 상쇄돼 뱀처럼 S자로만 꿈틀거린다)
-    let yaw = lerp(0.22, 0.12, mood) * Math.sin(this.tailPhase);
-    const waveAmp = lerp(0.09, 0.05, mood);
+    let yaw = lerp(0.22, 0.18, mood) * Math.sin(this.tailPhase);
+    const waveAmp = lerp(0.09, 0.07, mood);
     let p = base;
     for (let i = 0; i < TAIL_COUNT; i++) {
       const t = i / (TAIL_COUNT - 1);
-      yaw += waveAmp * t * Math.sin(this.tailPhase - 0.18 * i);
+      yaw += waveAmp * t * Math.sin(this.tailPhase - 0.3 * i); // 끝으로 갈수록 늦게 따라와 채찍처럼 휜다
       if (i >= TAIL_COUNT - 3) yaw += flick * 0.33;
       const cp = Math.cos(pitch);
       const cy = Math.cos(yaw);
@@ -2634,7 +2682,8 @@ export class Cat {
       _t.set((bx * cy + rx * sy) * cp, Math.sin(pitch), (bz * cy + rz * sy) * cp);
       p = this.tailDesired[i + 1].copy(p).addScaledVector(_t, this.tailLen[i]);
       // 처지는 곡선 + 끝을 위로 말기 (걸을 땐 더 크게 — 물음표 꼬리)
-      pitch += lerp(-0.11, -0.13, mood) + lerp(0.16, 0.32, mood) * smoothstep((t - 0.55) / 0.45);
+      // 처지는 곡선(마디마다 9~11° 아래) + 끝 1/2 을 위로 말기 (걸을 땐 갈고리처럼 크게 — 물음표 꼬리)
+      pitch += lerp(-0.16, -0.2, mood) + lerp(0.3, 0.6, mood) * smoothstep((t - 0.5) / 0.5);
     }
     // 쉬는 자세: 꼬리를 바닥으로 내려 엉덩이를 돌아 몸 옆을 따라 앞으로 감는다 (끝만 가끔 톡톡).
     // 엉덩이(골반보다 4cm 앞)를 중심으로 앞뒤 11cm·옆 9cm 타원을 따라가는 길을 만들고 꼬리 마디 길이로 다시 나눈다
