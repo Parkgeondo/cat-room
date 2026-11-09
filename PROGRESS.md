@@ -222,6 +222,29 @@ npm run dev      # http://localhost:5173 (같은 와이파이의 폰에서도 �
 - Blender 파일은 저장 안 함 (복구 사본: %TEMP%\claude\blender_checkpoints\before_tabby_rig_*.blend). 그 사이 Blender 가 새로 시작돼
   앞서 만든 걷기 동작(Walk_InPlace)은 장면에 없음 — 게임 키 포즈(walk_keys.json)는 그대로 있음
 
+## 새 주황 고양이 모델 · 리깅용 정리 (11/09)
+- 원본: Downloads\orange tabby cat 3d model.glb (11/09 새 판). 뼈대 없음, 삼각형 9,221, 4K 텍스처, 크기 1m
+  - UV 경계마다 꼭짓점이 갈라짐(9,962 → 합치면 4,867), 몸통 외 조각 44개(눈알 반구 2, 수염, 이빨·혀)
+  - 오른뒷다리가 안쪽으로 모여 있음(발 x −2.4 / +5.0cm), 고개가 오른쪽으로 약 11° 돌아감
+- `tools/blender_prep_tabby.py` (원본 → 리깅하기 좋은 메시, Blender 백그라운드로 약 40초)
+  - 0.57 배(코끝~꼬리뿌리 46cm), 꼭짓점 합치기, 몸통은 QuadriFlow 로 고른 사각면 6,244개 + 원래 표면에 다시 붙임
+  - 새 UV 한 장 + 2K 텍스처: 몸통은 '가장 가까운 원본 표면점'으로 색을 옮김
+    (Cycles 광선 굽기는 꼬리가 뒷다리에 붙은 곳에서 다리 색을 집어 옴. Smart UV 각도 66° 는 꼬리 UV 가 겹쳐 34° 로)
+  - 조각은 그대로 두고 붙을 뼈 표시: 눈알 → eye_L/R, 수염·윗니 → head, 아랫니·혀 → jaw
+- `tools/blender_fit_tabby.py` (새로 씀): 메시를 잘라 잰 관절에 뼈 → 자동 가중치(10배로 키워서, 빈 꼭짓점 0) + 조각은 딱딱하게
+  → 뒷다리를 엉덩관절 축으로 돌려 발 폭 ±3.8cm, 고개 정면 → 그 자세를 새 기본 자세로 굳힘 → GLB + rig json
+  - 코끝·눈·귀는 메시에서 자동으로 찾고, 꼬리 중심선은 주변 꼭짓점 중심으로 다듬음
+  - 다리가 이전 모델보다 길다: legScale 0.777 → 0.970, 엉덩관절 16 → 21.5cm
+- 결과: 삼각형 15,849 (몸통 12,488 + 조각), tabby.glb 4.9 → 2.2MB, tabby.json 6.5 → 2.8MB
+- 10분: 다리 오차 3cm 넘는 프레임 0.088% (이전 모델 0.14%), 최대 7.2cm (이전 17cm), 몸 박힘 0%, 점프 39번
+- 다시 만들기:
+  ```
+  blender -b --factory-startup --python tools/blender_prep_tabby.py -- <원본.glb> tabby_clean.blend
+  blender -b --factory-startup --python tools/blender_fit_tabby.py -- tabby_clean.blend blender/cat_tabby_rig.blend public/models/tabby.glb src/cat/rig_tabby.json
+  node tools/glb_to_json.cjs public/models/tabby.glb public/models/tabby.json
+  ```
+- 남은 것: 얇은 귀 끝이 사각면 재구성에서 조금 뜯김, 이빨·혀(약 2,500 삼각형)는 입을 벌릴 때까지 안 보임 → 줄여도 됨
+
 ## 다음에 할 것
 1. 모서리 기어오르기: 높이가 살짝 모자랄 때 앞발로 모서리를 걸고 뒷발로 긁으며 올라가기 → 그러면 바닥 → 책상(75cm) 직행 가능
 2. 점프 다듬기: 공중에서 다리가 닿지 않는 거리(올라갈 때 5~6cm, 내려갈 때 11~20cm) 줄이기, 착지 후 몇 걸음 정리
