@@ -6,7 +6,8 @@ import { NavGrid } from './world/nav';
 import { Cat } from './cat/cat';
 import { CapsuleCat } from './cat/visual';
 import { ModelCat, bonesFromJson } from './cat/modelCat';
-import { SIT } from './cat/pose';
+import { CURL, LOAF, SIT } from './cat/pose';
+import { createTuningPanel } from './debug/tuningPanel';
 import TABBY_RIG from './cat/rig_tabby.json';
 import { JUMP_PHASE_LABELS } from './cat/jump';
 import { FRONT_SWING_KEYS, HIND_SWING_KEYS } from './cat/walkKeys';
@@ -127,7 +128,9 @@ const wander = {
     if (this.sitIn >= 0) {
       this.sitIn -= dt;
       if (this.sitIn < 0) {
-        if (cat.sitDown()) this.wait = 6 + Math.random() * 8; // 앉으면 좀 오래 쉰다
+        // 앉기 또는 식빵 (식빵은 더 오래)
+        if (Math.random() < 0.45 && cat.sitDown('loaf')) this.wait = 10 + Math.random() * 12;
+        else if (cat.sitDown('sit')) this.wait = 6 + Math.random() * 8; // 앉으면 좀 오래 쉰다
         else this.sitIn = 0.3; // 발 정리 중이거나 자리가 좁으면 쉬는 동안 0.3초마다 다시 본다
       }
     }
@@ -320,6 +323,15 @@ function frame(now: number) {
 }
 requestAnimationFrame(frame);
 
+// '조정' 패널: 자세·고개 값을 슬라이더로 바꾸고 저장 (src/debug/tuningPanel.ts)
+createTuningPanel(cat, {
+  앉기: () => cat.sitDown('sit'),
+  식빵: () => cat.sitDown('loaf'),
+  // 자기(curl)는 아직 작업 중 — 몸이 덜 말리고 엉덩이 메시가 찢어진다 (콘솔 __cat.curl() 로만)
+  일어서기: () => cat.standUp(),
+  '자동 산책 쉬기 끄기/켜기': () => (wander.enabled = !wander.enabled),
+});
+
 // 검증용 훅: 콘솔에서 __cat.simulate(60) 처럼 빠르게 돌려 볼 수 있다
 Object.assign(window, {
   __cat: {
@@ -400,7 +412,11 @@ Object.assign(window, {
     keys: { front: FRONT_SWING_KEYS, hind: HIND_SWING_KEYS },
     /** 앉은 자세 값 (높이·각도). 바꾸면 다음에 앉을 때부터 */
     sitPose: SIT,
-    sit: () => cat.sitDown(),
+    sit: () => cat.sitDown('sit'),
+    loaf: () => cat.sitDown('loaf'),
+    curl: () => cat.sitDown('curl'),
+    curlPose: CURL,
+    loafPose: LOAF,
     stand: () => cat.standUp(),
     /** 시험용: 실시간 진행을 멈추고(true) 카메라를 고양이에 맞춰 한 장 그린다. view: 'top' | 'side' | 'front' */
     snap(view: 'top' | 'side' | 'front' = 'top', dist = 0.9) {

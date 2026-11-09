@@ -277,10 +277,69 @@ def pose_neutral(rig, lm):
     h.matrix = R @ h.matrix
     bpy.context.view_layer.update()
     log('head yaw straightened %.1f°' % math.degrees(yaw))
+    pose_tail(rig)
     # 실제로 발이 어디 갔는지
     for side in 'LR':
         log('  posed toes_%s head' % side, tuple(round(x, 3) for x in pb['toes_' + side].head))
     bpy.ops.object.mode_set(mode='OBJECT')
+
+
+TAIL_BASE_DOWN = math.radians(30)  # 기본 자세 꼬리: 뒤로 뻗어 수평보다 30° 아래
+TAIL_CURVE = math.radians(5)  # 마디마다 조금 더 아래로
+
+
+def pose_tail(rig):
+    """원본 모델은 꼬리를 엉덩이에서 수직으로 늘어뜨리고 있어, 게임에서 꼬리를 뒤로 들면(걸을 때) 꼬리 뿌리가 기본 자세보다
+    94° 꺾이고 엉덩이 피부가 끌려 '말려 들어간' 모양이 됐다. 기본 자세 꼬리를 뒤로 뻗은 중간 모양으로 바꿔 굳힌다
+    (걸을 때 꼬리는 수평~위, 앉으면 바닥 — 어느 쪽이든 덜 꺾인다)."""
+    pb = rig.pose.bones
+    back = Vector((0, 1, 0))  # Blender: 고양이 뒤 = +y
+    head = rig.matrix_world @ pb['tail_01'].head
+    ang = TAIL_BASE_DOWN
+    for i in range(1, 11):
+        b = pb['tail_%02d' % i]
+        length = b.bone.length
+        d = Vector((0, math.cos(ang), -math.sin(ang)))
+        rest = b.bone.matrix_local.to_3x3()
+        y0 = rest.col[1].normalized()
+        rot = y0.rotation_difference(d).to_matrix() @ rest
+        M = rot.to_4x4()
+        M.translation = head
+        b.matrix = M
+        bpy.context.view_layer.update()
+        head = head + d * length
+        ang += TAIL_CURVE
+    log('tail posed: base %.0f° below horizontal, +%.0f°/bone' % (math.degrees(TAIL_BASE_DOWN), math.degrees(TAIL_CURVE)))
+    del back
+
+
+def fix_tail_weights(body, rig, tube=0.022):
+    """엉덩이 살(꼬리뼈 비중이 절반 미만이고 꼬리뼈에서 2.2cm 넘게 떨어진 꼭짓점)에 붙은 꼬리 가중치는 골반으로 옮긴다
+    → 꼬리를 움직여도 엉덩이 피부가 끌려가지 않는다."""
+    tail_names = ['tail_%02d' % i for i in range(1, 11)]
+    segs = [(rig.matrix_world @ rig.data.bones[n].head_local, rig.matrix_world @ rig.data.bones[n].tail_local) for n in tail_names]
+    idx = {n: body.vertex_groups[n].index for n in tail_names if n in body.vertex_groups}
+    pel = body.vertex_groups['pelvis']
+
+    def seg_dist(p, a, b):
+        ab = b - a
+        t = max(0.0, min(1.0, (p - a).dot(ab) / ab.length_squared))
+        return (p - (a + ab * t)).length
+
+    moved = 0
+    for v in body.data.vertices:
+        tw = [(g.group, g.weight) for g in v.groups if g.group in idx.values() and g.weight > 1e-4]
+        if not tw:
+            continue
+        total = sum(w for _, w in tw)
+        # 꼬리뼈에 절반 이상 붙은 건 꼬리 자체 (원통 반지름만으로 가르면 굵은 꼬리 뿌리·말린 끝이 잘려 꼬리가 찢어졌다)
+        if total >= 0.5 or min(seg_dist(v.co, a, b) for a, b in segs) <= tube:
+            continue
+        for gi, _ in tw:
+            body.vertex_groups[gi].remove([v.index])
+        pel.add([v.index], total, 'ADD')
+        moved += 1
+    log('tail weights outside the tail tube moved to pelvis:', moved, 'verts')
 
 
 def bake_pose_as_rest(body, rig):
@@ -350,6 +409,7 @@ def main(src_blend, out_blend, glb, rig_json):
     set_edit_bones(rig, lm)
     auto_weights(body, rig)
     fix_trunk_weights(body, rig)
+    fix_tail_weights(body, rig)
     join_parts(body, parts)
     pose_neutral(rig, lm)
     bake_pose_as_rest(body, rig)

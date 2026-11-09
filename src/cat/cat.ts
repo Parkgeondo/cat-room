@@ -8,7 +8,8 @@ import {
   rightFromYaw, smoothstep, smootherstep, wrapAngle,
 } from '../math';
 import { PAW_H } from './constants';
-import { SitAction } from './pose';
+import { SitAction, type RestKind } from './pose';
+import { GAIT, HEAD } from './tuning';
 import { JumpAction, type JumpPhase } from './jump';
 import { FRONT_SWING_KEYS, HIND_SWING_KEYS, keyedAlpha, keyedPawOffset } from './walkKeys';
 
@@ -158,6 +159,7 @@ const _c = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _restPts: THREE.Vector3[] = [];
 const _pc = new THREE.Vector3();
+const _ext = new THREE.Vector3();
 const _pp = new THREE.Vector3();
 const _f = new THREE.Vector3();
 const _f2 = new THREE.Vector3();
@@ -263,6 +265,12 @@ export class Cat {
   sit: SitAction | null = null;
   /** 쉬는 자세가 뒷발허리 기울기를 정할 때 (w = 섞는 비중) */
   poseHind: { alpha: number; w: number } | null = null;
+  /** 쉬는 자세가 앞발허리 기울기를 정할 때 (식빵: 손목을 접어 발을 가슴 밑에) */
+  poseFront: { alpha: number; w: number } | null = null;
+  /** 몸통을 옆으로 굴린 각 (자기). + = 왼쪽 옆구리가 바닥 */
+  bodyRoll = 0;
+  /** 잠든 정도 0..1 (고개를 파묻고 둘러보지 않음) */
+  sleepy = 0;
   /** 꼬리를 바닥에 내려 몸 옆으로 감는 정도 0..1, 감는 쪽 (+1 왼쪽) */
   tailRest = 0;
   tailRestSide = 1;
@@ -422,6 +430,10 @@ export class Cat {
   // ────────────────────────────────────────────────────────────── 배치 / 목표
 
   placeAt(x: number, z: number, yaw: number) {
+    // 쉬는 자세 중이었으면 풀고 놓는다 (안 풀면 앉은 자세 그대로 순간이동해 발이 엉뚱한 곳에 남았다)
+    this.sit = null;
+    this.poseHind = this.poseFront = null;
+    this.bodyRoll = this.sleepy = this.tailRest = 0;
     this.yaw = this.chordYaw = this.hipYaw = yaw;
     this.rearBend = 0;
     this.hipTrailYaw = NaN;
@@ -741,9 +753,9 @@ export class Cat {
     this.stats.jumps++;
   }
 
-  /** 그 자리에 앉는다 (앉을 수 없는 자리면 false) */
-  sitDown(): boolean {
-    if (this.sit || !SitAction.canSit(this)) return false;
+  /** 그 자리에서 쉬는 자세(앉기·식빵)를 한다 (할 수 없는 자리면 false) */
+  sitDown(kind: RestKind = 'sit'): boolean {
+    if (this.sit || !SitAction.canSit(this, kind)) return false;
     this.alignYaw = null;
     this.pendingJump = null;
     this.speed = 0;
@@ -753,7 +765,7 @@ export class Cat {
     this.freq = 0;
     for (const leg of this.legs) leg.free = false;
     this.tailRestSide = Math.random() < 0.5 ? 1 : -1;
-    this.sit = new SitAction(this);
+    this.sit = new SitAction(this, kind);
     return true;
   }
 
@@ -768,6 +780,9 @@ export class Cat {
     this.bodyOverride = null;
     this.archOverride = null;
     this.poseHind = null;
+    this.poseFront = null;
+    this.bodyRoll = 0;
+    this.sleepy = 0;
     this.tailRest = 0;
     this.hf.reset(this.frontY);
     this.hr.reset(this.rearY);
@@ -1409,7 +1424,9 @@ export class Cat {
     const slope = this.slopeAmount();
     // 걸음마다 보폭·디딤 비율이 조금씩 다르다 (Halbertsma: 보행 주기의 어떤 요소도 일정하지 않음)
     this.duty = lerp(0.72, 0.6, clamp01(v / 0.5)) + this.dutyJitter + 0.04 * slope;
-    const stride = (0.22 + 0.35 * v) * this.legScale * this.strideJitter * (1 - 0.3 * slope);
+    // 돌 때는 보폭을 줄여 잔걸음으로 (바깥쪽 다리가 원을 더 멀리 돌아 다리 길이를 넘게 당겨졌다)
+    const turnK = 1 / (1 + GAIT.turnStride * Math.abs(this.yawRate + this.pivotRate));
+    const stride = (0.22 + 0.35 * v) * this.legScale * this.strideJitter * (1 - 0.3 * slope) * turnK;
     // 아주 가파른 내리막에서는 같은 쪽 앞뒤 다리를 함께 내딛는 pace 로 서서히 바뀐다 (Carlson-Kuhta 등 1998)
     const steepDown = this.frontY < this.rearY - 0.17 && slope > 0.95;
     this.paceBlend = lerp(this.paceBlend, steepDown ? 1 : 0, damp(1.5, dt));
@@ -1450,7 +1467,9 @@ export class Cat {
           || Math.abs(this.pawTwist(leg)) > 0.8; // 발끝이 45° 넘게 비틀렸으면 다시 딛는다
         // 두 발이 이미 떠 있으면 들지 않는다 (걷는 고양이는 세 발을 동시에 들지 않는다)
         const airborne = this.legs.reduce((n, l) => n + (l.planted ? 0 : 1), 0);
-        if (mate.planted && !soon && airborne <= 1 && (leg.ikError > 0.02 || lag > 0.2 || latBad)) {
+        // 디딘 뒷다리가 다리 길이의 96.5% 넘게 펴졌으면(돌 때 바깥쪽 다리) 다 펴져 끌리기 전에 한 걸음
+        const overReach = !leg.front && leg.planted && this.legExtension(leg) > GAIT.overReach;
+        if (mate.planted && !soon && airborne <= 1 && (leg.ikError > 0.02 || lag > 0.2 || latBad || overReach)) {
           const dur = clamp((1 - this.duty) / Math.max(this.freq, 0.6), 0.2, 0.4);
           leg.free = true;
           leg.freeT = 0;
@@ -1520,6 +1539,13 @@ export class Cat {
       }
       leg.prevP = p;
     }
+  }
+
+  /** 엉덩관절(어깨)에서 발까지 거리 / 다리 길이 (1 = 완전히 폄) */
+  private legExtension(leg: Leg) {
+    const ch = leg.chain;
+    ch.a.getWorldPosition(_ext);
+    return _ext.distanceTo(leg.pos) / (ch.la + ch.lb + ch.lc);
   }
 
   /** 발을 옮겨야 하나: 중립 위치에서 2cm 넘게 벗어났거나, (뒷발) 엉덩이가 아직 몸을 다 따라 돌지 못했을 때 */
@@ -2057,9 +2083,11 @@ export class Cat {
     const sway = this.gaitSway();
     const arch = this.arch + sway.arch;
     _u.copy(UP).addScaledVector(fr, -fr.y).normalize(); // 시위에 수직인 '위'
+    // 옆으로 누우면(자기) 몸의 '위'(등 쪽)도 같이 굴린다 → 등 굽힘이 바닥과 나란한 면에서 일어나 몸이 말린다
+    if (this.bodyRoll !== 0) _u.applyAxisAngle(fr, -this.bodyRoll);
     _dp.copy(fr).multiplyScalar(Math.cos(arch / 2)).addScaledVector(_u, Math.sin(arch / 2));
     basisQuat(_dp, right, _q).multiply(this.pelvisOffsetQ);
-    _q.premultiply(_qa.setFromAxisAngle(_dp, sway.rollP)); // 골반 좌우 기울기
+    _q.premultiply(_qa.setFromAxisAngle(_dp, sway.rollP - this.bodyRoll)); // 골반 좌우 기울기 (+ 옆으로 눕기)
     _q.premultiply(_qa.setFromAxisAngle(UP, sway.yawP - this.rearBend)); // 골반 회전 (스윙 다리 쪽 엉덩이가 앞으로) + 엉덩이 쪽 휨
     setBoneWorldQuat(pelvis, _q);
 
@@ -2175,6 +2203,8 @@ export class Cat {
       // 키프레임 스윙이면 손목 각도도 키 포즈대로 (발바닥이 뒤로 뒤집혔다가 착지 직전 펴짐)
       if (leg.keyed && this.keyedWalk) target = lerp(target, keyedAlpha(FRONT_SWING_KEYS, leg.u), leg.keyW);
     }
+    // 쉬는 자세: 앞발허리를 정해진 각으로 (식빵 = 손목을 접어 발을 가슴 밑에)
+    if (this.poseFront && leg.planted) target = lerp(target, this.poseFront.alpha, this.poseFront.w);
     leg.alpha = leg.planted ? lerp(leg.alpha, target, damp(20, dt)) : target;
     _w.copy(UP).multiplyScalar(Math.cos(leg.alpha)).addScaledVector(fwdP, -Math.sin(leg.alpha));
 
@@ -2411,10 +2441,10 @@ export class Cat {
       // 새로 볼 곳 — 귀가 먼저
       h.earAim = ty;
       if (idle) {
-        h.delay = 0.1 + Math.random() * 0.08;
+        h.delay = HEAD.delayMin + Math.random() * HEAD.delayRand;
         // 가만히 볼 때 가끔 갸웃 (보기 시작하고 0.8초쯤 뒤)
         h.troll = 0;
-        h.rollIn = Math.random() < 0.3 ? 0.8 + Math.random() * 0.6 : -1;
+        h.rollIn = Math.random() < HEAD.tiltChance ? 0.8 + Math.random() * 0.6 : -1;
       }
     } else h.earAim = lerp(h.earAim, ty, damp(6, dt));
     h.py = ty;
@@ -2425,29 +2455,29 @@ export class Cat {
       // 반쯤 돌고 멈췄다 — 거의 섰으면 잠깐 쉬고 마저 돈다
       if (Math.abs(h.vy) < 0.4) {
         h.split = false;
-        h.pause = 0.1 + Math.random() * 0.15;
+        h.pause = HEAD.pauseMin + Math.random() * HEAD.pauseRand;
       }
     } else {
-      if (idle && Math.abs(h.py - h.y) > 1.0) {
-        h.ty = h.y + (h.py - h.y) * 0.55;
+      if (idle && Math.abs(h.py - h.y) > HEAD.splitAbove) {
+        h.ty = h.y + (h.py - h.y) * HEAD.splitFrac;
         h.split = true;
       } else h.ty = h.py;
       h.tp = h.pp;
     }
     // 용수철 (걸을 땐 조금 더 단단하게 — 길을 따라가는 시선이 늦지 않게)
-    const w = idle ? 13 : 16;
-    const z = 0.62;
+    const w = idle ? HEAD.stiffIdle : HEAD.stiffWalk;
+    const z = HEAD.damping;
     h.vy += (w * w * (h.ty - h.y) - 2 * z * w * h.vy) * dt;
     h.vp += (w * w * (h.tp - h.p) - 2 * z * w * h.vp) * dt;
     // 고개는 아무리 빨라도 초당 약 260° 이상 돌지 않는다
-    h.vy = clamp(h.vy, -4.5, 4.5);
-    h.vp = clamp(h.vp, -4, 4);
+    h.vy = clamp(h.vy, -HEAD.maxSpeed, HEAD.maxSpeed);
+    h.vp = clamp(h.vp, -HEAD.maxSpeed, HEAD.maxSpeed);
     h.y = clamp(h.y + h.vy * dt, -1.2, 1.2);
     h.p = clamp(h.p + h.vp * dt, -1.05, 0.65);
     // 갸웃
     if (h.rollIn > 0) {
       h.rollIn -= dt;
-      if (h.rollIn <= 0) h.troll = (Math.random() < 0.5 ? -1 : 1) * (0.17 + Math.random() * 0.1);
+      if (h.rollIn <= 0) h.troll = (Math.random() < 0.5 ? -1 : 1) * (HEAD.tiltMin + Math.random() * HEAD.tiltRand);
     }
     if (!idle) h.troll = 0;
     h.vroll += (36 * (h.troll - h.roll) - 2 * 0.8 * 6 * h.vroll) * dt;
@@ -2455,7 +2485,7 @@ export class Cat {
     // 아주 작은 흔들림 (서로 다른 박자의 사인 두 개씩 — 멈춰 있을 때 더)
     h.noiseT += dt;
     const n = h.noiseT;
-    const amp = idle ? 1 : 0.35;
+    const amp = (idle ? 1 : 0.35) * HEAD.wobble;
     const ny = amp * (0.018 * Math.sin(0.7 * n + h.ph[0]) + 0.009 * Math.sin(1.9 * n + h.ph[1]));
     const np = amp * (0.012 * Math.sin(0.9 * n + h.ph[2]) + 0.006 * Math.sin(2.4 * n + h.ph[3]));
     return { rel: h.y + ny, pitch: h.p + np, roll: h.roll };
@@ -2468,7 +2498,7 @@ export class Cat {
   private solveEars() {
     const h = this.hm;
     const dt = this.lastDt;
-    const target = clamp((h.earAim - h.y) * 0.9, -0.9, 0.9);
+    const target = clamp((h.earAim - h.y) * HEAD.earLead, -0.9, 0.9);
     h.vEarY += (30 * 30 * (target - h.earY) - 2 * 0.7 * 30 * h.vEarY) * dt;
     h.earY += h.vEarY * dt;
     for (let k = 0; k < 2; k++) {
@@ -2476,7 +2506,7 @@ export class Cat {
       if (h.twitchT[k] <= 0) {
         h.twitch[k] = 0.3;
         h.twitchSign[k] = Math.random() < 0.5 ? -1 : 1;
-        h.twitchT[k] = 2.5 + Math.random() * 6;
+        h.twitchT[k] = HEAD.twitchMin + Math.random() * HEAD.twitchRand;
       }
       if (h.twitch[k] > 0) h.twitch[k] = Math.max(0, h.twitch[k] - dt);
     }
@@ -2484,7 +2514,7 @@ export class Cat {
     for (let k = 0; k < 2; k++) {
       const b = this.skel.bones.get(names[k]);
       if (!b) continue;
-      const tw = h.twitch[k] > 0 ? Math.sin(((0.3 - h.twitch[k]) / 0.3) * Math.PI) * 0.45 * h.twitchSign[k] : 0;
+      const tw = h.twitch[k] > 0 ? Math.sin(((0.3 - h.twitch[k]) / 0.3) * Math.PI) * HEAD.twitchAmp * h.twitchSign[k] : 0;
       // 바깥쪽 귀가 더 많이 돈다 (왼쪽을 보면 왼귀가 크게)
       const side = k === 0 ? 1 : -1;
       const a = h.earY * (Math.sign(h.earY) === side ? 1 : 0.6) + tw;

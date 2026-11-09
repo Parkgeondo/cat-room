@@ -52,3 +52,10 @@ root                         바닥, 몸 가운데 아래 (이동 기준)
 ## 교체 방식 (Phase 5 예정)
 절차적 엔진은 계속 지금의 기준 뼈대를 움직이고, 매 프레임 모델 뼈대에 **월드 회전을 복사**한다.
 모델 뼈의 기본 자세 회전이 기준과 조금 달라도, 로드할 때 둘의 차이(오프셋)를 한 번 계산해 두면 맞아 떨어진다.
+
+## 직접 고치기 (주황 고양이)
+- 가중치·뼈 위치: `blender/cat_tabby_rig.blend` → Weight Paint / Edit 모드 → `tools/blender_export_tabby.py` 실행
+  - 오브젝트 이름(CAT_Body, RIG_Cat)과 뼈 이름·부모 관계는 그대로 둔다 (게임이 이름으로 찾는다)
+  - 기본 자세를 바꾸려면: Pose 모드에서 돌림 → 몸의 Armature 모디파이어 Apply → Pose ▸ Apply ▸ Apply Pose as Rest Pose → 모디파이어 다시 추가
+- 자세·고개·걸음 값: 게임 화면 '조정' 패널 → 저장 (`src/cat/tuning.json`)
+- 처음부터 다시 맞추기: `tools/blender_prep_tabby.py` → `tools/blender_fit_tabby.py` (손으로 고친 가중치는 사라진다)
