@@ -47,6 +47,48 @@ function saveTuning() {
   };
 }
 
+/**
+ * 개발 서버 전용: 게임 동작 굽기(__cat.bake)가 보낸 클립을 blender/bake/<이름>.json 에 쓴다.
+ * 이름은 영문 소문자·숫자·_ 만, 30MB 넘으면 거절
+ */
+const BAKE_DIR = path.resolve(process.cwd(), 'blender/bake');
+function saveBake() {
+  return {
+    name: 'cat-room-bake-save',
+    configureServer(server) {
+      server.middlewares.use('/__bake', (req, res) => {
+        const name = new URL(req.url, 'http://x').searchParams.get('name') ?? '';
+        if (req.method !== 'POST' || !/^[a-z0-9_]{1,40}$/.test(name)) {
+          res.statusCode = 400;
+          res.end('POST /__bake?name=<clip>');
+          return;
+        }
+        const chunks = [];
+        let size = 0;
+        req.on('data', (c) => {
+          size += c.length;
+          if (size > 30 * 1024 * 1024) req.destroy();
+          else chunks.push(c);
+        });
+        req.on('end', () => {
+          try {
+            const body = Buffer.concat(chunks).toString('utf8');
+            JSON.parse(body);
+            fs.mkdirSync(BAKE_DIR, { recursive: true });
+            fs.writeFileSync(path.join(BAKE_DIR, `${name}.json`), body);
+            res.end('ok');
+          } catch (e) {
+            res.statusCode = 400;
+            res.end(String(e));
+          }
+        });
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [saveTuning()],
+  plugins: [saveTuning(), saveBake()],
+  // 굽기 파일이 바뀌어도 페이지를 다시 불러오지 않는다
+  server: { watch: { ignored: ['**/blender/**'] } },
 });

@@ -305,6 +305,48 @@ export class NavGrid {
     }
   }
 
+  /**
+   * (ax,az) 에서 yaw 방향으로 곧장 뛰어 높이 hTo 인 면에 착지할 수 있으면 착지점, 아니면 null.
+   * 점프 연결(buildJumpLinks)과 같은 조건 (모서리 거리, 몸 폭 띠, 착지 거리, 착지한 몸 전체가 같은 면).
+   * 연결은 16방향·격자 칸에서만 만들어져, 좁은 가구 위에선 바로 옆 칸 도약 자리까지 걸어가려고 빙 돌곤 했다.
+   */
+  jumpFromHere(ax: number, az: number, yaw: number, hTo: number): { to: THREE.Vector3; dh: number } | null {
+    const ha = this.room.heightAt(ax, az);
+    const dx = Math.sin(yaw);
+    const dz = Math.cos(yaw);
+    const DS = 0.015;
+    const H = (s: number, lat = 0) => this.room.heightAt(ax + dx * s + dz * lat, az + dz * s - dx * lat);
+    // 착지 면이 시작되는 곳(모서리). 그 사이 틈은 출발·착지 면보다 높지 않아야 한다 (더 낮은 틈은 건너뛴다)
+    let s = DS;
+    while (s < 1 && Math.abs(H(s) - hTo) > 0.005) {
+      if (H(s) > Math.max(ha, hTo) + 0.01) return null;
+      s += DS;
+    }
+    if (s >= 1) return null;
+    const sStart = s;
+    const dh = hTo - ha;
+    if (Math.abs(dh) <= 0.005 || this.walkable(dh)) return null;
+    if (dh > 0 ? !(dh <= MAX_JUMP_UP && sStart >= 0.18 && sStart <= 0.42) : !(-dh <= MAX_JUMP_DOWN && sStart <= 0.2)) return null;
+    if (dh > 0) {
+      // 몸 폭 띠: 모서리 바로 앞 3cm 는 봐주기 (비스듬히 뛸 땐 띠 끝이 모서리 모퉁이에 걸린다)
+      for (let q = 0; q < sStart - 0.03; q += DS) for (const lat of [-0.07, 0.07]) if (H(q, lat) > ha + 0.01) return null;
+    }
+    for (const land of dh > 0 ? LAND_DISTS_UP : -dh < 0.2 ? LAND_DISTS_DOWN_LOW : LAND_DISTS_DOWN) {
+      const sl = sStart + land;
+      let flat = true;
+      for (let q = sStart; q <= sl + 0.03 && flat; q += DS) if (Math.abs(H(q) - hTo) > 0.005) flat = false;
+      for (const back of [0, 0.1, 0.2, 0.3, 0.36]) {
+        for (const lat of [-0.07, -0.035, 0, 0.035, 0.07]) if (Math.abs(H(sl - back, lat) - hTo) > 0.005) flat = false;
+      }
+      if (!flat) continue;
+      const lx = ax + dx * sl;
+      const lz = az + dz * sl;
+      if (!this.ok[this.idxOf(lx, lz)]) continue;
+      return { to: new THREE.Vector3(lx, hTo, lz), dh };
+    }
+    return null;
+  }
+
   // ── 경로 탐색 ─────────────────────────────────────────────────
 
   private nearestOk(ix: number, iz: number): number {

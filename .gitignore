@@ -2,3 +2,6 @@ node_modules/
 dist/
 *.blend1
 .DS_Store
+.playwright-mcp/
+# 게임에서 구운 동작 (__cat.bake() 로 다시 만든다)
+blender/bake/

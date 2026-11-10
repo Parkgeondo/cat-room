@@ -8,6 +8,9 @@ import { CapsuleCat } from './cat/visual';
 import { ModelCat, bonesFromJson } from './cat/modelCat';
 import { CURL, LOAF, SIT } from './cat/pose';
 import { createTuningPanel } from './debug/tuningPanel';
+import { TUNABLE } from './cat/tuning';
+import { JUMP_CASES, jumpTest } from './debug/jumpTests';
+import { BAKE_CLIPS, bakeClip, type BakeClip } from './debug/bake';
 import TABBY_RIG from './cat/rig_tabby.json';
 import { JUMP_PHASE_LABELS } from './cat/jump';
 import { FRONT_SWING_KEYS, HIND_SWING_KEYS } from './cat/walkKeys';
@@ -416,6 +419,8 @@ Object.assign(window, {
     loaf: () => cat.sitDown('loaf'),
     curl: () => cat.sitDown('curl'),
     curlPose: CURL,
+    /** 조정 값 표 (sit·loaf·head·gait) — 콘솔에서 바꿔 보기 */
+    tune: TUNABLE,
     loafPose: LOAF,
     stand: () => cat.standUp(),
     /** 시험용: 실시간 진행을 멈추고(true) 카메라를 고양이에 맞춰 한 장 그린다. view: 'top' | 'side' | 'front' */
@@ -497,6 +502,40 @@ Object.assign(window, {
         minHeadHipCm: +(minHeadHip * 100).toFixed(1), crossT: +crossT.toFixed(2),
         end: [+cat.chest.x.toFixed(2), +cat.chest.z.toFixed(2)], jumps: cat.stats.jumps,
       };
+    },
+    /**
+     * 동작 굽기 → blender/bake/<클립>.json (개발 서버만). 블렌더에서 tools/blender_bake_import.py 로 가져간다.
+     * 클립을 안 주면 전부. 자동 산책은 잠시 끈다. 보정 레이어는 끄고 굽는다 (보정 전 원래 동작을 블렌더로)
+     */
+    async bake(clips: BakeClip[] = [...BAKE_CLIPS]) {
+      const wasOn = wander.enabled;
+      const corrWas = cat.correctionsOn;
+      wander.enabled = false;
+      cat.correctionsOn = false;
+      const out: Record<string, string> = {};
+      try {
+        for (const clip of clips) {
+          const data = bakeClip(cat, simStep, FIXED, clip);
+          const res = await fetch(`/__bake?name=${clip}`, { method: 'POST', body: JSON.stringify(data) });
+          out[clip] = res.ok ? `${data.frames.length} 프레임` : `실패 ${res.status} ${await res.text()}`;
+        }
+      } finally {
+        wander.enabled = wasOn;
+        cat.correctionsOn = corrWas;
+      }
+      return out;
+    },
+    /** 점프 시험 모음 (src/debug/jumpTests.ts). 자동 산책은 잠시 끈다. 한 줄 = 한 경우 */
+    jumpTests() {
+      const wasOn = wander.enabled;
+      wander.enabled = false;
+      const out: Record<string, string> = {};
+      for (const [name, a] of Object.entries(JUMP_CASES)) {
+        const r = jumpTest(cat, simStep, FIXED, a);
+        out[name] = `${r.jumped ? '' : '안 뜀 '}dh${r.dh} 점프 전 ${r.preT}s·${r.turnDeg}° 정리걸음 ${r.stillSteps} | ` + Object.entries(r.errCm).map(([k, v]) => `${k} ${v}`).join(' ');
+      }
+      wander.enabled = wasOn;
+      return out;
     },
     /** 자동 산책 sec 초 동안 몸통이 가구·바닥에 파묻힌 사건들 */
     diagBody(sec: number, every = 3) {

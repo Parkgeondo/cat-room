@@ -1,0 +1,212 @@
+"""
+'고양이' 패널 (3D 화면 → N 키 → 고양이 탭). tools/blender_bake_import.py 가 .blend 안에 cat_panel.py 텍스트로 넣고 등록한다.
+파일을 다시 열 때 자동으로 켜지려면 블렌더가 스크립트 자동 실행을 허락해야 한다
+(파일을 열 때 위에 뜨는 'Allow Execution', 또는 Preferences ▸ Save & Load ▸ Auto Run Python Scripts).
+안 켜졌으면 Scripting 탭에서 cat_panel.py 를 열고 Run Script.
+
+- 클립 고르기: 게임에서 구운 동작(BAKE_) 위에 보정 동작(FIX_)이 겹쳐 재생된다 (NLA: BAKE 트랙 + 그 위 FIX, Combine)
+- 고치기: 포즈 모드에서 뼈를 돌리고 키(I)를 넣으면 FIX_<클립>에 들어간다. BAKE_ 는 다시 구우면 덮어써지니 건드리지 않는다
+- 게임으로: '보정 내보내기' → src/cat/corrections.json. 개발 서버가 떠 있으면 게임이 다시 불러온다
+- 모델: 메시·가중치·뼈 위치를 고쳤으면 '모델 내보내기' (tools/blender_export_tabby.py). 뼈 위치를 바꿨으면 게임에서 다시 구울 것
+"""
+import os
+
+import bpy
+
+LABELS = [
+    ('x', '보정 진행도 x'),
+    ('speed_cms', '속도 cm/s'),
+    ('gait_phase', '걸음 위상'),
+    ('gait_hz', '걸음 주기 Hz'),
+    ('duty', '디딤 비율'),
+    ('bend_deg', '척추 휨 (가슴 쪽) °'),
+    ('rear_bend_deg', '척추 휨 (엉덩이 쪽) °'),
+    ('yaw_deg', '몸 방향 °'),
+    ('front_y_cm', '가슴 높이 cm'),
+    ('rear_y_cm', '엉덩이 높이 cm'),
+    ('jump_progress', '점프 진행도 (0 재기~5 끝)'),
+    ('sit_progress', '앉기 진행도 (0~1 앉음, ~2 일어섬)'),
+]
+LEGS = [('LF', '왼앞'), ('RF', '오른앞'), ('LH', '왼뒤'), ('RH', '오른뒤')]
+CORR_NOTE = {
+    'walk': '걷기 (걸음 위상으로 한 바퀴 반복)',
+    'stand': '서 있기 (프레임 평균 하나)',
+    'sit': '앉기 (진행도 0~2)',
+    'loaf': '식빵 (진행도 0~2)',
+    'jump_up': '뛰어오르기 (진행도 0~5)',
+    'jump_down': '뛰어내리기 (진행도 0~5)',
+}
+
+
+def project_dir():
+    return os.path.abspath(os.path.join(os.path.dirname(bpy.data.filepath), '..'))
+
+
+def run_tool(name):
+    path = os.path.join(project_dir(), 'tools', name)
+    code = compile(open(path, encoding='utf-8').read(), path, 'exec')
+    exec(code, {'__name__': '__main__', '__file__': path})
+
+
+def clip_items(self, context):
+    out = []
+    for a in sorted(bpy.data.actions, key=lambda a: a.name):
+        if a.name.startswith('BAKE_'):
+            c = a.name[5:]
+            out.append((c, c, CORR_NOTE.get(a.get('bake_corr', ''), '보기 전용 (게임으로 안 감)')))
+    return out or [('none', '(구운 동작 없음)', '')]
+
+
+def show_clip(clip):
+    rig = bpy.data.objects['RIG_Cat']
+    bake = bpy.data.actions['BAKE_' + clip]
+    fix = bpy.data.actions.get('FIX_' + clip) or bpy.data.actions.new('FIX_' + clip)
+    fix.use_fake_user = True
+    ad = rig.animation_data_create()
+    for tr in list(ad.nla_tracks):
+        if tr.name == 'BAKE':
+            ad.nla_tracks.remove(tr)
+    tr = ad.nla_tracks.new()
+    tr.name = 'BAKE'
+    st = tr.strips.new('BAKE_' + clip, 1, bake)
+    if getattr(st, 'action_slot', None) is None and len(bake.slots):
+        st.action_slot = bake.slots[0]
+    st.blend_type = 'REPLACE'
+    st.extrapolation = 'HOLD'
+    tr.lock = True
+    ad.action = fix
+    if len(fix.slots) and ad.action_slot is None:
+        ad.action_slot = fix.slots[0]
+    ad.action_blend_type = 'COMBINE'
+    ad.action_extrapolation = 'HOLD'
+    ad.action_influence = 1.0
+    num = bpy.data.objects.get('BAKE_수치')
+    na = bpy.data.actions.get('NUM_' + clip)
+    if num and na:
+        nad = num.animation_data_create()
+        nad.action = na
+        if len(na.slots) and nad.action_slot is None:
+            nad.action_slot = na.slots[0]
+    sc = bpy.context.scene
+    n = int(bake.get('bake_frames', bake.frame_range[1]))
+    sc.frame_start = 1
+    sc.frame_end = n
+    sc.frame_set(1)
+    sc['cat_clip'] = clip
+
+
+class CAT_OT_show_clip(bpy.types.Operator):
+    bl_idname = 'cat.show_clip'
+    bl_label = '이 클립 보기'
+    clip: bpy.props.StringProperty()
+
+    def execute(self, context):
+        clip = self.clip or context.scene.cat_clip_pick
+        if not bpy.data.actions.get('BAKE_' + clip):
+            self.report({'ERROR'}, f'BAKE_{clip} 동작이 없습니다')
+            return {'CANCELLED'}
+        show_clip(clip)
+        return {'FINISHED'}
+
+
+class CAT_OT_export_fix(bpy.types.Operator):
+    bl_idname = 'cat.export_fix'
+    bl_label = '보정 내보내기 (게임으로)'
+    bl_description = 'FIX_ 동작들 → src/cat/corrections.json'
+
+    def execute(self, context):
+        run_tool('blender_export_fix.py')
+        self.report({'INFO'}, '보정을 src/cat/corrections.json 에 썼습니다')
+        return {'FINISHED'}
+
+
+class CAT_OT_reimport(bpy.types.Operator):
+    bl_idname = 'cat.reimport'
+    bl_label = '구운 동작 다시 가져오기'
+    bl_description = 'blender/bake/*.json → BAKE_ 동작 (FIX_ 는 그대로)'
+
+    def execute(self, context):
+        run_tool('blender_bake_import.py')
+        return {'FINISHED'}
+
+
+class CAT_OT_export_model(bpy.types.Operator):
+    bl_idname = 'cat.export_model'
+    bl_label = '모델 내보내기 (게임으로)'
+    bl_description = '메시·가중치·뼈 위치 → public/models/tabby.* + src/cat/rig_tabby.json'
+
+    def execute(self, context):
+        rig = bpy.data.objects['RIG_Cat']
+        was = rig.data.pose_position
+        rig.data.pose_position = 'REST'
+        try:
+            run_tool('blender_export_tabby.py')
+        finally:
+            rig.data.pose_position = was
+        self.report({'INFO'}, '모델을 내보냈습니다')
+        return {'FINISHED'}
+
+
+class CAT_PT_panel(bpy.types.Panel):
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = '고양이'
+    bl_label = '고양이 동작'
+
+    def draw(self, context):
+        sc = context.scene
+        lay = self.layout
+        row = lay.row(align=True)
+        row.prop(sc, 'cat_clip_pick', text='')
+        row.operator('cat.show_clip', text='보기').clip = ''
+        clip = sc.get('cat_clip', '')
+        bake = bpy.data.actions.get('BAKE_' + clip) if clip else None
+        if not bake:
+            lay.label(text='클립을 고르고 [보기]')
+            return
+        corr = bake.get('bake_corr', '')
+        box = lay.box()
+        box.label(text=f'지금: {clip}  ({sc.frame_current} / {sc.frame_end} 프레임)')
+        box.label(text='보정 → 게임: ' + (CORR_NOTE.get(corr, corr) if corr else '없음 (보기 전용)'))
+        fix = bpy.data.actions.get('FIX_' + clip)
+        nkeys = 0
+        if fix:
+            for layer in fix.layers:
+                for strip in layer.strips:
+                    for cb in strip.channelbags:
+                        nkeys += sum(len(fc.keyframe_points) for fc in cb.fcurves)
+        box.label(text=f'FIX_{clip} 키 {nkeys}개 — 포즈 모드에서 뼈를 돌리고 I')
+
+        num = bpy.data.objects.get('BAKE_수치')
+        if num:
+            ev = num.evaluated_get(context.evaluated_depsgraph_get())
+            col = lay.box().column(align=True)
+            col.label(text='게임 수치 (이 프레임)')
+            for key, label in LABELS:
+                if key in ev.keys():
+                    col.label(text=f'{label}: {ev[key]:.3g}')
+            for lid, lname in LEGS:
+                if f'{lid}_planted' in ev.keys():
+                    st = '디딤' if ev[f'{lid}_planted'] > 0.5 else f'스윙 {ev[lid + "_swing"]:.2f}'
+                    col.label(text=f'{lname}: {st} · 다리 오차 {ev[lid + "_ik_cm"]:.1f}cm · 발 높이 {ev[lid + "_paw_y_cm"]:.1f}cm')
+            lay.label(text='곡선: BAKE_수치 선택 → Graph Editor')
+        col = lay.column(align=True)
+        col.operator('cat.export_fix', icon='EXPORT')
+        col.operator('cat.export_model', icon='MESH_DATA')
+        col.operator('cat.reimport', icon='IMPORT')
+
+
+CLASSES = (CAT_OT_show_clip, CAT_OT_export_fix, CAT_OT_reimport, CAT_OT_export_model, CAT_PT_panel)
+
+
+def register():
+    for c in CLASSES:
+        try:
+            bpy.utils.unregister_class(getattr(bpy.types, c.__name__))
+        except Exception:
+            pass
+        bpy.utils.register_class(c)
+    bpy.types.Scene.cat_clip_pick = bpy.props.EnumProperty(name='클립', items=clip_items)
+
+
+register()

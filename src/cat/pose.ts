@@ -111,6 +111,13 @@ export class SitAction {
   t = 0;
   /** 0 = 서 있음, 1 = 다 앉음 */
   w = 0;
+
+  /** 진행도: 앉는 중 0~1 (시간 비율), 앉아 있음 1, 일어서는 중 1~2. 블렌더 보정 레이어가 이 값으로 키를 찾는다 */
+  get progress() {
+    if (this.phase === 'enter') return Math.min(1, this.t / this.cfg.enterT);
+    if (this.phase === 'hold') return 1;
+    return 1 + Math.min(1, this.t / this.cfg.exitT);
+  }
   /** 일어서고 나서 걸어갈 곳 (앉아 있는 동안 받은 목표) */
   pendingGoal: THREE.Vector3 | null = null;
 
