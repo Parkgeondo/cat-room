@@ -8,7 +8,7 @@ import path from 'node:path';
  * - `npm run dev` 는 --host 로 같은 와이파이의 다른 기기도 접속할 수 있으니, 그 기기에서도 저장할 수 있다는 점에 주의
  */
 const TUNING_FILE = path.resolve(process.cwd(), 'src/cat/tuning.json');
-const TABLES = new Set(['sit', 'loaf', 'curl', 'head', 'gait']);
+const TABLES = new Set(['sit', 'loaf', 'curl', 'head', 'gait', 'eyes']);
 
 function saveTuning() {
   return {

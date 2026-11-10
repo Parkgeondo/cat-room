@@ -9,7 +9,7 @@ import {
 } from '../math';
 import { PAW_H } from './constants';
 import { SitAction, type RestKind } from './pose';
-import { GAIT, HEAD } from './tuning';
+import { EYES, GAIT, HEAD } from './tuning';
 import { JumpAction, type JumpPhase } from './jump';
 import { FRONT_SWING_KEYS, HIND_SWING_KEYS, keyedAlpha, keyedPawOffset } from './walkKeys';
 import { applyCorrection } from './corrections';
@@ -430,6 +430,54 @@ export class Cat {
   }
 
   /** 목표를 향해 가는 중인지 (걷기·점프 모두) */
+  // ── 눈 깜빡임 ──────────────────────────────────────────────────
+  /** 0 = 뜸, 1 = 감음 (지금 값) */
+  eyeClose = 0;
+  /** 강제로 감은 정도 (자기 등에서 정함, null = 깜빡임만) */
+  eyeHold: number | null = null;
+  private blinkT = -1;
+  private blinkDur = 0.2;
+  private blinkSlow = false;
+  private nextBlink = 2 + Math.random() * 3;
+  private drowsy = 0;
+
+  /**
+   * 눈: 몇 초마다 짧게 깜빡이고, 앉거나 식빵으로 쉴 땐 가끔 천천히 감았다 뜬다(느린 눈 깜빡임).
+   * 식빵으로 오래 있으면 졸려서 반쯤 감는다. 점프 착지 순간에도 한 번 깜빡인다
+   */
+  private updateEyes(dt: number) {
+    const resting = this.sit?.phase === 'hold';
+    const loafing = resting && this.sit?.kind === 'loaf';
+    this.drowsy = lerp(this.drowsy, loafing ? EYES.loafDrowsy : 0, damp(loafing ? 0.15 : 3, dt));
+    if (this.blinkT < 0) {
+      this.nextBlink -= dt;
+      const landing = this.jump?.phase === 'land' && this.jump.progress < 4.05;
+      if (this.nextBlink <= 0 || landing) {
+        this.blinkSlow = resting && !landing && Math.random() < EYES.slowChance;
+        this.blinkDur = this.blinkSlow ? EYES.slowT : EYES.blinkT;
+        this.blinkT = 0;
+        this.nextBlink = EYES.blinkMinT + Math.random() * (EYES.blinkMaxT - EYES.blinkMinT);
+      }
+    }
+    let blink = 0;
+    if (this.blinkT >= 0) {
+      this.blinkT += dt;
+      const u = this.blinkT / this.blinkDur;
+      // 빨리 감고(30%) 잠깐 있다가(15%) 천천히 뜬다. 느린 깜빡임은 감은 채 더 오래(35%)
+      const a = 0.3;
+      const h = this.blinkSlow ? 0.35 : 0.15;
+      blink = u < a ? smoothstep(u / a) : u < a + h ? 1 : 1 - smoothstep((u - a - h) / (1 - a - h));
+      if (u >= 1) {
+        this.blinkT = -1;
+        blink = 0;
+      }
+    }
+    const target = this.eyeHold ?? this.drowsy;
+    this.eyeClose = Math.max(blink, target);
+    const s = lerp(1, EYES.closedScale, this.eyeClose);
+    for (const n of ['eye_L', 'eye_R']) this.skel.bones.get(n)?.scale.set(1, 1, s);
+  }
+
   /** 블렌더 보정 레이어 켜기 (src/cat/corrections.ts) */
   correctionsOn = true;
 
@@ -440,7 +488,7 @@ export class Cat {
   private applyCorrections() {
     const bone = (n: string) => this.skel.bones.get(n);
     if (this.jump) {
-      applyCorrection(this.jump.up ? 'jump_up' : 'jump_down', this.jump.progress, 1, bone);
+      applyCorrection(this.jump.climb ? 'climb' : this.jump.up ? 'jump_up' : 'jump_down', this.jump.progress, 1, bone);
     } else if (this.sit) {
       if (this.sit.kind === 'sit' || this.sit.kind === 'loaf') applyCorrection(this.sit.kind, this.sit.progress, 1, bone);
     } else {
@@ -903,11 +951,19 @@ export class Cat {
       this.updateGait(dt);
     }
     this.solveBody(dt);
+    // 점프 전(재기·웅크림)에 몸이 돌아 들어오는 동안에도 디딘 발이 발바닥을 축으로 몸을 따라 돈다.
+    // (걸을 때만 따라 돌아서, 엉덩이가 돌아 들어오면 뒷발바닥이 엉덩이와 73~85° 비틀려 어색했다)
+    if (this.jump && (this.jump.phase === 'aim' || this.jump.phase === 'crouch')) {
+      for (const leg of this.legs) {
+        if (leg.planted) leg.plantYaw = wrapAngle(leg.plantYaw + clamp(this.pawTwist(leg), -2.5 * dt, 2.5 * dt));
+      }
+    }
     this.solveLegs(dt);
     this.solveHead(dt);
     this.updateProbes();
     this.solveTail(dt);
     if (this.correctionsOn) this.applyCorrections();
+    this.updateEyes(dt);
     if (this.jump) {
       this.stats.jumpFrames++;
       if (this.jump.done) this.endJump();

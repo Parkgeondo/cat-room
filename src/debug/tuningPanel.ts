@@ -13,6 +13,7 @@ const LABELS: Record<string, string> = {
   curl: '자기',
   head: '고개·귀',
   gait: '걸음 (회전)',
+  eyes: '눈 깜빡임',
 };
 
 /** 항목별 슬라이더 범위 — 기본값을 보고 대충 정한다 (각도는 rad, 길이는 m, 시간은 초) */

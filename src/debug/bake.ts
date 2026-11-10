@@ -11,7 +11,7 @@ import { BOX_DEFS } from '../world/room';
  *
  * 클립의 corr = 이 클립으로 고친 보정이 게임 어디에 들어가는지 (src/cat/corrections.ts), x = 프레임마다 그 진행도
  */
-export const BAKE_CLIPS = ['walk', 'stand', 'uturn', 'jump_up', 'jump_down', 'sit', 'loaf'] as const;
+export const BAKE_CLIPS = ['walk', 'stand', 'uturn', 'jump_up', 'jump_down', 'climb', 'sit', 'loaf'] as const;
 export type BakeClip = (typeof BAKE_CLIPS)[number];
 
 const FPS = 60;
@@ -116,11 +116,14 @@ export function bakeClip(cat: Cat, step: (dt: number) => void, dt: number, clip:
       run(7, true, () => !cat.isWalking);
       break;
     case 'jump_up':
-    case 'jump_down': {
+    case 'jump_down':
+    case 'climb': {
+      // climb = 바닥 → 책상(75cm) 모서리 기어오르기
       if (clip === 'jump_up') cat.placeAt(-0.79, -0.3, Math.PI);
+      else if (clip === 'climb') cat.placeAt(-1.35, -0.45, Math.PI);
       else cat.placeAt(-0.79, -0.99, 0);
       run(1.2, false);
-      cat.setGoal(clip === 'jump_up' ? V(-0.79, 0.45, -0.99) : V(-0.79, 0, -0.2));
+      cat.setGoal(clip === 'jump_up' ? V(-0.79, 0.45, -0.99) : clip === 'climb' ? V(-1.35, 0.75, -1.25) : V(-0.79, 0, -0.2));
       corr = clip;
       let seen = false;
       xOf = () => (cat.jump ? cat.jump.progress : seen ? 5 : 0);

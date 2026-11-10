@@ -19,6 +19,7 @@ export const JUMP_CASES: Record<string, [number, number, number, number, number,
   'stool→floor': [-0.79, -0.99, 0, -0.79, -0.2, 0],
   'stool→floor(돌아서)': [-0.79, -0.99, Math.PI, -0.79, -0.2, 0],
   'box→floor': [-1.17, 0.32, 0, -1.17, 0.95, 0],
+  'floor→desk(기어오르기)': [-1.35, -0.45, Math.PI, -1.35, -1.25, 0.75],
 };
 
 export function jumpTest(cat: Cat, step: (dt: number) => void, dt: number, a: number[]) {

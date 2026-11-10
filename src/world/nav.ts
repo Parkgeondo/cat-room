@@ -54,8 +54,12 @@ class MinHeap {
 const BODY_LEN = 0.45;
 const BODY_DH = 0.29;
 
-/** 점프로 오르내릴 수 있는 높이 (Phase 1: 기어오르기 전이라 보수적으로) */
+/** 점프로 바로 올라설 수 있는 높이 / 뛰어내릴 수 있는 높이 */
 export const MAX_JUMP_UP = 0.6;
+/** 이보다 높으면(60cm 초과 ~ 80cm) 뛰어올라 앞발로 모서리를 걸고 기어오른다 (cat/jump.ts climb). 힘들어서 길 비용을 더 매긴다.
+ * 80cm: 바닥 → 책상(75cm)은 되고 책장(90cm)은 책상을 거쳐 간다 (95cm 로 하면 바닥에서 책장으로 바로 올라가 좁은 책장 주변에서 몸이 모서리에 스쳤다) */
+export const MAX_CLIMB_UP = 0.8;
+const CLIMB_COST = 0.8;
 export const MAX_JUMP_DOWN = 0.95;
 /** 올라갈 때 착지 후 가슴(목 밑동)이 모서리에서 들어가 있는 거리 — 뒷발까지 위에 올라가야 하므로 몸 길이만큼 */
 const LAND_DISTS_UP = [0.36, 0.34, 0.38, 0.32];
@@ -249,7 +253,7 @@ export class NavGrid {
             const sStart = k * DS;
             // 뛰어오를 땐 모서리에서 18cm 이상 떨어져 선다: 코끝이 목 밑동보다 13cm 앞이라, 더 가까우면 위를 올려다볼 때
             // 이마·가슴 앞이 옆면에 3~6cm 박혔다
-            let okRange = dh > 0 ? dh <= MAX_JUMP_UP && sStart >= 0.18 && sStart <= 0.42 : -dh <= MAX_JUMP_DOWN && sStart <= 0.2;
+            let okRange = dh > 0 ? dh <= MAX_CLIMB_UP && sStart >= 0.18 && sStart <= 0.42 : -dh <= MAX_JUMP_DOWN && sStart <= 0.2;
             // 올라갈 때: 도약 지점에서 착지면 모서리까지 몸 폭(좌우 7cm) 띠 안에 출발 바닥보다 높은 다른 단이 없어야 한다
             // (가운데 줄만 보면 옆의 계단 모서리에 가슴이 박힌 채 웅크렸다 뛴다)
             if (okRange && dh > 0) {
@@ -282,7 +286,7 @@ export class NavGrid {
                 if (!flat) continue;
                 // 올라갈 때는 벽에 코를 박고 서지 않는다: 위가 보이는 20~30cm 거리를 선호
                 const standOff = dh > 0 ? Math.max(0, 0.24 - sStart) * 4 : 0;
-                const cost = sl + (dh > 0 ? 0.9 + 2.0 * dh : 0.6 + 1.2 * -dh) + standOff;
+                const cost = sl + (dh > 0 ? 0.9 + 2.0 * dh : 0.6 + 1.2 * -dh) + standOff + (dh > MAX_JUMP_UP ? CLIMB_COST : 0);
                 const id = this.links.length;
                 this.links.push({ from: i, to: j, takeoff: [ax, az], land: [lx, lz], dh, yaw, cost });
                 const arr = this.linksFrom.get(i);
@@ -326,7 +330,7 @@ export class NavGrid {
     const sStart = s;
     const dh = hTo - ha;
     if (Math.abs(dh) <= 0.005 || this.walkable(dh)) return null;
-    if (dh > 0 ? !(dh <= MAX_JUMP_UP && sStart >= 0.18 && sStart <= 0.42) : !(-dh <= MAX_JUMP_DOWN && sStart <= 0.2)) return null;
+    if (dh > 0 ? !(dh <= MAX_CLIMB_UP && sStart >= 0.18 && sStart <= 0.42) : !(-dh <= MAX_JUMP_DOWN && sStart <= 0.2)) return null;
     if (dh > 0) {
       // 몸 폭 띠: 모서리 바로 앞 3cm 는 봐주기 (비스듬히 뛸 땐 띠 끝이 모서리 모퉁이에 걸린다)
       for (let q = 0; q < sStart - 0.03; q += DS) for (const lat of [-0.07, 0.07]) if (H(q, lat) > ha + 0.01) return null;

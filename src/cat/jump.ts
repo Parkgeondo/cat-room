@@ -2,14 +2,16 @@ import * as THREE from 'three';
 import type { Cat, Leg } from './cat';
 import { GRAVITY, PAW_H } from './constants';
 import { UP, clamp, clamp01, forwardFromYaw, keyCurve, lerp, rightFromYaw, smoothstep } from '../math';
+import { MAX_JUMP_UP } from '../world/nav';
 
-export type JumpPhase = 'aim' | 'crouch' | 'takeoff' | 'flight' | 'land';
+export type JumpPhase = 'aim' | 'crouch' | 'takeoff' | 'flight' | 'scramble' | 'land';
 
 export const JUMP_PHASE_LABELS: Record<JumpPhase, string> = {
   aim: '높이 재는 중',
   crouch: '웅크림',
   takeoff: '도약',
   flight: '공중',
+  scramble: '모서리 기어오름',
   land: '착지',
 };
 
@@ -39,6 +41,10 @@ interface GatherStep {
 const GATHER_GAP = 0.09;
 const GATHER_CHORD = 0.88;
 const LAND_CHORD = 0.9;
+/** 기어오르기: 매달려 기어오르는 시간, 올라선 뒤 발을 옮겨 서는 시간 (초), 그동안 몸 길이 비율 */
+const CLIMB_SCRAMBLE_T = 0.75;
+const CLIMB_SETTLE_T = 1.0;
+const CLIMB_CHORD = 0.92;
 
 const _v = new THREE.Vector3();
 
@@ -87,10 +93,24 @@ export class JumpAction {
    * 점프마다 단계 길이가 달라도 같은 순간을 가리킨다 — 블렌더 보정 레이어가 이 값으로 키를 찾는다
    */
   get progress() {
-    const b = [0, this.t0, this.t1, this.t2, this.t3, this.t4];
-    for (let i = 0; i < 5; i++) if (this.t < b[i + 1]) return i + Math.max(0, (this.t - b[i]) / Math.max(1e-6, b[i + 1] - b[i]));
-    return 5;
+    // 기어오르기는 공중과 착지 사이에 '기어오름'이 끼어 0~6
+    const b = this.climb ? [0, this.t0, this.t1, this.t2, this.t3, this.t3s, this.t4] : [0, this.t0, this.t1, this.t2, this.t3, this.t4];
+    const n = b.length - 1;
+    for (let i = 0; i < n; i++) if (this.t < b[i + 1]) return i + Math.max(0, (this.t - b[i]) / Math.max(1e-6, b[i + 1] - b[i]));
+    return n;
   }
+
+  /**
+   * 모서리 기어오르기: 뛰어올라도 위에 바로 설 수 없는 높이(점프 한계 60cm 초과)면
+   * 앞발로 모서리를 걸고 매달린 뒤(가슴은 윗면 조금 아래), 뒷발로 옆면을 두 번 긁으며 몸을 끌어올리고, 앞뒤 발을 옮겨 위에 선다
+   */
+  readonly climb: boolean;
+  private readonly t3s: number = 0; // 기어오름 끝 (= 착지 시작)
+  private readonly edge = new THREE.Vector3(); // 착지 면 모서리 (윗면 높이)
+  private readonly comHang = new THREE.Vector3();
+  private readonly comOver = new THREE.Vector3();
+  private pitchHang = 0;
+  private pitchOver = 0;
   readonly up: boolean;
   readonly dh: number;
   readonly yaw: number;
@@ -201,13 +221,35 @@ export class JumpAction {
     // 착지 순간: 앞발 위의 가슴은 최종 자리보다 3.5cm 뒤, 몸은 모은 길이(LAND_CHORD) — 뒷발이 앞발 바로 뒤에 내리도록
     this.comLand.copy(to).addScaledVector(this.fwd, -0.035 - (c.chordRest * LAND_CHORD) / 2);
     this.comLand.y = this.comFinal.y + 0.025;
+    this.climb = this.up && dh > MAX_JUMP_UP + 0.005;
+    if (this.climb) {
+      // 모서리: 착지점에서 뒤로 윗면이 끝나는 곳
+      let e = 0;
+      while (e < 0.6 && Math.abs(c.room.heightAt(to.x - this.fwd.x * (e + 0.005), to.z - this.fwd.z * (e + 0.005)) - hb) < 0.005) e += 0.005;
+      this.edge.set(to.x - this.fwd.x * e, hb, to.z - this.fwd.z * e);
+      const comAt = (out: THREE.Vector3, chestFwd: number, frontY: number, pitch: number, chord: number) => {
+        const h = (c.chordRest / 2) * chord;
+        out.copy(this.edge).addScaledVector(this.fwd, chestFwd - Math.cos(pitch) * h);
+        out.y = frontY - Math.sin(pitch) * h;
+        return out;
+      };
+      // 매달림: 가슴(목 밑동)은 옆면에서 9cm 앞(배가 옆면에 닿지 않게), 윗면 3cm 아래. 몸은 54° 들림
+      this.pitchHang = 0.95;
+      comAt(this.comHang, -0.09, hb - 0.03, this.pitchHang, CLIMB_CHORD);
+      // 다 올라섬: 가슴은 모서리 8cm 안, 서 있는 높이의 85%. 엉덩이는 아직 모서리 밖 위
+      this.pitchOver = 0.35;
+      comAt(this.comOver, 0.08, hb + c.NF * 0.85, this.pitchOver, CLIMB_CHORD);
+      this.comLand.copy(this.comHang);
+      this.pitchLand = this.pitchHang;
+    }
 
     // 포물선: 꼭대기 높이를 정하면 위로 던지는 속도와 비행 시간이 정해진다
     const y0 = this.comLaunch.y;
     const y1 = this.comLand.y;
     // 내려갈 때도 살짝 떠야 엉덩이가 모서리를 넘어간 뒤에 떨어진다 (높을수록 조금 더)
     // (뛰어오르지 않고 흘러내리므로 내려갈 땐 조금만 — 엉덩이가 모서리를 넘을 만큼)
-    const apex = Math.max(y0, y1) + lerp(this.up ? 0.07 : 0.03 + 0.03 * drop, this.up ? 0.035 : 0.02, low);
+    // 기어오르기는 매달릴 높이를 겨우 넘게만 (닿을락 말락)
+    const apex = Math.max(y0, y1) + (this.climb ? 0.03 : lerp(this.up ? 0.07 : 0.03 + 0.03 * drop, this.up ? 0.035 : 0.02, low));
     const vy = Math.sqrt(2 * GRAVITY * (apex - y0));
     const T = Math.max(0.18, (vy + Math.sqrt(Math.max(0, vy * vy - 2 * GRAVITY * (y1 - y0)))) / GRAVITY);
     this.flightT = T;
@@ -229,7 +271,8 @@ export class JumpAction {
     this.t1 = this.t0 + crouch;
     this.t2 = this.t1 + takeoff;
     this.t3 = this.t2 + T;
-    this.t4 = this.t3 + (this.up ? 0.32 : 0.4);
+    this.t3s = this.t3 + (this.climb ? CLIMB_SCRAMBLE_T : 0);
+    this.t4 = this.t3s + (this.climb ? CLIMB_SETTLE_T : this.up ? 0.32 : 0.4);
 
     // 착지점: 앞발은 가슴 아래(최종 자리보다 조금 뒤), 뒷발은 앞발이 내린 자리 바로 뒤 (모두 같은 면 위, 모서리는 피해서)
     const fx = to.x - this.fwd.x * 0.08;
@@ -297,13 +340,16 @@ export class JumpAction {
     // 앞발은 도약과 함께 뜨고, 뒷발은 끝까지 밀어낸 뒤 뜬다. 착지는 앞 → 뒤 (좌우가 살짝 어긋나야 자연스럽다)
     // 내려갈 땐 뒷발이 더 늦게 따라 내린다 (앞발로 받은 뒤 엉덩이가 내려온다)
     const hindLag = this.up ? 0 : lerp(0.07, 0.03, low);
-    this.legPlans.push(
+    if (this.climb) {
+      this.planClimbLegs(spotOn, hb);
+    } else this.legPlans.push(
       { leg: LF, liftT: this.t1, touchT: this.t3, target: spot(fx, fz, 1, 0.032), lifted: false, landed: false },
       { leg: RF, liftT: this.t1 + 0.02, touchT: this.t3 + 0.03, target: spot(fx, fz, -1, 0.032), lifted: false, landed: false },
       { leg: LH, liftT: this.t2 - 0.01, touchT: this.t3 + 0.08 + hindLag, target: spot(hx, hz, 1, 0.036), lifted: false, landed: false },
       { leg: RH, liftT: this.t2, touchT: this.t3 + 0.1 + hindLag, target: spot(hx, hz, -1, 0.036), lifted: false, landed: false },
     );
     this.landSpot.copy(this.legPlans[0].target).lerp(this.legPlans[1].target, 0.5);
+    if (this.climb) this.landSpot.copy(this.edge).addScaledVector(this.fwd, 0.1);
     this.lookAt.copy(this.landSpot);
   }
 
@@ -363,6 +409,30 @@ export class JumpAction {
       pitch = lerp(this.pitchLaunch, this.pitchLand, smoothstep(tau / this.flightT));
       arch = lerp(PUSH_ARCH, TUCK_ARCH, smoothstep(tau / this.flightT));
       chord = lerp(1, LAND_CHORD, smoothstep(tau / this.flightT)); // 뒷다리를 끌어당겨 앞발 바로 뒤에 내릴 준비
+    } else if (this.climb && t < this.t3s) {
+      // ⑤ 기어오름: 앞발로 모서리에 매달려 잠깐 미끄러졌다가(1.5cm), 뒷발이 옆면을 긁는 동안 몸을 끌어올린다
+      this.phase = 'scramble';
+      const u = (t - this.t3) / (this.t3s - this.t3);
+      const slip = 0.015 * Math.sin(Math.PI * clamp01(u / 0.3));
+      const k = smoothstep((u - 0.15) / 0.85);
+      com.lerpVectors(this.comHang, this.comOver, k);
+      com.y -= slip;
+      // 끌어올릴 때 앞다리를 당기며 두 번 꿈틀 (뒷발이 긁는 박자)
+      com.y += 0.006 * Math.sin(u * Math.PI * 4) * (1 - k);
+      pitch = lerp(this.pitchHang, this.pitchOver, k);
+      arch = -0.12 * Math.sin(Math.PI * u); // 등을 젖혀 앞으로 끌어당김
+      chord = CLIMB_CHORD;
+      this.lookAt.copy(this.landSpot).addScaledVector(this.fwd, 0.2);
+    } else if (this.climb && t < this.t4) {
+      // ⑥ 올라선 뒤: 앞발 두 걸음·뒷발 두 걸음으로 윗면 안쪽에 선다
+      this.phase = 'land';
+      const u = (t - this.t3s) / (this.t4 - this.t3s);
+      const k = smoothstep(u);
+      com.lerpVectors(this.comOver, this.comFinal, k);
+      pitch = lerp(this.pitchOver, this.pitchFinal, k);
+      arch = 0.06 * Math.sin(Math.PI * u);
+      chord = lerp(CLIMB_CHORD, 1, k);
+      this.lookAt.copy(this.comFinal).addScaledVector(this.fwd, 0.8).setY(this.comFinal.y - 0.1);
     } else if (t < this.t4) {
       // ⑤ 착지: 들어오던 속도를 받아 살짝 주저앉았다가 일어선다 (등이 한 번 움츠렸다 펴짐)
       this.phase = 'land';
@@ -399,9 +469,67 @@ export class JumpAction {
       c.yaw = this.yaw0 + Math.atan2(Math.sin(this.yaw - this.yaw0), Math.cos(this.yaw - this.yaw0)) * k;
     }
     if (frontDip > 0 && this.cat.bodyOverride) this.cat.bodyOverride.frontY -= frontDip;
-    if (!this.up && this.phase !== 'aim') this.keepAboveLedge();
+    if ((!this.up && this.phase !== 'aim') || (this.climb && (this.phase === 'scramble' || this.phase === 'land'))) this.keepAboveLedge();
     this.updateGather(t);
     this.updateLegs(t);
+  }
+
+  /**
+   * 기어오르기 발 계획 (시각은 점프 시작부터 초):
+   *  앞발: 도약과 함께 떠서 모서리 바로 안쪽(3cm)에 걸침 → 올라선 뒤 두 걸음에 서는 자리로
+   *  뒷발: 밀어낸 뒤 옆면(매달린 엉덩이 높이 쯤)에 닿음 → 한 번 더 위를 긁음 → 모서리 위로 → 서는 자리로
+   */
+  private planClimbLegs(spotOn: (gx: number, gz: number, side: number, track: number, h: number) => THREE.Vector3, hb: number) {
+    const c = this.cat;
+    const [LF, RF, LH, RH] = c.legs;
+    const E = this.edge;
+    const f = this.fwd;
+    const r = this.right;
+    const at = (fwd: number, side: number, track: number, y: number) =>
+      new THREE.Vector3(E.x + f.x * fwd - r.x * track * side, y, E.z + f.z * fwd - r.z * track * side);
+    const top = (fwd: number, side: number, track: number) => {
+      const p = at(fwd, 0, 0, hb);
+      return spotOn(p.x, p.z, side, track, hb);
+    };
+    // 옆면: 모서리 평면에서 6mm 앞(고양이 쪽), 높이는 매달린 엉덩이 기준
+    const rearHang = this.comHang.y - Math.sin(this.pitchHang) * (c.chordRest / 2) * CLIMB_CHORD;
+    const floorH = c.room.heightAt(E.x - f.x * 0.05, E.z - f.z * 0.05) + PAW_H;
+    const wall = (side: number, y: number) => at(-0.006, side, 0.036, Math.max(y, floorH));
+    const t3 = this.t3;
+    const t3s = this.t3s;
+    // 서는 자리 (가슴 = to): 앞발은 가슴 조금 앞, 뒷발은 엉덩이 아래
+    const rp = c.skel.restHead.get('pelvis')!;
+    const rt = c.skel.restHead.get('toes_L')!;
+    const rc = c.skel.restHead.get('chest')!;
+    const rf = c.skel.restHead.get('fingers_L')!;
+    const half = c.chordRest / 2;
+    const chestFinal = new THREE.Vector3().copy(this.comFinal).addScaledVector(f, half * Math.cos(this.pitchFinal));
+    const toE = (p: THREE.Vector3) => (p.x - E.x) * f.x + (p.z - E.z) * f.z;
+    const frontFinal = toE(chestFinal) + (rf.z - rc.z);
+    const hindFinal = toE(chestFinal) - c.chordRest * Math.cos(this.pitchFinal) + (rt.z - rp.z);
+    const S = CLIMB_SETTLE_T;
+    this.legPlans.push(
+      { leg: LF, liftT: this.t1, touchT: t3, target: top(0.03, 1, 0.032), lifted: false, landed: false },
+      { leg: RF, liftT: this.t1 + 0.02, touchT: t3 + 0.03, target: top(0.03, -1, 0.032), lifted: false, landed: false },
+      { leg: LH, liftT: this.t2 - 0.01, touchT: t3 + 0.04, target: wall(1, rearHang - 0.02), lifted: false, landed: false },
+      { leg: RH, liftT: this.t2, touchT: t3 + 0.07, target: wall(-1, rearHang - 0.04), lifted: false, landed: false },
+    );
+    const step = (leg: Leg, liftT: number, touchT: number, target: THREE.Vector3) =>
+      this.gather.push({ leg, liftT, touchT, target, lifted: false, landed: false });
+    const D = t3s - t3;
+    // 옆면 긁기 (번갈아 한 번씩 더 위로), 그다음 모서리 위로
+    step(LH, t3 + 0.1, t3 + 0.24, wall(1, rearHang + 0.08));
+    step(RH, t3 + 0.18, t3 + 0.32, wall(-1, rearHang + 0.1));
+    step(LH, t3 + D * 0.62, t3 + D * 0.88, top(0.035, 1, 0.036));
+    step(RH, t3 + D * 0.74, t3s + 0.04, top(0.035, -1, 0.036));
+    // 올라선 뒤 서는 자리로: 앞 → 앞 → 뒤 → 뒤, 앞발은 두 번에 나눠
+    const midF = (0.03 + frontFinal) / 2;
+    step(LF, t3s + 0.06 * S, t3s + 0.26 * S, top(midF, 1, 0.032));
+    step(RF, t3s + 0.18 * S, t3s + 0.38 * S, top(midF + 0.01, -1, 0.032));
+    step(LF, t3s + 0.4 * S, t3s + 0.6 * S, top(frontFinal, 1, 0.032));
+    step(RF, t3s + 0.52 * S, t3s + 0.72 * S, top(frontFinal, -1, 0.032));
+    step(LH, t3s + 0.62 * S, t3s + 0.84 * S, top(hindFinal, 1, 0.036));
+    step(RH, t3s + 0.76 * S, t3s + 0.98 * S, top(hindFinal, -1, 0.036));
   }
 
   /**
@@ -452,7 +580,8 @@ export class JumpAction {
           leg.pos.copy(g.target);
           leg.planted = true;
           leg.u = 0;
-          leg.plantYaw = this.yaw;
+          // 그 순간의 몸 방향으로 딛는다 (엉덩이가 아직 돌아 들어오는 중이면 최종 점프 방향과 다르다)
+          leg.plantYaw = leg.front ? c.yaw : c.hipYaw;
           c.onTouchdown?.(leg);
         }
       }

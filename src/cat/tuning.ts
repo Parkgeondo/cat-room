@@ -53,9 +53,28 @@ export const GAIT = {
   evenBendFrom: 0.5,
 };
 
+/**
+ * 눈: 눈꺼풀 뼈가 없어 눈알 뼈(eye_L/R)를 위아래로 납작하게 눌러 감는다 (눈 둘레가 털이라 감은 눈처럼 보인다)
+ */
+export const EYES = {
+  /** 깜빡임 사이 시간 (초, 이 사이에서 무작위) */
+  blinkMinT: 2.5,
+  blinkMaxT: 7,
+  /** 한 번 깜빡이는 시간 (초): 감기 30% → 잠깐 → 뜨기 */
+  blinkT: 0.2,
+  /** 쉴 때(앉기·식빵) 깜빡임이 '느린 눈 깜빡임'(천천히 감았다 오래 뜸)일 확률 */
+  slowChance: 0.35,
+  /** 느린 눈 깜빡임 시간 (초) */
+  slowT: 1.6,
+  /** 식빵 자세로 오래 있으면 졸려서 눈을 이만큼 감는다 (0 = 뜸, 1 = 감음) */
+  loafDrowsy: 0.45,
+  /** 다 감았을 때 눈알 높이 비율 */
+  closedScale: 0.05,
+};
+
 /** 패널에 나오는 표들 (이름 → 값 묶음) */
 // (자기 CURL 은 아직 작업 중이라 패널에 넣지 않는다)
-export const TUNABLE: Record<string, Record<string, number>> = { sit: SIT, loaf: LOAF, head: HEAD, gait: GAIT };
+export const TUNABLE: Record<string, Record<string, number>> = { sit: SIT, loaf: LOAF, head: HEAD, gait: GAIT, eyes: EYES };
 void CURL;
 export const DEFAULTS: Record<string, Record<string, number>> = Object.fromEntries(
   Object.entries(TUNABLE).map(([k, v]) => [k, { ...v }]),

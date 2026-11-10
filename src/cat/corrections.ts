@@ -12,10 +12,10 @@ import data from './corrections.json';
  * - 값은 게임 뼈의 로컬 좌표계 (블렌더 뼈 축과 다르므로 내보낼 때 바꿔 둔다)
  * - 다리 뼈를 돌리면 디딘 발이 미끄러진다 (블렌더에서도 똑같이 보인다). 척추·목·머리·귀·꼬리에 쓰는 게 좋다
  */
-export type CorrectionClipId = 'walk' | 'stand' | 'sit' | 'loaf' | 'jump_up' | 'jump_down';
+export type CorrectionClipId = 'walk' | 'stand' | 'sit' | 'loaf' | 'jump_up' | 'jump_down' | 'climb';
 
 interface ClipData {
-  /** 진행도 값 (오름차순). walk = 걸음 위상 0..1 (한 바퀴), sit/loaf = 0..2, jump = 0..5, stand = [0] */
+  /** 진행도 값 (오름차순). walk = 걸음 위상 0..1 (한 바퀴), sit/loaf = 0..2, jump = 0..5, climb = 0..6, stand = [0] */
   x: number[];
   cyclic?: boolean;
   /** 뼈 이름 → 진행도마다 회전 [x, y, z, w] */
