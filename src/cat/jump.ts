@@ -233,9 +233,9 @@ export class JumpAction {
         out.y = frontY - Math.sin(pitch) * h;
         return out;
       };
-      // 매달림: 가슴(목 밑동)은 옆면에서 9cm 앞(배가 옆면에 닿지 않게), 윗면 3cm 아래. 몸은 54° 들림
+      // 매달림: 가슴(목 밑동)은 옆면에서 11cm 앞(배가 옆면에 닿지 않게), 윗면 3cm 아래. 몸은 54° 들림
       this.pitchHang = 0.95;
-      comAt(this.comHang, -0.09, hb - 0.03, this.pitchHang, CLIMB_CHORD);
+      comAt(this.comHang, -0.11, hb - 0.03, this.pitchHang, CLIMB_CHORD);
       // 다 올라섬: 가슴은 모서리 8cm 안, 서 있는 높이의 85%. 엉덩이는 아직 모서리 밖 위
       this.pitchOver = 0.35;
       comAt(this.comOver, 0.08, hb + c.NF * 0.85, this.pitchOver, CLIMB_CHORD);
