@@ -1787,6 +1787,7 @@ export class Cat {
     const i0 = Math.min(ENV_N - 1, Math.floor(fi));
     const env = lerp(leg.env[i0], leg.env[i0 + 1], fi - i0);
     const margin = 0.012 * smoothstep(h / 0.15) * (1 - smoothstep((h - 0.85) / 0.15));
+    this.keepOutOfWall(leg, out);
     out.y = Math.max(out.y, env + PAW_H + margin, this.room.heightAt(out.x, out.z) + PAW_H);
     return out;
   }
@@ -1807,6 +1808,7 @@ export class Cat {
     const d = _sw.distanceTo(leg.pos);
     if (d > max) leg.pos.lerp(_sw, max / d);
     else leg.pos.copy(_sw);
+    this.keepOutOfWall(leg, leg.pos);
     leg.pos.y = Math.max(leg.pos.y, this.room.heightAt(leg.pos.x, leg.pos.z) + PAW_H);
   }
 
@@ -2071,7 +2073,28 @@ export class Cat {
     const env = lerp(leg.env[i0], leg.env[i0 + 1], fi - i0);
     const margin = clear * 0.6 * smoothstep(h / 0.15) * (1 - smoothstep((h - 0.85) / 0.15));
     const y = Math.max(nominal, env + PAW_H + margin);
+    this.keepOutOfWall(leg, out);
     out.y = Math.max(y, this.room.heightAt(out.x, out.z) + PAW_H);
+  }
+
+  /**
+   * 스윙 중인 발이 벽 속(방 밖)으로 들어가지 않게: 들어갔으면 뗀 자리 쪽으로 되돌린다.
+   * (책상 위 벽 가까이에서 돌 때 엉덩이가 벽 쪽으로 밀리며 뒷발이 벽 선을 넘었고, 벽 높이(3m)를 지면으로 읽어 발이 3m 로 튀었다)
+   */
+  private keepOutOfWall(leg: Leg, p: THREE.Vector3) {
+    if (this.room.heightAt(p.x, p.z) < 2) return;
+    const a = leg.liftPos;
+    for (let k = 1; k <= 10; k++) {
+      const x = lerp(p.x, a.x, k / 10);
+      const z = lerp(p.z, a.z, k / 10);
+      if (this.room.heightAt(x, z) < 2) {
+        p.x = x;
+        p.z = z;
+        return;
+      }
+    }
+    p.x = a.x;
+    p.z = a.z;
   }
 
   /** 몸 높이 계산용 발 높이: 스윙 중인 발은 착지할 높이를 미리 반영 (몸이 먼저 내려가/올라가 준비) */
@@ -2828,7 +2851,9 @@ export class Cat {
     const flick = this.tailFlickAge < 0.7 ? Math.sin(this.tailFlickAge * Math.PI * 2 * 3.2) * Math.exp(-this.tailFlickAge * 5) * 0.45 * this.tailFlickSign : 0;
 
     // 밑동: 서 있을 땐 뒤로 약 17° 아래로 늘어뜨리고, 걸을 땐 약 40° 들어 올린다 (예전 −5°/+24° 는 지금 모델에서 수평 막대기로 보였다)
-    let pitch = lerp(-0.3, 0.7, mood) - bodyPitch * 0.7;
+    // (11/10: 모델 꼬리 뿌리를 등선 끝으로 올린 뒤 −0.3/0.7 은 걸을 때 뿌리가 꺾여 솟았다. 참고 사진의 걷는 고양이는
+    //  꼬리를 등선에서 이어 뒤로 낮게 끌고 끝만 살짝 든다 → 서 있을 때 26° 아래, 걸을 때 9° 위)
+    let pitch = lerp(-0.45, 0.15, mood) - bodyPitch * 0.7;
     // 꼬리 전체가 좌우로 쓸고, 끝은 조금 늦게(꼬리 길이에 걸쳐 약 90°) 따라온다.
     // (지연이 너무 크면 좌우가 서로 상쇄돼 뱀처럼 S자로만 꿈틀거린다)
     let yaw = lerp(0.22, 0.18, mood) * Math.sin(this.tailPhase);
@@ -2845,7 +2870,7 @@ export class Cat {
       p = this.tailDesired[i + 1].copy(p).addScaledVector(_t, this.tailLen[i]);
       // 처지는 곡선 + 끝을 위로 말기 (걸을 땐 더 크게 — 물음표 꼬리)
       // 처지는 곡선(마디마다 9~11° 아래) + 끝 1/2 을 위로 말기 (걸을 땐 갈고리처럼 크게 — 물음표 꼬리)
-      pitch += lerp(-0.16, -0.2, mood) + lerp(0.3, 0.6, mood) * smoothstep((t - 0.5) / 0.5);
+      pitch += lerp(-0.16, -0.12, mood) + lerp(0.3, 0.36, mood) * smoothstep((t - 0.5) / 0.5);
     }
     // 쉬는 자세: 꼬리를 바닥으로 내려 엉덩이를 돌아 몸 옆을 따라 앞으로 감는다 (끝만 가끔 톡톡).
     // 엉덩이(골반보다 4cm 앞)를 중심으로 앞뒤 11cm·옆 9cm 타원을 따라가는 길을 만들고 꼬리 마디 길이로 다시 나눈다
@@ -2858,12 +2883,15 @@ export class Cat {
       const cx = _a.x + fx * 0.04;
       const cz = _a.z + fz * 0.04;
       const fy = this.room.heightAt(cx, cz) + 0.013;
+      // 꼬리 뿌리가 바닥에서 높을수록(식빵) 더 뒤에서 바닥에 닿는다 — 뿌리에서 수직으로 떨어지지 않고 엉덩이를 타고 비스듬히 내려온다
+      const rb = 0.11 + 0.6 * Math.max(0, base.y - fy - 0.05);
       const pts = _restPts;
       pts.length = 0;
       pts.push(base.clone());
       for (let k = 0; k <= 30; k++) {
         const phi = (k / 30) * 3.0;
-        pts.push(new THREE.Vector3(cx - fx * Math.cos(phi) * 0.11 + sx * Math.sin(phi) * 0.09, fy, cz - fz * Math.cos(phi) * 0.11 + sz * Math.sin(phi) * 0.09));
+        const rk = phi < Math.PI / 2 ? lerp(rb, 0.11, phi / (Math.PI / 2)) : 0.11;
+        pts.push(new THREE.Vector3(cx - fx * Math.cos(phi) * rk + sx * Math.sin(phi) * 0.09, fy, cz - fz * Math.cos(phi) * rk + sz * Math.sin(phi) * 0.09));
       }
       // 길 위를 꼬리 마디 길이만큼씩 걸어가며 점을 찍는다
       let seg = 0;

@@ -16,11 +16,13 @@ import { clamp, clamp01, forwardFromYaw, lerp, rightFromYaw, smoothstep } from '
  */
 export const SIT = {
   /** 목 밑동(가슴 끝) 높이 — 앞다리를 곧게 펴고 앉음 (0.272 면 앞발이 2cm 떴다) */
-  front: 0.252,
+  front: 0.246, // (11/10: 0.252 → 0.246, 등을 더 말면서 앞발이 8mm 떴다)
   /** 골반 머리 높이 — 엉덩이가 바닥에 닿음 */
   rear: 0.078,
-  /** 척추 앞뒤 휨 (+ = 등이 둥글게) */
-  arch: 0.12,
+  /** 척추 앞뒤 휨 (+ = 등이 둥글게). 앉은 고양이는 등이 둥근 활 (11/10: 0.12 → 0.5, 참고 사진) */
+  arch: 0.5,
+  /** 가슴↔골반 직선거리 비율: 등을 말아 몸이 짧아지고 더 곧추선다 (11/10: 1 → 0.9) */
+  chord: 0.9,
   /**
    * 골반 머리가 뒷발바닥 관절보다 이만큼 뒤. 앉은 고양이는 뒤꿈치가 엉덩관절보다 2~3cm 앞·아래에 놓이고
    * 넓적다리가 앞으로 뻗어 무릎이 앞에 온다 (뒤꿈치를 엉덩관절 뒤에 두면 무릎이 바닥으로 내려앉거나 옆으로 엇갈린다)
@@ -29,7 +31,7 @@ export const SIT = {
   /** 뒷발허리 기울기 (수직 기준 rad, π/2 = 바닥에 눕힘) — 뒤꿈치가 바닥에 닿는다 */
   hindAlpha: 1.42,
   /** 앞발바닥 관절이 목 밑동보다 이만큼 뒤 */
-  frontPawBehindChest: 0.01,
+  frontPawBehindChest: 0.04, // 0.01 이면 앞다리가 앞으로 비스듬했다 — 어깨 바로 밑에 곧게
   /** 앞발 좌우 간격(한쪽) */
   frontPawSide: 0.024,
   /** 숨: 초당 횟수, 가슴 오르내림(m) */
@@ -47,12 +49,15 @@ export const SIT = {
  *  - 뒷발: 앉을 때처럼 뒤꿈치를 바닥에 눕혀 배 옆 앞쪽에
  */
 export const LOAF = {
-  front: 0.11, // 가슴을 살짝 낮춰 접어 넣은 앞발을 덮는다
-  rear: 0.112,
-  arch: 0.05,
+  front: 0.105, // 가슴을 살짝 낮춰 접어 넣은 앞발을 덮는다
+  rear: 0.118, // 등 뒤쪽이 가장 높은 둥근 덩어리 (11/10 참고 사진: 0.11/0.112 평평한 등 → 0.105/0.118)
+  /** 등을 둥글게 (11/10: 0.05 → 0.4) */
+  arch: 0.4,
+  /** 가슴↔골반 직선거리 비율: 몸을 웅크려 짧게 (11/10: 1 → 0.88) */
+  chord: 0.88,
   /** 뒷발바닥 관절이 골반 머리보다 이만큼 앞, 좌우 간격(한쪽) */
-  hindPawAhead: 0.09,
-  hindPawSide: 0.05,
+  hindPawAhead: 0.075,
+  hindPawSide: 0.032, // 0.05 면 흰 뒷발이 배 옆으로 길게 나와 보였다
   hindAlpha: 1.45,
   /** 앞발바닥 관절이 목 밑동보다 이만큼 뒤 (가슴 밑에 접어 넣음), 좌우 간격(한쪽) */
   frontPawBehindChest: 0.08, // 0.03 이면 앞발 끝이 가슴 앞으로 보였다
@@ -159,7 +164,7 @@ export class SitAction {
       this.groundR = c.room.heightAt(_v.x, _v.z);
       this.pelvisSit.copy(_v).addScaledVector(this.fwd, -SIT.pelvisBehindHindPaw);
       const dy = SIT.front - SIT.rear;
-      const horiz = Math.sqrt(Math.max(0.01, c.chordRest * c.chordRest - dy * dy));
+      const horiz = Math.sqrt(Math.max(0.01, (c.chordRest * SIT.chord) ** 2 - dy * dy));
       this.chestSit.copy(this.pelvisSit).addScaledVector(this.fwd, horiz);
       this.groundF = c.room.heightAt(this.chestSit.x, this.chestSit.z);
       this.planFrontSteps(this.chestSit, 0.25 * SIT.enterT, SIT.frontPawBehindChest, SIT.frontPawSide);
@@ -175,7 +180,7 @@ export class SitAction {
       // 식빵: 가슴은 그 자리, 골반은 가슴에서 시위만큼 (몸이 거의 수평이라 거의 그대로)
       this.chestSit.copy(this.chestStand);
       const dy = LOAF.front - LOAF.rear;
-      this.pelvisSit.copy(this.chestSit).addScaledVector(this.fwd, -Math.sqrt(c.chordRest * c.chordRest - dy * dy));
+      this.pelvisSit.copy(this.chestSit).addScaledVector(this.fwd, -Math.sqrt((c.chordRest * LOAF.chord) ** 2 - dy * dy));
       this.groundF = c.room.heightAt(this.chestSit.x, this.chestSit.z);
       this.groundR = c.room.heightAt(this.pelvisSit.x, this.pelvisSit.z);
       // 몸이 내려가는 동안 뒷발이 배 옆 앞쪽으로, 끝 무렵 앞발을 가슴 밑으로 접어 넣는다
@@ -341,7 +346,9 @@ export class SitAction {
     // (가슴·골반을 따로 옮기면 그 사이가 척추보다 길어지는 순간이 생겨 높이를 잘라 내다 몸이 1.7cm 튀었다)
     const wc = smoothstep(w);
     c.chest.set(lerp(this.chestStand.x, this.chestSit.x, wc), 0, lerp(this.chestStand.z, this.chestSit.z, wc));
-    const horiz = Math.sqrt(Math.max(0.0025, c.chordRest * c.chordRest - (frontY - rearY) ** 2));
+    // 등을 둥글게 말면 가슴↔골반 직선거리(시위)가 짧아진다 (cfg.chord)
+    const chordLen = c.chordRest * lerp(1, (cfg as typeof SIT).chord ?? 1, wc);
+    const horiz = Math.sqrt(Math.max(0.0025, chordLen * chordLen - (frontY - rearY) ** 2));
     // 시작할 때 몸이 휘어 있었으면 그 어긋남을 처음 자리에서 서서히 없앤다
     const off = 1 - wc;
     c.pelvis.set(
