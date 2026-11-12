@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { BoneDef, CatSkeleton } from './skeleton';
+import { softMat } from '../gfx/soft';
 
 /**
  * 진짜 고양이 모델(스킨 메시 GLB)을 게임 뼈대에 붙인다.
@@ -11,7 +12,8 @@ import type { BoneDef, CatSkeleton } from './skeleton';
  */
 export class ModelCat {
   readonly meshes: THREE.SkinnedMesh[] = [];
-  private readonly materials: THREE.MeshStandardMaterial[] = [];
+  private readonly materials: THREE.Material[] = [];
+  private readonly swapped = new Map<THREE.Material, THREE.Material>();
 
   private constructor() {}
 
@@ -43,12 +45,29 @@ export class ModelCat {
       m.frustumCulled = false; // 쉬는 자세 기준 경계로는 움직이는 몸이 잘려 보일 수 있다
       m.castShadow = true;
       m.receiveShadow = true;
-      const mats = Array.isArray(m.material) ? m.material : [m.material];
-      for (const mat of mats) if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) mc.materials.push(mat as THREE.MeshStandardMaterial);
+      // 모델 재질(PBR) → 방과 같은 부드러운 셰이딩 (색 텍스처만 넘겨받고, 털 느낌은 테두리빛으로)
+      const mats = (Array.isArray(m.material) ? m.material : [m.material]).map((mat) => mc.soften(mat));
+      m.material = Array.isArray(m.material) ? mats : mats[0];
       mc.meshes.push(m);
     }
     if (mc.meshes.length === 0) throw new Error('no skinned mesh in ' + url);
     return mc;
+  }
+
+  private soften(src: THREE.Material): THREE.Material {
+    let out = this.swapped.get(src);
+    if (out) return out;
+    const std = src as THREE.MeshStandardMaterial;
+    if (!std.isMeshStandardMaterial) return src;
+    const soft = softMat({ color: std.color, map: std.map, rim: 0.32, side: std.side });
+    soft.alphaTest = std.alphaTest;
+    soft.vertexColors = std.vertexColors;
+    soft.name = std.name;
+    out = soft;
+    this.swapped.set(src, out);
+    this.materials.push(out);
+    src.dispose();
+    return out;
   }
 
   /** 모델은 다리 색 구분을 하지 않는다 (캡슐 고양이 전용) */

@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { G, WINDOW, setGroundBoxes, softMat, type SoftFeature } from '../gfx/soft';
+import { WindowFx } from '../gfx/fx';
 
 export interface BoxDef {
   name: string;
@@ -9,7 +13,7 @@ export interface BoxDef {
 }
 
 /**
- * 회색 방(greybox). 단위 m. 카메라는 +Z 쪽(방 앞)에서 -Z 쪽을 바라본다.
+ * 방. 단위 m. 충돌·길찾기는 아래 상자 치수 그대로이고, 보이는 모양만 꾸민다 (buildMeshes). 카메라는 +Z 쪽(방 앞)에서 -Z 쪽을 바라본다.
  * 모든 가구는 바닥부터 꽉 찬 상자로 취급한다 (Phase 0 단순화).
  */
 export const BOX_DEFS: BoxDef[] = [
@@ -33,6 +37,8 @@ export class Room {
   readonly bounds = { minX: -2, maxX: 2, minZ: -1.5, maxZ: 1.5 };
   readonly group = new THREE.Group();
   readonly pickables: THREE.Object3D[] = [];
+  /** 창가 효과 (빛줄기·먼지) — 화면 크기가 바뀌면 main.ts 가 setViewport 를 부른다 */
+  fx!: WindowFx;
   private readonly solids: Solid[] = [];
 
   constructor() {
@@ -151,122 +157,216 @@ export class Room {
     const b = this.bounds;
     const w = b.maxX - b.minX;
     const d = b.maxZ - b.minZ;
+    G.uRoom.value.set(b.minX, b.minZ, b.maxX, b.maxZ);
+    setGroundBoxes(BOX_DEFS);
 
-    // 바닥 (나무 판자) — 판자 무늬가 있어야 발 미끄러짐이 눈에 보인다
-    const floorMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture(w, d), roughness: 0.78 });
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), floorMat);
+    const add = (mesh: THREE.Mesh, opts: { cast?: boolean; receive?: boolean; pick?: boolean } = {}) => {
+      mesh.castShadow = opts.cast ?? false;
+      mesh.receiveShadow = opts.receive ?? true;
+      this.group.add(mesh);
+      if (opts.pick) this.pickables.push(mesh);
+      return mesh;
+    };
+    const rbox = (sx: number, sy: number, sz: number, r: number) =>
+      new RoundedBoxGeometry(sx, sy, sz, 3, Math.min(r, Math.min(sx, sy, sz) * 0.45));
+
+    // 바닥 — 판자 무늬는 셰이더가 그린다 (판자 틈이 있어야 발 미끄러짐이 눈에 보인다)
+    // 방 앞(열린 쪽)으로 1.5m 더 깔아 배경색으로 스며들게 한다 — 카메라가 물러나도 바닥 끝이 뚝 잘려 보이지 않는다
+    const APRON = 1.5;
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d + APRON), softMat({ color: 0xd58d5f, rim: 0, features: ['floor', 'ground'] }));
     floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
+    floor.position.z = APRON / 2;
     floor.name = 'floor';
-    this.group.add(floor);
-    this.pickables.push(floor);
+    add(floor, { pick: true });
 
-    // 러그 (보기용)
+    // 둥근 러그 (보기용, 두께 6mm)
+    const RUG = { x: 0.15, z: 0.45, r: 0.72 };
+    G.uRug.value.set(RUG.x, RUG.z, RUG.r);
     const rug = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.5, 1.1),
-      new THREE.MeshStandardMaterial({ color: 0xa8604f, roughness: 0.95 }),
+      new THREE.CylinderGeometry(RUG.r, RUG.r, 0.006, 56),
+      softMat({ color: 0xf29aa9, rim: 0, features: ['rug', 'ground'] }),
     );
-    rug.rotation.x = -Math.PI / 2;
-    rug.position.set(-0.3, 0.002, 0.3);
-    rug.receiveShadow = true;
-    this.group.add(rug);
-    this.pickables.push(rug);
+    rug.position.set(RUG.x, 0.003, RUG.z);
+    rug.name = 'rug';
+    add(rug, { pick: true });
 
-    // 벽 3면 (앞쪽은 열려 있음 — 인형의 집처럼)
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0xebe4d8, roughness: 0.92 });
+    // 벽 3면 (앞쪽은 열려 있음 — 인형의 집처럼). 뒤·왼쪽은 민트, 오른쪽은 크림
     const H = 2.4;
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(w, H), wallMat);
+    const mint = softMat({ color: 0xbde8cf, rim: 0, features: ['wall'] });
+    const cream = softMat({ color: 0xfcf1de, rim: 0, features: ['wall'] });
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(w, H), mint);
     back.position.set(0, H / 2, b.minZ);
-    const left = new THREE.Mesh(new THREE.PlaneGeometry(d, H), wallMat);
+    const left = new THREE.Mesh(new THREE.PlaneGeometry(d, H), mint);
     left.rotation.y = Math.PI / 2;
     left.position.set(b.minX, H / 2, 0);
-    const right = new THREE.Mesh(new THREE.PlaneGeometry(d, H), wallMat);
+    const right = new THREE.Mesh(new THREE.PlaneGeometry(d, H), cream);
     right.rotation.y = -Math.PI / 2;
     right.position.set(b.maxX, H / 2, 0);
-    for (const m of [back, left, right]) {
-      m.receiveShadow = true;
-      this.group.add(m);
-    }
+    for (const m of [back, left, right]) add(m);
 
     // 걸레받이
-    const baseMat = new THREE.MeshStandardMaterial({ color: 0xf6f1e8, roughness: 0.6 });
-    const bb = new THREE.Mesh(new THREE.BoxGeometry(w, 0.06, 0.012), baseMat);
-    bb.position.set(0, 0.03, b.minZ + 0.006);
-    this.group.add(bb);
+    const trim = softMat({ color: 0xfbf3e6, rim: 0.05, features: ['contact'] });
+    add(new THREE.Mesh(rbox(w, 0.07, 0.016, 0.006), trim)).position.set(0, 0.035, b.minZ + 0.008);
+    add(new THREE.Mesh(rbox(0.016, 0.07, d, 0.006), trim)).position.set(b.minX + 0.008, 0.035, 0);
+    add(new THREE.Mesh(rbox(0.016, 0.07, d, 0.006), trim)).position.set(b.maxX - 0.008, 0.035, 0);
 
-    // 창문 (보기용)
-    const frame = new THREE.Mesh(
-      new THREE.BoxGeometry(1.1, 0.9, 0.04),
-      new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.5 }),
-    );
-    frame.position.set(-0.6, 1.3, b.minZ + 0.02);
-    this.group.add(frame);
-    const pane = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.0, 0.8),
-      new THREE.MeshStandardMaterial({ color: 0xbfdcf2, emissive: 0x9cc8ea, emissiveIntensity: 0.6, roughness: 0.2 }),
-    );
-    pane.position.set(-0.6, 1.3, b.minZ + 0.042);
-    this.group.add(pane);
+    // 창문: 틀 + 창살 + 턱. 유리·번짐·빛줄기·먼지는 WindowFx
+    const frameMat = softMat({ color: 0xfdf6ea, rim: 0.12 });
+    const { x: wx, y: wy, hw, hh, bar } = WINDOW;
+    const framePart = (sx: number, sy: number, sz: number, px: number, py: number, pz: number) =>
+      add(new THREE.Mesh(rbox(sx, sy, sz, 0.012), frameMat), { receive: false }).position.set(px, py, pz);
+    framePart(0.075, hh * 2 + 0.08, 0.06, wx - hw - 0.03, wy, b.minZ + 0.03);
+    framePart(0.075, hh * 2 + 0.08, 0.06, wx + hw + 0.03, wy, b.minZ + 0.03);
+    framePart(hw * 2 + 0.28, 0.09, 0.08, wx, wy + hh + 0.04, b.minZ + 0.04);
+    framePart(hw * 2 + 0.3, 0.07, 0.13, wx, wy - hh - 0.03, b.minZ + 0.065);
+    framePart(bar * 2, hh * 2, 0.04, wx, wy, b.minZ + 0.022);
+    framePart(hw * 2, bar * 2, 0.04, wx, wy, b.minZ + 0.022);
+    this.fx = new WindowFx(b.minZ);
+    this.group.add(this.fx.group);
 
-    // 가구 상자들
+    // 벽 선반 + 화분 + 털실 (고양이가 닿지 않는 높이 — 충돌 없음).
+    // 그림자는 드리우지 않는다: 해가 뒷벽 쪽에서 비껴 들어와 오른쪽 벽에 길쭉한 그림자가 생긴다
+    const wood = softMat({ color: 0xe0b17c, rim: 0.1, features: ['grain'] });
+    add(new THREE.Mesh(rbox(0.78, 0.035, 0.17, 0.012), wood)).position.set(1.25, 1.1, b.minZ + 0.085);
+    this.buildPlant(1.42, 1.1175, b.minZ + 0.09);
+    this.buildYarn(1.0, 1.1175, b.minZ + 0.09);
+
+    // 액자 (오른쪽 벽)
+    const pic = new THREE.Group();
+    pic.add(new THREE.Mesh(rbox(0.46, 0.46, 0.035, 0.012), softMat({ color: 0xf597ae, rim: 0.12 })));
+    const art = new THREE.Mesh(new THREE.PlaneGeometry(0.35, 0.35), softMat({ map: makeCatPicture(), rim: 0 }));
+    art.position.z = 0.0185;
+    pic.add(art);
+    pic.rotation.y = -Math.PI / 2;
+    pic.position.set(b.maxX - 0.018, 1.25, -0.55);
+    pic.traverse((o) => (o.receiveShadow = true));
+    this.group.add(pic);
+
+    // 가구 — 치수는 충돌 상자 그대로, 모서리만 둥글린다
+    const LOOK: Record<string, { color: number; r: number; rim: number; features: SoftFeature[] }> = {
+      box: { color: 0xdcb383, r: 0.008, rim: 0.1, features: ['contact'] },
+      cushion: { color: 0x7fa0e6, r: 0.036, rim: 0.3, features: ['contact'] },
+      step1: { color: 0xe6bd8a, r: 0.014, rim: 0.1, features: ['grain', 'contact'] },
+      step2: { color: 0xe0b580, r: 0.014, rim: 0.1, features: ['grain', 'contact'] },
+      platform: { color: 0xdaad77, r: 0.016, rim: 0.1, features: ['grain', 'contact'] },
+      shelf: { color: 0xc98f5c, r: 0.016, rim: 0.1, features: ['grain', 'contact'] },
+      stool: { color: 0xe3b47e, r: 0.02, rim: 0.1, features: ['grain', 'contact'] },
+      desk: { color: 0xd4a06a, r: 0.016, rim: 0.1, features: ['grain', 'contact'] },
+    };
     for (const def of BOX_DEFS) {
       const size = new THREE.Vector3(def.max[0] - def.min[0], def.max[1] - def.min[1], def.max[2] - def.min[2]);
-      const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(size.x, size.y, size.z),
-        new THREE.MeshStandardMaterial({ color: def.color, roughness: 0.85 }),
-      );
+      const look = LOOK[def.name] ?? { color: def.color, r: 0.012, rim: 0.1, features: ['contact'] as SoftFeature[] };
+      const mesh = new THREE.Mesh(rbox(size.x, size.y, size.z, look.r), softMat({ color: look.color, rim: look.rim, features: look.features }));
       mesh.position.set((def.min[0] + def.max[0]) / 2, size.y / 2, (def.min[2] + def.max[2]) / 2);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
       mesh.name = def.name;
-      this.group.add(mesh);
-      this.pickables.push(mesh);
+      add(mesh, { cast: true, pick: true });
       if (def.name === 'box') {
-        const tape = new THREE.Mesh(
-          new THREE.BoxGeometry(size.x + 0.002, 0.002, 0.05),
-          new THREE.MeshStandardMaterial({ color: 0xd9c08f, roughness: 0.4 }),
-        );
+        const tape = new THREE.Mesh(new THREE.BoxGeometry(size.x - 0.012, 0.002, 0.05), softMat({ color: 0xefdcae, rim: 0.05 }));
         tape.position.set(mesh.position.x, def.max[1] + 0.001, mesh.position.z);
-        this.group.add(tape);
+        add(tape);
       }
     }
   }
+
+  private buildPlant(x: number, y: number, z: number) {
+    const g = new THREE.Group();
+    const potMat = softMat({ color: 0xdb8a60, rim: 0.12 });
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.045, 0.1, 20), potMat);
+    pot.position.y = 0.05;
+    const lip = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.024, 20), potMat);
+    lip.position.y = 0.1;
+    const soil = new THREE.Mesh(new THREE.CircleGeometry(0.06, 20), softMat({ color: 0x6b4a3a, rim: 0 }));
+    soil.rotation.x = -Math.PI / 2;
+    soil.position.y = 0.1125;
+    // 잎: 납작한 타원체 7장을 한 메시로
+    const leaves: THREE.BufferGeometry[] = [];
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    for (let i = 0; i < 7; i++) {
+      const yaw = (i / 7) * Math.PI * 2 + (i % 2) * 0.4;
+      const tilt = i === 0 ? 0.08 : 0.38 + (i % 3) * 0.16;
+      const len = i === 0 ? 0.15 : 0.11 + (i % 2) * 0.03;
+      const leaf = new THREE.SphereGeometry(1, 10, 8);
+      leaf.scale(0.036, len, 0.01);
+      leaf.translate(0, len * 0.95, 0);
+      q.setFromEuler(new THREE.Euler(tilt, yaw, 0, 'YXZ'));
+      leaf.applyMatrix4(m.makeRotationFromQuaternion(q));
+      leaves.push(leaf);
+    }
+    const foliage = new THREE.Mesh(mergeGeometries(leaves), softMat({ color: 0x6fba6c, rim: 0.28 }));
+    foliage.position.y = 0.1;
+    g.add(pot, lip, soil, foliage);
+    g.position.set(x, y, z);
+    g.traverse((o) => (o.receiveShadow = true));
+    this.group.add(g);
+  }
+
+  private buildYarn(x: number, y: number, z: number) {
+    const r = 0.055;
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), softMat({ color: 0x9a6ad0, rim: 0.3 })));
+    const rings = [[0.3, 0.2], [1.2, 0.9], [-0.7, 1.9], [0.9, -1.1]].map(([rx, rz]) => {
+      const t = new THREE.TorusGeometry(r - 0.001, 0.0045, 6, 28);
+      t.rotateX(rx);
+      t.rotateZ(rz);
+      return t;
+    });
+    g.add(new THREE.Mesh(mergeGeometries(rings), softMat({ color: 0x8253bd, rim: 0.2 })));
+    g.position.set(x, y + r, z);
+    g.traverse((o) => (o.receiveShadow = true));
+    this.group.add(g);
+  }
 }
 
-function makeWoodTexture(w: number, d: number) {
+/** 액자 그림: 분홍 바탕에 고양이 얼굴 선 그림 */
+function makeCatPicture() {
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
+  c.width = c.height = 256;
   const g = c.getContext('2d')!;
-  // 512px = 1m, 판자 폭 12.5cm
-  const plank = 64;
-  for (let i = 0; i < 8; i++) {
-    let y = 0;
-    let row = 0;
-    while (y < 512) {
-      const len = 180 + ((i * 97 + row * 53) % 200);
-      const l = 46 + ((i * 31 + row * 17) % 12);
-      g.fillStyle = `hsl(30, 38%, ${l}%)`;
-      g.fillRect(i * plank, y, plank, len);
-      g.fillStyle = 'rgba(60,35,15,0.55)';
-      g.fillRect(i * plank, y, plank, 2);
-      y += len;
-      row++;
-    }
-    g.fillStyle = 'rgba(50,30,12,0.6)';
-    g.fillRect(i * plank, 0, 2, 512);
+  g.fillStyle = '#fbd5dc';
+  g.fillRect(0, 0, 256, 256);
+  g.lineWidth = 7;
+  g.lineJoin = g.lineCap = 'round';
+  g.strokeStyle = '#d9788f';
+  g.fillStyle = '#fff3e4';
+  g.beginPath();
+  g.moveTo(62, 150);
+  g.lineTo(58, 70);
+  g.lineTo(100, 96);
+  g.quadraticCurveTo(128, 88, 156, 96);
+  g.lineTo(198, 70);
+  g.lineTo(194, 150);
+  g.quadraticCurveTo(190, 204, 128, 204);
+  g.quadraticCurveTo(66, 204, 62, 150);
+  g.closePath();
+  g.fill();
+  g.stroke();
+  g.fillStyle = '#b85f76';
+  for (const ex of [100, 156]) {
+    g.beginPath();
+    g.arc(ex, 144, 7, 0, Math.PI * 2);
+    g.fill();
   }
-  // 결 무늬
-  g.globalAlpha = 0.08;
-  for (let k = 0; k < 300; k++) {
-    g.fillStyle = k % 2 ? '#3a2410' : '#fff3df';
-    g.fillRect(Math.random() * 512, Math.random() * 512, 1, 20 + Math.random() * 60);
+  g.lineWidth = 5;
+  g.beginPath();
+  g.moveTo(121, 162);
+  g.lineTo(135, 162);
+  g.lineTo(128, 170);
+  g.closePath();
+  g.fill();
+  g.beginPath();
+  g.moveTo(128, 170);
+  g.quadraticCurveTo(118, 184, 108, 174);
+  g.moveTo(128, 170);
+  g.quadraticCurveTo(138, 184, 148, 174);
+  for (const s of [-1, 1]) {
+    g.moveTo(128 + s * 50, 158);
+    g.lineTo(128 + s * 84, 152);
+    g.moveTo(128 + s * 50, 170);
+    g.lineTo(128 + s * 84, 174);
   }
-  g.globalAlpha = 1;
+  g.stroke();
   const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(w, d);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
   return tex;
 }

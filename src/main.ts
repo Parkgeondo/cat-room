@@ -16,45 +16,57 @@ import { JUMP_PHASE_LABELS } from './cat/jump';
 import { FRONT_SWING_KEYS, HIND_SWING_KEYS } from './cat/walkKeys';
 import { DebugView, GaitChart } from './debug/debug';
 import { damp, forwardFromYaw, rightFromYaw } from './math';
+import { G, QUALITY, SUN_DIR } from './gfx/soft';
 
 // ── 렌더러 / 장면 ───────────────────────────────────────────────
 const app = document.getElementById('app')!;
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+// 해상도 배율: 휴대폰은 1.5 까지. 느리면 프레임 루프가 한 칸씩 낮춘다 (adaptResolution)
+let pixelRatio = Math.min(window.devicePixelRatio, QUALITY.maxPixelRatio);
+renderer.setPixelRatio(pixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+// 파스텔 색이 바래지 않게 (ACES 는 채도를 뺀다)
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.0;
 app.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x24211d);
+scene.background = G.uBgCol.value;
 
 const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.01, 40);
 camera.position.set(0.35, 0.9, 2.45);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(-0.05, 0.12, -0.3);
+// 세로 화면(휴대폰): 화각을 넓히고 뒤로 물러나 방이 가로로 잘리지 않게
+if (camera.aspect < 1) {
+  camera.fov = 50;
+  camera.updateProjectionMatrix();
+  camera.position.sub(controls.target).multiplyScalar(Math.min(1.5, 0.75 / camera.aspect)).add(controls.target);
+}
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI * 0.49;
 controls.minDistance = 0.3;
 controls.maxDistance = 6;
 controls.update();
 
-scene.add(new THREE.HemisphereLight(0xfff4e6, 0x6e5d4c, 1.1));
-const sun = new THREE.DirectionalLight(0xfff0dc, 2.4);
-sun.position.set(-1.4, 3.2, 1.8);
+// 조명 계산은 src/gfx/soft.ts 의 셰이더가 한다. 이 빛은 그림자 지도를 만드는 데만 쓰인다 (창에서 들어오는 방향)
+const sun = new THREE.DirectionalLight(0xffffff, 1);
+sun.position.copy(SUN_DIR).multiplyScalar(5).add(new THREE.Vector3(0, 0.3, 0));
+sun.target.position.set(0, 0.3, 0);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.left = -2.4;
-sun.shadow.camera.right = 2.4;
-sun.shadow.camera.top = 2.4;
-sun.shadow.camera.bottom = -2.4;
-sun.shadow.camera.near = 0.5;
-sun.shadow.camera.far = 8;
-sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 0.015;
-scene.add(sun);
+sun.shadow.mapSize.set(QUALITY.shadowMapSize, QUALITY.shadowMapSize);
+sun.shadow.camera.left = -2.3;
+sun.shadow.camera.right = 2.3;
+sun.shadow.camera.top = 2.0;
+sun.shadow.camera.bottom = -2.0;
+sun.shadow.camera.near = 1.5;
+sun.shadow.camera.far = 8.5;
+sun.shadow.bias = -0.0006;
+sun.shadow.normalBias = 0.012;
+sun.shadow.radius = QUALITY.shadowMapSize >= 2048 ? 3.5 : 2.2;
+scene.add(sun, sun.target);
 
 // ── 세계 / 고양이 ───────────────────────────────────────────────
 const room = new Room();
@@ -276,7 +288,28 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  syncViewport();
 });
+
+function syncViewport() {
+  room.fx.setViewport(window.innerHeight * pixelRatio, camera);
+}
+syncViewport();
+
+// 느린 기기: 1.5초 평균이 초당 45장 아래면 해상도 배율을 0.25 씩 낮춘다 (다시 올리지는 않음 — 오르내리며 깜빡이지 않게)
+const perf = { ms: 0, n: 0 };
+function adaptResolution(realMs: number) {
+  if (realMs > 100 || document.hidden) return; // 탭 전환·멈춤은 세지 않는다
+  perf.ms += realMs;
+  if (++perf.n < 90) return;
+  const avg = perf.ms / perf.n;
+  perf.ms = perf.n = 0;
+  if (avg > 22 && pixelRatio > QUALITY.minPixelRatio) {
+    pixelRatio = Math.max(QUALITY.minPixelRatio, pixelRatio - 0.25);
+    renderer.setPixelRatio(pixelRatio);
+    syncViewport();
+  }
+}
 
 function stateLabel() {
   const jp = cat.jumpPhase;
@@ -303,8 +336,10 @@ function updateStats(dt: number) {
 
 let last = performance.now();
 function frame(now: number) {
+  adaptResolution(now - last);
   const real = Math.min(0.1, (now - last) / 1000);
   last = now;
+  G.uTime.value += real;
   if (!paused) acc += real * timeScale;
   if (pendingStep > 0) {
     acc += FIXED * pendingStep;

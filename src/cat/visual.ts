@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TAIL_COUNT, tailName, type CatSkeleton } from './skeleton';
 import { lerp } from '../math';
+import { softMat } from '../gfx/soft';
 import type { LegId } from './cat';
 
 /*
@@ -66,23 +67,23 @@ function partList(): Part[] {
 }
 
 export class CapsuleCat {
-  readonly mats: Record<MatKey, THREE.MeshStandardMaterial>;
+  readonly mats: Record<MatKey, THREE.MeshLambertMaterial>;
   private readonly legMeshes: Record<LegId, THREE.Mesh[]> = { LF: [], RF: [], LH: [], RH: [] };
-  private readonly legMats: Record<LegId, THREE.MeshStandardMaterial>;
+  private readonly legMats: Record<LegId, THREE.MeshLambertMaterial>;
 
   constructor(skel: CatSkeleton) {
     this.mats = {
-      fur: new THREE.MeshStandardMaterial({ color: 0xd08a48, roughness: 0.85 }),
-      cream: new THREE.MeshStandardMaterial({ color: 0xf1e2c8, roughness: 0.9 }),
-      pink: new THREE.MeshStandardMaterial({ color: 0xd98c8c, roughness: 0.6 }),
-      eye: new THREE.MeshStandardMaterial({ color: 0xc9c23a, roughness: 0.15 }),
-      pupil: new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.1 }),
+      fur: softMat({ color: 0xe39a52, rim: 0.3 }),
+      cream: softMat({ color: 0xf6e8d0, rim: 0.3 }),
+      pink: softMat({ color: 0xe79aa2, rim: 0.15 }),
+      eye: softMat({ color: 0xc9c23a, rim: 0.35 }),
+      pupil: softMat({ color: 0x1a1414, rim: 0.4 }),
     };
     this.legMats = {
-      LF: new THREE.MeshStandardMaterial({ color: LEG_COLORS.LF, roughness: 0.7 }),
-      RF: new THREE.MeshStandardMaterial({ color: LEG_COLORS.RF, roughness: 0.7 }),
-      LH: new THREE.MeshStandardMaterial({ color: LEG_COLORS.LH, roughness: 0.7 }),
-      RH: new THREE.MeshStandardMaterial({ color: LEG_COLORS.RH, roughness: 0.7 }),
+      LF: softMat({ color: LEG_COLORS.LF, rim: 0.2 }),
+      RF: softMat({ color: LEG_COLORS.RF, rim: 0.2 }),
+      LH: softMat({ color: LEG_COLORS.LH, rim: 0.2 }),
+      RH: softMat({ color: LEG_COLORS.RH, rim: 0.2 }),
     };
 
     for (const p of partList()) {
@@ -105,6 +106,7 @@ export class CapsuleCat {
       mesh.position.set(p.off?.[0] ?? 0, (y ?? 0) + (p.off?.[1] ?? 0), p.off?.[2] ?? 0);
       if (p.scale) mesh.scale.set(...p.scale);
       mesh.castShadow = true;
+      mesh.receiveShadow = true;
       mesh.userData.baseMat = mat;
       bone.add(mesh);
       if (p.leg) this.legMeshes[p.leg].push(mesh);
