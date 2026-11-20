@@ -37,7 +37,9 @@ export function bakeClip(cat: Cat, step: (dt: number) => void, dt: number, clip:
     cat.object.updateMatrixWorld(true);
     const d: number[] = [];
     for (const n of names) {
-      m.multiplyMatrices(cat.skel.bone(n).matrixWorld, restInv.get(n)!).decompose(p, q, s);
+      // 뼈 크기(눈 깜빡임)는 빼고 옮긴다 — 크기가 섞인 채 쉬는 자세의 역을 곱하면 위치가 어긋나 블렌더에서 눈이 튄다
+      cat.skel.bone(n).matrixWorld.decompose(p, q, s);
+      m.compose(p, q, one).multiply(restInv.get(n)!).decompose(p, q, s);
       d.push(r(q.x), r(q.y), r(q.z), r(q.w), r(p.x), r(p.y), r(p.z));
     }
     const ch: Record<string, number> = {

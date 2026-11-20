@@ -234,6 +234,13 @@ def main():
     for f in files:
         last = import_clip(f, rig, num)
     build_room(last[1])
+    if any(b.name.startswith('CTL_') for b in rig.data.bones):
+        # 컨트롤 리그가 있으면 새 BAKE_ 에 발 상자 키를 다시 넣는다 (tools/blender_control_rig.py)
+        path = os.path.join(root, 'tools', 'blender_control_rig.py')
+        ns = {'__name__': 'control_rig', '__file__': path}
+        exec(compile(open(path, encoding='utf-8').read(), path, 'exec'), ns)
+        print('컨트롤 키 다시 굽기:')
+        ns['bake_all'](rig)
     install_panel(root)
     first = 'walk' if bpy.data.actions.get('BAKE_walk') else last[0]
     bpy.ops.cat.show_clip(clip=first) if hasattr(bpy.ops.cat, 'show_clip') else None

@@ -68,10 +68,13 @@ def main():
     bpy.context.view_layer.objects.active = rig
     bpy.ops.export_scene.gltf(filepath=glb, export_format='GLB', use_selection=True, export_yup=True,
                               export_skins=True, export_animations=False, export_morph=False,
-                              export_image_format='JPEG', export_image_quality=88, export_def_bones=False)
+                              export_image_format='JPEG', export_image_quality=88,
+                              export_def_bones=True)  # 컨트롤(CTL_)·도우미(MCH_) 뼈는 게임으로 안 보낸다
     glb_to_embedded_json(glb, os.path.join(root, 'public', 'models', 'tabby.json'))
     bones = []
     for b in rig.data.bones:
+        if not b.use_deform:
+            continue
         h = rig.matrix_world @ b.head_local
         t = rig.matrix_world @ b.tail_local
         g = lambda p: [round(p.x, 5), round(p.z, 5), round(-p.y, 5)]  # Blender → 게임(Y 위, +Z 정면)

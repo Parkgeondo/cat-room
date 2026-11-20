@@ -5,7 +5,8 @@
 안 켜졌으면 Scripting 탭에서 cat_panel.py 를 열고 Run Script.
 
 - 클립 고르기: 게임에서 구운 동작(BAKE_) 위에 보정 동작(FIX_)이 겹쳐 재생된다 (NLA: BAKE 트랙 + 그 위 FIX, Combine)
-- 고치기: 포즈 모드에서 뼈를 돌리고 키(I)를 넣으면 FIX_<클립>에 들어간다. BAKE_ 는 다시 구우면 덮어써지니 건드리지 않는다
+- 고치기: 포즈 모드에서 컨트롤(발 상자, 몸·꼬리 원)을 움직이고 키(I)를 넣으면 FIX_<클립>에 들어간다.
+  BAKE_ 는 다시 구우면 덮어써지니 건드리지 않는다. 컨트롤 리그: tools/blender_control_rig.py
 - 게임으로: '보정 내보내기' → src/cat/corrections.json. 개발 서버가 떠 있으면 게임이 다시 불러온다
 - 모델: 메시·가중치·뼈 위치를 고쳤으면 '모델 내보내기' (tools/blender_export_tabby.py). 뼈 위치를 바꿨으면 게임에서 다시 구울 것
 """
@@ -148,6 +149,41 @@ class CAT_OT_export_model(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class CAT_OT_control_rig(bpy.types.Operator):
+    bl_idname = 'cat.control_rig'
+    bl_label = '컨트롤 리그 다시 만들기'
+    bl_description = '발 상자·몸 원 위젯을 새로 만들고 모든 BAKE_ 에 발 상자 키를 다시 넣는다 (tools/blender_control_rig.py)'
+
+    def execute(self, context):
+        run_tool('blender_control_rig.py')
+        self.report({'INFO'}, '컨트롤 리그를 다시 만들었습니다')
+        return {'FINISHED'}
+
+
+def draw_controls(lay, context):
+    rig = bpy.data.objects.get('RIG_Cat')
+    if rig is None:
+        return
+    box = lay.box()
+    if not rig.pose.bones.get('CTL_paw_LF'):
+        box.label(text='컨트롤 리그 없음')
+        box.operator('cat.control_rig', icon='ARMATURE_DATA')
+        return
+    box.label(text='다리: 1 = 발 상자(IK), 0 = 뼈 직접(FK)')
+    row = box.row(align=True)
+    for lid, lname in LEGS:
+        pb = rig.pose.bones.get('CTL_paw_' + lid)
+        if pb is not None and 'ik' in pb.keys():
+            row.prop(pb, '["ik"]', text=lname, slider=True)
+    cols = rig.data.collections
+    row = box.row(align=True)
+    for nm in ('몸 (FK)', '다리 IK', '다리 FK'):
+        c = cols.get(nm)
+        if c:
+            row.prop(c, 'is_visible', text=nm, toggle=True)
+    box.operator('cat.control_rig', icon='ARMATURE_DATA')
+
+
 class CAT_PT_panel(bpy.types.Panel):
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
@@ -162,6 +198,7 @@ class CAT_PT_panel(bpy.types.Panel):
         row.operator('cat.show_clip', text='보기').clip = ''
         clip = sc.get('cat_clip', '')
         bake = bpy.data.actions.get('BAKE_' + clip) if clip else None
+        draw_controls(lay, context)
         if not bake:
             lay.label(text='클립을 고르고 [보기]')
             return
@@ -176,7 +213,7 @@ class CAT_PT_panel(bpy.types.Panel):
                 for strip in layer.strips:
                     for cb in strip.channelbags:
                         nkeys += sum(len(fc.keyframe_points) for fc in cb.fcurves)
-        box.label(text=f'FIX_{clip} 키 {nkeys}개 — 포즈 모드에서 뼈를 돌리고 I')
+        box.label(text=f'FIX_{clip} 키 {nkeys}개 — 포즈 모드에서 발 상자·원을 움직이고 I')
 
         num = bpy.data.objects.get('BAKE_수치')
         if num:
@@ -197,7 +234,7 @@ class CAT_PT_panel(bpy.types.Panel):
         col.operator('cat.reimport', icon='IMPORT')
 
 
-CLASSES = (CAT_OT_show_clip, CAT_OT_export_fix, CAT_OT_reimport, CAT_OT_export_model, CAT_PT_panel)
+CLASSES = (CAT_OT_show_clip, CAT_OT_export_fix, CAT_OT_reimport, CAT_OT_export_model, CAT_OT_control_rig, CAT_PT_panel)
 
 
 def register():
