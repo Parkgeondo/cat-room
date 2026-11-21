@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { BoneDef, CatSkeleton } from './skeleton';
 import { softMat } from '../gfx/soft';
+import { corneaMat, irisMat } from './eyeMats';
 
 /**
  * 진짜 고양이 모델(스킨 메시 GLB)을 게임 뼈대에 붙인다.
@@ -14,6 +15,7 @@ export class ModelCat {
   readonly meshes: THREE.SkinnedMesh[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly swapped = new Map<THREE.Material, THREE.Material>();
+  private pupil: { value: number } | null = null;
 
   private constructor() {}
 
@@ -59,6 +61,21 @@ export class ModelCat {
     if (out) return out;
     const std = src as THREE.MeshStandardMaterial;
     if (!std.isMeshStandardMaterial) return src;
+    // 눈: 각막은 반사만 더하는 투명 덮개(반투명 끄기·켜기 대상이 아님), 홍채는 깊이감(패럴랙스)
+    if (std.name === 'CAT_Cornea') {
+      out = corneaMat(std.name);
+      this.swapped.set(src, out);
+      src.dispose();
+      return out;
+    }
+    if (std.name === 'CAT_Eye') {
+      out = irisMat(std);
+      this.pupil = out.userData.uPupil as { value: number };
+      this.swapped.set(src, out);
+      this.materials.push(out);
+      src.dispose();
+      return out;
+    }
     const soft = softMat({ color: std.color, map: std.map, rim: 0.32, side: std.side });
     soft.alphaTest = std.alphaTest;
     soft.vertexColors = std.vertexColors;
@@ -68,6 +85,11 @@ export class ModelCat {
     this.materials.push(out);
     src.dispose();
     return out;
+  }
+
+  /** 동공 크기: 0 = 가는 세로 슬릿 (밝을 때), 1 = 거의 동그랗게 (어둡거나 흥분했을 때) */
+  setPupil(v: number) {
+    if (this.pupil) this.pupil.value = Math.min(1, Math.max(0, v));
   }
 
   /** 모델은 다리 색 구분을 하지 않는다 (캡슐 고양이 전용) */

@@ -5,3 +5,6 @@ dist/
 .playwright-mcp/
 # 게임에서 구운 동작 (__cat.bake() 로 다시 만든다)
 blender/bake/
+
+# 블렌더 복구 사본 (작업 중 자동 저장, 깃에 안 올림)
+blender/*_ckpt_*.blend

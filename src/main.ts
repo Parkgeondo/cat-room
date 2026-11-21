@@ -6,6 +6,7 @@ import { NavGrid } from './world/nav';
 import { Cat } from './cat/cat';
 import { CapsuleCat } from './cat/visual';
 import { ModelCat, bonesFromJson } from './cat/modelCat';
+import { PupilDriver } from './cat/pupil';
 import { CURL, LOAF, SIT } from './cat/pose';
 import { createTuningPanel } from './debug/tuningPanel';
 import { TUNABLE } from './cat/tuning';
@@ -80,10 +81,18 @@ let visual: { setLegColors(on: boolean): void; setGhost(on: boolean): void } = u
   ? { setLegColors() {}, setGhost() {} }
   : new CapsuleCat(cat.skel);
 scene.add(cat.object);
+// 동공: 밝기·상태에 따라 자동 (주소에 ?pupil=0~1 을 붙이면 그 값으로 고정 — 확인용)
+let modelCat: ModelCat | null = null;
+const pupil = new PupilDriver();
+const pupilParam = new URLSearchParams(location.search).get('pupil');
+if (pupilParam !== null && Number.isFinite(Number(pupilParam))) pupil.override = Number(pupilParam);
 if (useTabby) {
   // tabby.json = tabby.glb 를 한 파일 glTF(JSON)로 바꾼 것 (tools/glb_to_json.cjs) — 공유 페이지도 .json 은 내보낸다
   ModelCat.load(`${import.meta.env.BASE_URL}models/tabby.json`, cat.skel, cat.object)
-    .then((m) => (visual = m))
+    .then((m) => {
+      visual = m;
+      modelCat = m;
+    })
     .catch((e) => {
       // 모델을 못 불러오면 캡슐 고양이로
       console.error('tabby model load failed', e);
@@ -352,6 +361,8 @@ function frame(now: number) {
     n++;
   }
   if (n === 40) acc = 0;
+  pupil.update(real * (paused ? 0 : timeScale), cat);
+  modelCat?.setPupil(pupil.value);
   debug.update(real * (paused ? 0 : timeScale));
   updateCamera(real);
   gaitChart.draw();
