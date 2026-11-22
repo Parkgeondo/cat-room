@@ -4,6 +4,8 @@
 (파일을 열 때 위에 뜨는 'Allow Execution', 또는 Preferences ▸ Save & Load ▸ Auto Run Python Scripts).
 안 켜졌으면 Scripting 탭에서 cat_panel.py 를 열고 Run Script.
 
+- 키프레임 클립 (CLIP_<이름>): 게임이 그대로 재생하는 동작. [<이름> 보기] → 컨트롤을 움직이고 키(I) → [클립 내보내기]
+  → src/cat/clips.json (tools/blender_export_clip.py). 처음 만들기: tools/blender_make_clip.py
 - 클립 고르기: 게임에서 구운 동작(BAKE_) 위에 보정 동작(FIX_)이 겹쳐 재생된다 (NLA: BAKE 트랙 + 그 위 FIX, Combine)
 - 고치기: 포즈 모드에서 컨트롤(발 상자, 몸·꼬리 원)을 움직이고 키(I)를 넣으면 FIX_<클립>에 들어간다.
   BAKE_ 는 다시 구우면 덮어써지니 건드리지 않는다. 컨트롤 리그: tools/blender_control_rig.py
@@ -95,6 +97,87 @@ def show_clip(clip):
     sc.frame_end = n
     sc.frame_set(1)
     sc['cat_clip'] = clip
+    sc['cat_keyclip'] = ''
+
+
+def keyclips():
+    return [a.name[5:] for a in sorted(bpy.data.actions, key=lambda a: a.name) if a.name.startswith('CLIP_')]
+
+
+def show_keyclip(clip):
+    """키프레임 클립(CLIP_<이름>)만 본다: 아래에 구운 동작 없이 이 동작 그대로 = 게임에 나오는 그대로"""
+    rig = bpy.data.objects['RIG_Cat']
+    act = bpy.data.actions['CLIP_' + clip]
+    ad = rig.animation_data_create()
+    for tr in list(ad.nla_tracks):
+        if tr.name == 'BAKE':
+            ad.nla_tracks.remove(tr)
+    ad.action = act
+    if len(act.slots):
+        ad.action_slot = act.slots[0]
+    ad.action_blend_type = 'REPLACE'
+    ad.action_extrapolation = 'HOLD'
+    ad.action_influence = 1.0
+    for pb in rig.pose.bones:
+        if pb.name.startswith('CTL_paw_') and 'ik' in pb.keys():
+            pb['ik'] = 1.0
+    sc = bpy.context.scene
+    n = int(act.get('clip_frames', round(act.frame_range[1])))
+    sc.frame_start = 1
+    # 한 바퀴 도는 클립은 마지막 프레임(= 첫 프레임과 같은 자세)을 빼고 재생해야 끊김 없이 돈다
+    sc.frame_end = n - 1 if act.get('clip_cyclic', True) else n
+    sc.frame_set(1)
+    sc['cat_clip'] = ''
+    sc['cat_keyclip'] = clip
+
+
+class CAT_OT_show_keyclip(bpy.types.Operator):
+    bl_idname = 'cat.show_keyclip'
+    bl_label = '키프레임 클립 보기'
+    bl_description = 'CLIP_ 동작만 본다 (게임이 그대로 재생하는 동작). 여기서 넣는 키는 CLIP_ 에 바로 들어간다'
+    clip: bpy.props.StringProperty()
+
+    def execute(self, context):
+        if not bpy.data.actions.get('CLIP_' + self.clip):
+            self.report({'ERROR'}, f'CLIP_{self.clip} 동작이 없습니다')
+            return {'CANCELLED'}
+        show_keyclip(self.clip)
+        return {'FINISHED'}
+
+
+class CAT_OT_export_clips(bpy.types.Operator):
+    bl_idname = 'cat.export_clips'
+    bl_label = '클립 내보내기 (게임으로)'
+    bl_description = 'CLIP_ 동작들 → src/cat/clips.json (디딘 발이 미끄러진 양은 시스템 콘솔에 찍힌다)'
+
+    def execute(self, context):
+        run_tool('blender_export_clip.py')
+        self.report({'INFO'}, '클립을 src/cat/clips.json 에 썼습니다')
+        return {'FINISHED'}
+
+
+def draw_keyclips(lay, context):
+    names = keyclips()
+    if not names:
+        return
+    sc = context.scene
+    box = lay.box()
+    box.label(text='키프레임 클립 (게임이 그대로 재생)')
+    row = box.row(align=True)
+    for c in names:
+        row.operator('cat.show_keyclip', text=c + ' 보기', depress=sc.get('cat_keyclip', '') == c).clip = c
+    cur = sc.get('cat_keyclip', '')
+    act = bpy.data.actions.get('CLIP_' + cur) if cur else None
+    if act:
+        n = int(act.get('clip_frames', round(act.frame_range[1])))
+        box.label(text=f'지금: CLIP_{cur}  ({sc.frame_current} / {n - 1} 프레임)')
+        if act.get('clip_cyclic', True):
+            box.label(text=f'프레임 {n} 은 1 과 같게 (한 바퀴의 끝 = 처음)')
+        stride = act.get('clip_stride', 0.0)
+        if stride:
+            # (값을 바꾸는 칸은 두지 않는다 — 실수로 끌려 2m 가 넘는 값이 저장된 적이 있다. 바꾸려면 동작의 사용자 속성 clip_stride)
+            box.label(text=f'보폭 {stride * 100:.1f}cm — 디딘 발은 프레임마다 {stride / (n - 1) * 1000:.2f}mm 씩 뒤로')
+    box.operator('cat.export_clips', icon='EXPORT')
 
 
 class CAT_OT_show_clip(bpy.types.Operator):
@@ -199,8 +282,10 @@ class CAT_PT_panel(bpy.types.Panel):
         clip = sc.get('cat_clip', '')
         bake = bpy.data.actions.get('BAKE_' + clip) if clip else None
         draw_controls(lay, context)
+        draw_keyclips(lay, context)
         if not bake:
-            lay.label(text='클립을 고르고 [보기]')
+            if not sc.get('cat_keyclip', ''):
+                lay.label(text='클립을 고르고 [보기]')
             return
         corr = bake.get('bake_corr', '')
         box = lay.box()
@@ -234,7 +319,8 @@ class CAT_PT_panel(bpy.types.Panel):
         col.operator('cat.reimport', icon='IMPORT')
 
 
-CLASSES = (CAT_OT_show_clip, CAT_OT_export_fix, CAT_OT_reimport, CAT_OT_export_model, CAT_OT_control_rig, CAT_PT_panel)
+CLASSES = (CAT_OT_show_clip, CAT_OT_show_keyclip, CAT_OT_export_clips, CAT_OT_export_fix, CAT_OT_reimport, CAT_OT_export_model,
+           CAT_OT_control_rig, CAT_PT_panel)
 
 
 def register():

@@ -13,6 +13,7 @@ import { EYES, GAIT, HEAD } from './tuning';
 import { JumpAction, type JumpPhase } from './jump';
 import { FRONT_SWING_KEYS, HIND_SWING_KEYS, keyedAlpha, keyedPawOffset } from './walkKeys';
 import { applyCorrection } from './corrections';
+import { loadClip, type PoseClip } from './clip';
 
 export { PAW_H };
 export type LegId = 'LF' | 'RF' | 'LH' | 'RH';
@@ -216,9 +217,30 @@ const _ka = new THREE.Vector3();
 const _kb = new THREE.Vector3();
 const _kc = new THREE.Vector3();
 const _ko = { fwd: 0, down: 0 };
+const _cq = new THREE.Quaternion();
+const _land = { x: 0, z: 0, dphase: 0 };
+const _cw = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+const _cb = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+const _cwq = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()];
+/** 키프레임 클립이 움직이는 뼈: 몸통과 다리. 목·머리·귀·꼬리·눈은 절차적으로 남는다 (시선·관성·깜빡임) */
+const CLIP_BONES = [
+  'pelvis', 'spine_01', 'spine_02', 'spine_03', 'chest',
+  ...['scapula', 'upperarm', 'forearm', 'hand', 'fingers', 'thigh', 'shin', 'foot', 'toes'].flatMap((n) => [n + '_L', n + '_R']),
+];
+
+/** 뼈를 월드에서 from 방향이 to 방향이 되도록 가장 적게 돌린다 (뼈 비틀림은 그대로) */
+function swingBone(bone: THREE.Bone, from: THREE.Vector3, to: THREE.Vector3) {
+  if (from.lengthSq() < 1e-12 || to.lengthSq() < 1e-12) return;
+  _cq.setFromUnitVectors(from.normalize(), to.normalize());
+  bone.getWorldQuaternion(_q);
+  setBoneWorldQuat(bone, _q.premultiply(_cq));
+  bone.updateMatrixWorld(true);
+}
 
 /** 모델(리그)마다 다른 설정: 뼈 위치, 몸통 아랫면 탐침 깊이 배율 (몸통이 두꺼운 모델은 배가 척추에서 더 멀다) */
 export interface CatRigOptions {
+  /** 블렌더 키프레임 클립(src/cat/clips.json)을 이 뼈대에 쓴다 — 클립을 만든 모델(주황 고양이)일 때만 */
+  clips?: boolean;
   defs?: BoneDef[];
   probeScale?: number;
 }
@@ -402,6 +424,7 @@ export class Cat {
     this.neckRest.subVectors(rt('neck_02'), rh('neck_01'));
     this.neck2 = s.bone('neck_02');
     this.head = s.bone('head');
+    this.walkClip = rig.clips ? loadClip('walk', s, CLIP_BONES) : null;
 
     const mk = (id: LegId): Leg => {
       const front = id[1] === 'F';
@@ -478,6 +501,168 @@ export class Cat {
     for (const n of ['eye_L', 'eye_R']) this.skel.bones.get(n)?.scale.set(1, 1, s);
   }
 
+  // ── 키프레임 클립 걷기 (src/cat/clip.ts) ─────────────────────────
+  /** 걷는 동안 몸통·다리를 블렌더 걷기 클립(CLIP_walk) 그대로 재생한다. 끄면 절차적 걸음 */
+  clipWalk = false;
+  /** 지금 클립이 섞인 정도 0..1 (걷기 시작·끝에서 절차적 자세와 0.3초쯤 섞인다) */
+  clipW = 0;
+  /** 클립 위상 0..1 (한 바퀴 = 보폭만큼 감) */
+  clipPhase = 0;
+  readonly walkClip: PoseClip | null;
+  private readonly clipSaveP: THREE.Vector3[] = [];
+  private readonly clipSaveQ: THREE.Quaternion[] = [];
+  private readonly clipRootPrev = new THREE.Vector3();
+  private clipHasPrev = false;
+  /** 발마다 그 아래 지형 높이 (걸러낸 값) */
+  private readonly clipGround = [0, 0, 0, 0];
+  /** 발마다 마지막으로 디뎠던 자리의 높이 */
+  private readonly clipLift = [NaN, NaN, NaN, NaN];
+
+  /**
+   * 걷기 클립 재생 (절차적 계산으로 몸의 틀·몸통·다리를 다 푼 뒤에 부른다 — 그 위에 덮어쓴다).
+   *
+   * 클립이 정하는 것: 몸통(골반·척추·가슴·견갑골)과 네 다리의 자세 전부. 디딜 곳도 클립이 정한다.
+   * 절차적으로 남는 얇은 층:
+   *  - 틀(root): 길 따라가기가 정한 자리·방향 그대로. 위상은 틀이 실제로 나아간 거리 / 보폭 → 디딘 발이 안 미끄러진다
+   *  - 좌우 휨: 길이 굽으면 척추를 그만큼 휜다 (클립은 곧은 몸)
+   *  - 높이: 어깨·엉덩이 아래 지형만큼 몸을 올리고 기울인다
+   *  - 발 높이 IK: 발 아래 지형만큼 발목(손목)을 올리고 위·아래 다리 두 마디만 다시 푼다. 평지에선 아무것도 안 건드린다
+   *  - 목·머리·귀·꼬리·눈은 이 뒤에 평소대로 푼다
+   */
+  private applyWalkClip(dt: number) {
+    const clip = this.walkClip;
+    if (!clip) return;
+    const root = this.skel.root;
+    // 클립의 틀: 가슴 기준점(길을 일정하게 따라간다)에서 몸통 반 길이 뒤, 방향은 골반 → 가슴.
+    // 절차적 걸음의 root 는 걸음 박자에 맞춰 좌우·앞뒤로 흔들린다(solveSpine 의 쏠림, 엉덩이 밀기) — 그 흔들림은 이제
+    // 클립 안에 들어 있으므로 틀에는 넣지 않는다 (넣으면 디딘 발이 1~2cm 미끄러진다)
+    const cyaw = Math.atan2(this.chest.x - this.pelvis.x, this.chest.z - this.pelvis.z);
+    const fwd = forwardFromYaw(cyaw, _f);
+    // 틀이 이번 프레임에 앞으로 간 거리 (순간이동·점프는 세지 않는다)
+    let ds = 0;
+    if (this.clipHasPrev) ds = (this.chest.x - this.clipRootPrev.x) * fwd.x + (this.chest.z - this.clipRootPrev.z) * fwd.z;
+    this.clipRootPrev.copy(this.chest);
+    this.clipHasPrev = true;
+    ds = clamp(ds, 0, 0.02);
+
+    const want = this.clipWalk && !this.jump && !this.sit && this.path !== null && this.alignYaw === null && !this.pivoting && this.speed > 0.04;
+    if (want && this.clipW === 0) {
+      this.clipPhase = this.phase; // 절차적 걸음의 박자에서 이어받는다 (클립도 왼뒷발 디딤에서 시작)
+      for (let k = 0; k < 4; k++) this.clipGround[k] = this.clipLift[k] = NaN;
+    }
+    this.clipW = want ? Math.min(1, this.clipW + dt / 0.3) : Math.max(0, this.clipW - dt / 0.35);
+    if (this.clipW === 0) return;
+    this.clipPhase = frac(this.clipPhase + ds / clip.stride);
+
+    const bones = clip.bones;
+    const w = smoothstep(this.clipW);
+    if (w < 1) {
+      for (let i = 0; i < bones.length; i++) {
+        (this.clipSaveP[i] ??= new THREE.Vector3()).copy(bones[i].position);
+        (this.clipSaveQ[i] ??= new THREE.Quaternion()).copy(bones[i].quaternion);
+      }
+    }
+    clip.apply(this.clipPhase);
+    root.position.lerp(_a.set(this.chest.x, 0, this.chest.z).addScaledVector(fwd, -this.chordRest / 2), w);
+    root.quaternion.slerp(basisQuat(fwd, rightFromYaw(cyaw, _r), _q), w);
+    root.updateMatrixWorld(true);
+
+    // 좌우 휨 (solveSpine 과 같은 나눔: 골반은 엉덩이 쪽 휨만큼 돌고, 척추 4마디가 나눠 휜다)
+    const pelvis = this.skel.bone('pelvis');
+    // (틀이 골반 → 가슴을 잇는 곧은 선이므로, 가슴이 향하는 방향과의 차이가 휨이다)
+    const cbend = clamp(wrapAngle(this.yaw - cyaw), -MAX_BEND, MAX_BEND);
+    if (Math.abs(cbend) > 1e-4 || Math.abs(this.rearBend) > 1e-4) {
+      pelvis.getWorldQuaternion(_q);
+      setBoneWorldQuat(pelvis, _q.premultiply(_qa.setFromAxisAngle(UP, -this.rearBend)));
+      const n = this.spineBones.length;
+      const even = clamp01((Math.abs(cbend) + Math.abs(this.rearBend) - GAIT.evenBendFrom) / 0.8);
+      for (let i = 0; i < n; i++) {
+        const a = cbend * lerp(LAT_WEIGHTS[i], 1 / n, even) + this.rearBend * lerp(LAT_WEIGHTS[n - 1 - i], 1 / n, even);
+        this.spineBones[i].quaternion.multiply(_qa.setFromAxisAngle(Z_AXIS, a));
+      }
+    }
+    pelvis.updateMatrixWorld(true);
+
+    // 평지였다면 발목(손목)·발 볼이 있을 자리와 발허리 방향
+    for (let k = 0; k < 4; k++) {
+      const ch = this.legs[k].chain;
+      ch.c.getWorldPosition(_cw[k]);
+      ch.c.getWorldQuaternion(_cwq[k]);
+      ch.d.getWorldPosition(_cb[k]);
+    }
+
+    // 몸 높이: 엉덩이 아래 지형만큼 올리고, 어깨 아래 지형과의 차이만큼 골반을 축으로 기울인다
+    const gR = Number.isNaN(this.groundR) ? this.rearY - this.NR : this.groundR;
+    const gF = Number.isNaN(this.groundF) ? this.frontY - this.NF : this.groundF;
+    if (Math.abs(gR) > 1e-5 || Math.abs(gF - gR) > 1e-5) {
+      pelvis.getWorldPosition(_a);
+      _a.y += gR;
+      setBoneWorldPos(pelvis, _a);
+      const pitch = Math.asin(clamp((gF - gR) / this.chordRest, -0.8, 0.8));
+      pelvis.getWorldQuaternion(_q);
+      setBoneWorldQuat(pelvis, _q.premultiply(_qa.setFromAxisAngle(rightFromYaw(cyaw, _r), pitch)));
+      pelvis.updateMatrixWorld(true);
+    }
+
+    // 발 높이 IK
+    for (let k = 0; k < 4; k++) {
+      const leg = this.legs[k];
+      const ch = leg.chain;
+      const bodyG = leg.front ? gF : gR;
+      // 걸어서 못 오르내리는 높이(가구 옆면·낭떠러지)는 딛지 않는다
+      const at = (x: number, z: number) => {
+        const y = this.room.heightAt(x, z);
+        return Math.abs(y - bodyG) > 0.12 ? bodyG : y;
+      };
+      let h = at(_cb[k].x, _cb[k].z);
+      // 떠 있는 발: 뗀 자리 높이 → 딛을 자리 높이로 옮겨 가되, 지나는 길(발 아래·4cm 앞)이 더 높으면 그 위로 넘는다
+      // → 방석 모서리를 뚫지 않고, 딛는 순간엔 딛을 면 높이에 와 있다. 디딘 발은 그 자리 높이 그대로
+      const u = clip.swing(leg.id, this.clipPhase);
+      if (u >= 0) {
+        const L = clip.landing(leg.id, this.clipPhase, _land);
+        const ahead = L.z + clip.stride * L.dphase;
+        const landG = at(root.position.x + fwd.x * ahead - _r.x * L.x, root.position.z + fwd.z * ahead - _r.z * L.x);
+        const lift = Number.isNaN(this.clipLift[k]) ? h : this.clipLift[k];
+        // (스윙 한가운데의 앞발은 프레임마다 1cm 넘게 간다 → 12cm 앞까지 본다)
+        let over = Math.max(h, lerp(lift, landG, smoothstep(u)));
+        for (const a of [0.04, 0.08, 0.12]) over = Math.max(over, at(_cb[k].x + fwd.x * a, _cb[k].z + fwd.z * a));
+        // 딛을 자리 예측이 모서리에서 몇 mm 어긋나도 파묻히지 않게, 끝에서도 발 바로 아래 면보다 낮게는 안 간다
+        h = lerp(over, Math.max(landG, h), smoothstep((u - 0.7) / 0.3));
+      }
+      const g = (this.clipGround[k] = Number.isNaN(this.clipGround[k]) ? h : lerp(this.clipGround[k], h, damp(u >= 0 ? 35 : 60, dt)));
+      if (u < 0) this.clipLift[k] = g;
+      const W = _t.copy(_cw[k]);
+      W.y += g;
+      ch.c.getWorldPosition(_c);
+      if (_c.distanceToSquared(W) > 1e-8) {
+        const J = ch.a.getWorldPosition(_b);
+        const E = ch.b.getWorldPosition(_d);
+        // 무릎·팔꿈치는 클립 자세가 향하던 쪽으로
+        solveTwoBone(J, W, E.distanceTo(J), _c.distanceTo(E), _pole.subVectors(E, J), _mid, _end);
+        swingBone(ch.a, _tmp.subVectors(E, J), _w.subVectors(_mid, J));
+        ch.b.getWorldPosition(E);
+        ch.c.getWorldPosition(_c);
+        swingBone(ch.b, _tmp.subVectors(_c, E), _w.subVectors(_end, E));
+      }
+      // 발허리·발가락은 평지 자세의 방향 그대로 (몸이 기울어도 발바닥은 바닥과 나란히)
+      setBoneWorldQuat(ch.c, _cwq[k]);
+      ch.c.updateMatrixWorld(true);
+    }
+
+    if (w < 1) {
+      for (let i = 0; i < bones.length; i++) {
+        bones[i].position.lerpVectors(this.clipSaveP[i], bones[i].position, w);
+        bones[i].quaternion.copy(_q.copy(this.clipSaveQ[i]).slerp(bones[i].quaternion, w));
+      }
+    }
+    root.updateMatrixWorld(true);
+  }
+
+  /** 클립 걷기 중 이 다리가 디디고 있는지 (클립이 꺼져 있으면 null) */
+  clipPlanted(leg: Leg): boolean | null {
+    return this.walkClip && this.clipW >= 1 ? this.walkClip.planted(leg.id, this.clipPhase) : null;
+  }
+
   /** 블렌더 보정 레이어 켜기 (src/cat/corrections.ts) */
   correctionsOn = true;
 
@@ -493,7 +678,8 @@ export class Cat {
       if (this.sit.kind === 'sit' || this.sit.kind === 'loaf') applyCorrection(this.sit.kind, this.sit.progress, 1, bone);
     } else {
       const walkW = this.freq > 0 ? clamp01(this.speed / 0.15) : 0;
-      applyCorrection('walk', this.phase, walkW, bone);
+      // 클립 걷기 중에는 걷기 보정을 얹지 않는다 (보정은 절차적 걸음을 고치던 것 — 클립은 이미 블렌더 자세 그대로)
+      applyCorrection('walk', this.phase, walkW * (1 - smoothstep(this.clipW)), bone);
       applyCorrection('stand', 0, 1 - walkW, bone);
     }
   }
@@ -959,6 +1145,7 @@ export class Cat {
       }
     }
     this.solveLegs(dt);
+    this.applyWalkClip(dt);
     this.solveHead(dt);
     this.updateProbes();
     this.solveTail(dt);
@@ -2633,7 +2820,9 @@ export class Cat {
         if (Math.hypot(p.x - this.chest.x, p.z - this.chest.z) < 0.1) {
           p.copy(this.chest).addScaledVector(forwardFromYaw(this.yaw, _f), 0.6);
         }
-        this.lookTarget.set(p.x, this.room.heightAt(p.x, p.z) + 0.05, p.z);
+        // 높이는 바닥이 아니라 가슴보다 조금 아래: 영상의 걷는 고양이는 고개를 등선 위로 들고 거의 수평으로 앞을 본다
+        // (바닥 5cm 를 보면 코끝이 20° 아래로 처져 땅을 보며 걷는다)
+        this.lookTarget.set(p.x, Math.max(this.room.heightAt(p.x, p.z) + 0.05, this.frontY - 0.07), p.z);
       }
       this.glanceTimer = 0.6;
       return damp(5, dt);
@@ -2853,7 +3042,9 @@ export class Cat {
     // 밑동: 서 있을 땐 뒤로 약 17° 아래로 늘어뜨리고, 걸을 땐 약 40° 들어 올린다 (예전 −5°/+24° 는 지금 모델에서 수평 막대기로 보였다)
     // (11/10: 모델 꼬리 뿌리를 등선 끝으로 올린 뒤 −0.3/0.7 은 걸을 때 뿌리가 꺾여 솟았다. 참고 사진의 걷는 고양이는
     //  꼬리를 등선에서 이어 뒤로 낮게 끌고 끝만 살짝 든다 → 서 있을 때 26° 아래, 걸을 때 9° 위)
-    let pitch = lerp(-0.45, 0.15, mood) - bodyPitch * 0.7;
+    // (11/22: 걷는 고양이 영상 — 꼬리를 들지 않고 엉덩이에서 약 30° 아래로 늘어뜨린 채 거의 곧게 끌고, 끝 1/3 만 살짝 들린다
+    //  → 걸을 때 밑동 +9° → −29°, 처짐 마디당 7° → 2°, 끝 말림 0.36 → 0.22)
+    let pitch = lerp(-0.45, -0.5, mood) - bodyPitch * 0.7;
     // 꼬리 전체가 좌우로 쓸고, 끝은 조금 늦게(꼬리 길이에 걸쳐 약 90°) 따라온다.
     // (지연이 너무 크면 좌우가 서로 상쇄돼 뱀처럼 S자로만 꿈틀거린다)
     let yaw = lerp(0.22, 0.18, mood) * Math.sin(this.tailPhase);
@@ -2870,7 +3061,7 @@ export class Cat {
       p = this.tailDesired[i + 1].copy(p).addScaledVector(_t, this.tailLen[i]);
       // 처지는 곡선 + 끝을 위로 말기 (걸을 땐 더 크게 — 물음표 꼬리)
       // 처지는 곡선(마디마다 9~11° 아래) + 끝 1/2 을 위로 말기 (걸을 땐 갈고리처럼 크게 — 물음표 꼬리)
-      pitch += lerp(-0.16, -0.12, mood) + lerp(0.3, 0.36, mood) * smoothstep((t - 0.5) / 0.5);
+      pitch += lerp(-0.16, -0.035, mood) + lerp(0.3, 0.22, mood) * smoothstep((t - 0.5) / 0.5);
     }
     // 쉬는 자세: 꼬리를 바닥으로 내려 엉덩이를 돌아 몸 옆을 따라 앞으로 감는다 (끝만 가끔 톡톡).
     // 엉덩이(골반보다 4cm 앞)를 중심으로 앞뒤 11cm·옆 9cm 타원을 따라가는 길을 만들고 꼬리 마디 길이로 다시 나눈다
@@ -2950,6 +3141,12 @@ export class Cat {
   // ── 측정 (튜닝/검증용) ───────────────────────────────────────────
 
   private measure() {
+    if (this.clipW > 0.5) {
+      // 클립 걷기 중: 뼈는 클립 자세라 절차적 발 자리와 비교할 수 없다 (만회 걸음이 헛돌지 않게 0 으로)
+      for (const leg of this.legs) leg.ikError = 0;
+      this.stats.curIkErr = 0;
+      return;
+    }
     let mx = 0;
     for (const leg of this.legs) {
       leg.chain.d.getWorldPosition(_a);

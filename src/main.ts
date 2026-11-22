@@ -12,6 +12,7 @@ import { createTuningPanel } from './debug/tuningPanel';
 import { TUNABLE } from './cat/tuning';
 import { JUMP_CASES, jumpTest } from './debug/jumpTests';
 import { BAKE_CLIPS, bakeClip, type BakeClip } from './debug/bake';
+import { CLIP_TEST_PATHS, clipTest } from './debug/clipTest';
 import TABBY_RIG from './cat/rig_tabby.json';
 import { JUMP_PHASE_LABELS } from './cat/jump';
 import { FRONT_SWING_KEYS, HIND_SWING_KEYS } from './cat/walkKeys';
@@ -76,7 +77,7 @@ const nav = new NavGrid(room);
 // 모델: 기본은 주황 고양이(Tripo 모델을 게임 리그에 맞춘 것). ?model=capsule 이면 캡슐 고양이
 // (주소 끝 #capsule 또는 ?model=capsule — 공유 페이지(Artifact)에서는 # 만 전달된다)
 const useTabby = location.hash !== '#capsule' && new URLSearchParams(location.search).get('model') !== 'capsule';
-const cat = new Cat(room, nav, useTabby ? { defs: bonesFromJson(TABBY_RIG), probeScale: 1.5 } : {});
+const cat = new Cat(room, nav, useTabby ? { defs: bonesFromJson(TABBY_RIG), probeScale: 1.5, clips: true } : {});
 let visual: { setLegColors(on: boolean): void; setGhost(on: boolean): void } = useTabby
   ? { setLegColors() {}, setGhost() {} }
   : new CapsuleCat(cat.skel);
@@ -253,6 +254,13 @@ const bindCheck = (id: string, fn: (on: boolean) => void) => {
 };
 bindCheck('chkAuto', (on) => (wander.enabled = on));
 bindCheck('chkKeyed', (on) => (cat.keyedWalk = on));
+{
+  // 클립 걷기: 블렌더 CLIP_walk 그대로 재생 (주황 고양이만). 기본으로 켠다 — 주소에 ?walk=proc 을 붙이면 절차적 걸음으로 연다
+  const chk = $<HTMLInputElement>('chkClip');
+  chk.disabled = !cat.walkClip;
+  chk.checked = !!cat.walkClip && new URLSearchParams(location.search).get('walk') !== 'proc';
+  bindCheck('chkClip', (on) => (cat.clipWalk = on));
+}
 {
   // 모델 바꾸기: 뼈대 치수가 달라 고양이를 새로 만들어야 하므로 페이지를 다시 연다
   const chk = $<HTMLInputElement>('chkTabby');
@@ -569,6 +577,17 @@ Object.assign(window, {
         wander.enabled = wasOn;
         cat.correctionsOn = corrWas;
       }
+      return out;
+    },
+    /**
+     * 클립 걷기 ↔ 절차적 걸음 비교 (src/debug/clipTest.ts): 같은 길을 두 방식으로 걷고 발 미끄러짐·디딘 발 높이·몸 오르내림을 잰다.
+     * path: 'flat' (빈 바닥 직선) | 'cushion' (방석을 가로질러)
+     */
+    clipTest(path: keyof typeof CLIP_TEST_PATHS = 'flat') {
+      const wasOn = wander.enabled;
+      wander.enabled = false;
+      const out = { clip: clipTest(cat, simStep, FIXED, path, true), proc: clipTest(cat, simStep, FIXED, path, false) };
+      wander.enabled = wasOn;
       return out;
     },
     /** 점프 시험 모음 (src/debug/jumpTests.ts). 자동 산책은 잠시 끈다. 한 줄 = 한 경우 */
