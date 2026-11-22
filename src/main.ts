@@ -12,7 +12,7 @@ import { createTuningPanel } from './debug/tuningPanel';
 import { TUNABLE } from './cat/tuning';
 import { JUMP_CASES, jumpTest } from './debug/jumpTests';
 import { BAKE_CLIPS, bakeClip, type BakeClip } from './debug/bake';
-import { CLIP_TEST_PATHS, clipTest } from './debug/clipTest';
+import { CLIP_TEST_PATHS, clipTest, stopStartTest } from './debug/clipTest';
 import TABBY_RIG from './cat/rig_tabby.json';
 import { JUMP_PHASE_LABELS } from './cat/jump';
 import { FRONT_SWING_KEYS, HIND_SWING_KEYS } from './cat/walkKeys';
@@ -587,6 +587,14 @@ Object.assign(window, {
       const wasOn = wander.enabled;
       wander.enabled = false;
       const out = { clip: clipTest(cat, simStep, FIXED, path, true), proc: clipTest(cat, simStep, FIXED, path, false) };
+      wander.enabled = wasOn;
+      return out;
+    },
+    /** 걷기 시작·정지 때 발이 바닥을 끄는 거리 (src/debug/clipTest.ts): 발 넘겨주기 / 섞기만 / 절차적 걸음 비교 */
+    stopStartTest() {
+      const wasOn = wander.enabled;
+      wander.enabled = false;
+      const out = (['hand', 'blend', 'proc'] as const).map((m) => stopStartTest(cat, simStep, FIXED, m));
       wander.enabled = wasOn;
       return out;
     },

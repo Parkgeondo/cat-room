@@ -18,6 +18,56 @@ export const CLIP_TEST_PATHS = {
   cushion: { from: [-0.95, 0.65, Math.PI / 2], to: [0.65, 0.65] },
 } as const;
 
+/**
+ * 걷기 시작·정지 때 발이 바닥을 끄는 거리. 빈 바닥을 같은 방향으로 네 번 끊어 걷게 하고(가다 서다),
+ * 발이 디디고 있는 동안 발 볼이 수평으로 움직인 거리를 모두 더한다.
+ * (디딤 = 클립만 재생 중이면 클립의 디딤, 절차적만이면 절차적 다리의 디딤, 섞이는 중이면 둘 다 디딤일 때)
+ *  mode: 'hand' = 클립 + 발 넘겨주기, 'blend' = 클립 + 섞기만(예전), 'proc' = 절차적 걸음
+ *  slideMm = 네 발 합계, transMm = 그중 클립이 섞이는 동안(0 < clipW < 1), maxMmPerFrame = 한 프레임 최대
+ */
+export function stopStartTest(cat: Cat, step: (dt: number) => void, dt: number, mode: 'hand' | 'blend' | 'proc') {
+  const was = [cat.clipWalk, cat.clipHandover];
+  cat.clipWalk = mode !== 'proc';
+  cat.clipHandover = mode === 'hand';
+  cat.placeAt(-0.9, 0, Math.PI / 2);
+  for (let i = 0; i < Math.round(1 / dt); i++) step(dt);
+  const p = new THREE.Vector3();
+  const prev = cat.legs.map(() => ({ p: new THREE.Vector3(), low: false }));
+  let slide = 0;
+  let trans = 0;
+  let mx = 0;
+  let walked = 0;
+  const rootPrev = cat.skel.root.position.clone();
+  const tick = () => {
+    step(dt);
+    walked += Math.hypot(cat.skel.root.position.x - rootPrev.x, cat.skel.root.position.z - rootPrev.z);
+    rootPrev.copy(cat.skel.root.position);
+    cat.legs.forEach((leg, k) => {
+      leg.chain.d.getWorldPosition(p);
+      // '디디고 있다' = 지금 자세를 정하는 쪽이 그렇다고 할 때: 클립만이면 클립, 절차적만이면 절차적, 섞이는 중이면 둘 다
+      const clipOn = cat.walkClip ? cat.walkClip.planted(leg.id, cat.clipPhase) : false;
+      const low = cat.clipW >= 1 ? clipOn : cat.clipW <= 0 ? leg.planted : leg.planted && clipOn;
+      if (low && prev[k].low) {
+        const d = Math.hypot(p.x - prev[k].p.x, p.z - prev[k].p.z);
+        slide += d;
+        if (cat.clipW > 0 && cat.clipW < 1) trans += d;
+        mx = Math.max(mx, d);
+      }
+      prev[k].p.copy(p);
+      prev[k].low = low;
+    });
+  };
+  for (const x of [-0.3, 0.3, 0.9, 1.4]) {
+    cat.setGoal(new THREE.Vector3(x, 0, 0));
+    for (let i = 0; i < Math.round(8 / dt) && (cat.isWalking || i < 30); i++) tick();
+    for (let i = 0; i < Math.round(1.5 / dt); i++) tick();
+  }
+  cat.clipWalk = was[0];
+  cat.clipHandover = was[1];
+  const mm = (v: number) => +(v * 1000).toFixed(1);
+  return { mode, walkedM: +walked.toFixed(2), slideMm: mm(slide), transMm: mm(trans), maxMmPerFrame: mm(mx) };
+}
+
 export function clipTest(cat: Cat, step: (dt: number) => void, dt: number, path: keyof typeof CLIP_TEST_PATHS, useClip: boolean) {
   const { from, to } = CLIP_TEST_PATHS[path];
   const was = cat.clipWalk;

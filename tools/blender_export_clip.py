@@ -102,10 +102,15 @@ def main():
 
             print(f'{act.name}: {count} 프레임' + (f' (한 바퀴), 보폭 {stride * 100:.2f}cm' if cyclic else ''))
             if cyclic:
+                def turn(nm):
+                    a = poses[0][nm].to_quaternion().rotation_difference(poses[-1][nm].to_quaternion()).angle
+                    return min(a, 2 * math.pi - a)
+
                 gap = max((poses[0][nm].translation - poses[-1][nm].translation).length for nm in deform)
-                ang = max(poses[0][nm].to_quaternion().rotation_difference(poses[-1][nm].to_quaternion()).angle for nm in deform)
-                if gap > 0.0005 or ang > math.radians(0.3):
-                    print(f'  ! 마지막 프레임({n})이 첫 프레임과 다릅니다: {gap * 1000:.1f}mm / {math.degrees(ang):.1f}° — 게임에서 한 바퀴마다 튑니다')
+                bad = sorted(((turn(nm), nm) for nm in deform), reverse=True)
+                if gap > 0.0005 or bad[0][0] > math.radians(0.3):
+                    who = ', '.join(f'{nm} {math.degrees(a):.1f}°' for a, nm in bad[:4] if a > math.radians(0.3))
+                    print(f'  ! 마지막 프레임({n})이 첫 프레임과 다릅니다: {gap * 1000:.1f}mm / {who} — 게임에서 한 바퀴마다 튑니다')
             # 발 디딤 (root 기준): 발 볼이 낮고, 보폭에 맞는 속도로 뒤(+Y)로 가는 동안
             contact = {}
             step = stride / count if cyclic and stride > 0 else 0.0

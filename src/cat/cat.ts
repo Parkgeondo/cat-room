@@ -219,6 +219,9 @@ const _kc = new THREE.Vector3();
 const _ko = { fwd: 0, down: 0 };
 const _cq = new THREE.Quaternion();
 const _land = { x: 0, z: 0, dphase: 0 };
+const _pawAt = { x: 0, z: 0, on: false };
+const _cfwd = new THREE.Vector3();
+const _cright = new THREE.Vector3();
 const _cw = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 const _cb = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 const _cwq = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()];
@@ -517,6 +520,17 @@ export class Cat {
   private readonly clipGround = [0, 0, 0, 0];
   /** 발마다 마지막으로 디뎠던 자리의 높이 */
   private readonly clipLift = [NaN, NaN, NaN, NaN];
+  /**
+   * 걷기 ↔ 서기 발 넘겨주기: 걷기 시작 땐 디딘 발을 그 자리에 붙잡았다가 클립이 들 때 놓고,
+   * 클립이 끝나는 순간엔 절차적 다리 상태를 클립 발 자리에 맞춰 그 자리에서 이어받는다.
+   * 끄면 예전처럼 0.3초 섞기만 한다 (비교용 — 그동안 발이 미끄러진다)
+   */
+  clipHandover = true;
+  private readonly clipPin: (THREE.Vector3 | null)[] = [null, null, null, null];
+  private readonly clipPinV: THREE.Vector3[] = [];
+  /** 놓아준 발: 놓는 순간의 자리 차이 (그 스윙 동안 0 으로 줄인다) */
+  private readonly clipOff = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  private readonly clipOffOn = [false, false, false, false];
 
   /**
    * 걷기 클립 재생 (절차적 계산으로 몸의 틀·몸통·다리를 다 푼 뒤에 부른다 — 그 위에 덮어쓴다).
@@ -537,7 +551,9 @@ export class Cat {
     // 절차적 걸음의 root 는 걸음 박자에 맞춰 좌우·앞뒤로 흔들린다(solveSpine 의 쏠림, 엉덩이 밀기) — 그 흔들림은 이제
     // 클립 안에 들어 있으므로 틀에는 넣지 않는다 (넣으면 디딘 발이 1~2cm 미끄러진다)
     const cyaw = Math.atan2(this.chest.x - this.pelvis.x, this.chest.z - this.pelvis.z);
-    const fwd = forwardFromYaw(cyaw, _f);
+    // (전용 벡터에 — 아래에서 부르는 footTarget 등이 공용 임시 벡터를 덮어쓴다)
+    const fwd = forwardFromYaw(cyaw, _cfwd);
+    const right = rightFromYaw(cyaw, _cright);
     // 틀이 이번 프레임에 앞으로 간 거리 (순간이동·점프는 세지 않는다)
     let ds = 0;
     if (this.clipHasPrev) ds = (this.chest.x - this.clipRootPrev.x) * fwd.x + (this.chest.z - this.clipRootPrev.z) * fwd.z;
@@ -545,11 +561,23 @@ export class Cat {
     this.clipHasPrev = true;
     ds = clamp(ds, 0, 0.02);
 
-    const want = this.clipWalk && !this.jump && !this.sit && this.path !== null && this.alignYaw === null && !this.pivoting && this.speed > 0.04;
+    // (길이 끝나도(path === null) 몸이 아직 가고 있으면 클립을 계속 돌린다 — 도착 직전 초속 10cm 에서 넘겨주면
+    //  그 뒤 감속하는 동안 절차적 걸음이 몇 걸음 더 딛으며 섞여 발이 끌렸다)
+    const want = this.clipWalk && !this.jump && !this.sit && this.alignYaw === null && !this.pivoting && this.speed > 0.04;
+    const hand = this.clipHandover;
     if (want && this.clipW === 0) {
-      this.clipPhase = this.phase; // 절차적 걸음의 박자에서 이어받는다 (클립도 왼뒷발 디딤에서 시작)
-      for (let k = 0; k < 4; k++) this.clipGround[k] = this.clipLift[k] = NaN;
+      for (let k = 0; k < 4; k++) {
+        this.clipGround[k] = this.clipLift[k] = NaN;
+        this.clipOffOn[k] = false;
+        // 걷기 시작: 디디고 있는 발은 그 자리에 붙잡아 둔다 (클립이 그 발을 들 때 놓아준다) → 섞이는 동안 발이 안 미끄러진다
+        const leg = this.legs[k];
+        this.clipPin[k] = hand && leg.planted ? (this.clipPinV[k] ??= new THREE.Vector3()).copy(leg.pos) : null;
+      }
+      // 지금 발 자리와 가장 비슷한 클립 위상에서 시작 (끄면 예전처럼 절차적 걸음의 박자에서)
+      this.clipPhase = hand ? this.bestClipPhase(clip, fwd, cyaw) : this.phase;
     }
+    /** 이번 프레임에 들어올 때 클립이 다 섞여 있었나 (그동안은 절차적 다리 상태를 클립 발에 맞춰 둔다) */
+    const wasFull = this.clipW >= 1;
     this.clipW = want ? Math.min(1, this.clipW + dt / 0.3) : Math.max(0, this.clipW - dt / 0.35);
     if (this.clipW === 0) return;
     this.clipPhase = frac(this.clipPhase + ds / clip.stride);
@@ -564,7 +592,7 @@ export class Cat {
     }
     clip.apply(this.clipPhase);
     root.position.lerp(_a.set(this.chest.x, 0, this.chest.z).addScaledVector(fwd, -this.chordRest / 2), w);
-    root.quaternion.slerp(basisQuat(fwd, rightFromYaw(cyaw, _r), _q), w);
+    root.quaternion.slerp(basisQuat(fwd, right, _q), w);
     root.updateMatrixWorld(true);
 
     // 좌우 휨 (solveSpine 과 같은 나눔: 골반은 엉덩이 쪽 휨만큼 돌고, 척추 4마디가 나눠 휜다)
@@ -600,7 +628,7 @@ export class Cat {
       setBoneWorldPos(pelvis, _a);
       const pitch = Math.asin(clamp((gF - gR) / this.chordRest, -0.8, 0.8));
       pelvis.getWorldQuaternion(_q);
-      setBoneWorldQuat(pelvis, _q.premultiply(_qa.setFromAxisAngle(rightFromYaw(cyaw, _r), pitch)));
+      setBoneWorldQuat(pelvis, _q.premultiply(_qa.setFromAxisAngle(right, pitch)));
       pelvis.updateMatrixWorld(true);
     }
 
@@ -621,7 +649,7 @@ export class Cat {
       if (u >= 0) {
         const L = clip.landing(leg.id, this.clipPhase, _land);
         const ahead = L.z + clip.stride * L.dphase;
-        const landG = at(root.position.x + fwd.x * ahead - _r.x * L.x, root.position.z + fwd.z * ahead - _r.z * L.x);
+        const landG = at(root.position.x + fwd.x * ahead - right.x * L.x, root.position.z + fwd.z * ahead - right.z * L.x);
         const lift = Number.isNaN(this.clipLift[k]) ? h : this.clipLift[k];
         // (스윙 한가운데의 앞발은 프레임마다 1cm 넘게 간다 → 12cm 앞까지 본다)
         let over = Math.max(h, lerp(lift, landG, smoothstep(u)));
@@ -633,29 +661,128 @@ export class Cat {
       if (u < 0) this.clipLift[k] = g;
       const W = _t.copy(_cw[k]);
       W.y += g;
-      ch.c.getWorldPosition(_c);
-      if (_c.distanceToSquared(W) > 1e-8) {
-        const J = ch.a.getWorldPosition(_b);
-        const E = ch.b.getWorldPosition(_d);
-        // 무릎·팔꿈치는 클립 자세가 향하던 쪽으로
-        solveTwoBone(J, W, E.distanceTo(J), _c.distanceTo(E), _pole.subVectors(E, J), _mid, _end);
-        swingBone(ch.a, _tmp.subVectors(E, J), _w.subVectors(_mid, J));
-        ch.b.getWorldPosition(E);
-        ch.c.getWorldPosition(_c);
-        swingBone(ch.b, _tmp.subVectors(_c, E), _w.subVectors(_end, E));
+      // 붙잡아 둔 발: 클립의 발 자리 대신 붙잡은 자리에. 클립이 그 발을 들면 놓고, 그 스윙 동안 차이를 0 으로 줄여 클립 자리에 딛는다
+      const pin = this.clipPin[k];
+      if (pin) {
+        if (u >= 0 && want) {
+          this.clipOff[k].set(pin.x - _cb[k].x, 0, pin.z - _cb[k].z);
+          this.clipOffOn[k] = true;
+          this.clipPin[k] = null;
+        } else {
+          W.x += pin.x - _cb[k].x;
+          W.z += pin.z - _cb[k].z;
+        }
       }
+      if (this.clipOffOn[k]) {
+        if (u < 0) this.clipOffOn[k] = false;
+        else W.addScaledVector(this.clipOff[k], 1 - smoothstep(u / 0.7));
+      }
+      this.reachWrist(ch, W);
       // 발허리·발가락은 평지 자세의 방향 그대로 (몸이 기울어도 발바닥은 바닥과 나란히)
       setBoneWorldQuat(ch.c, _cwq[k]);
       ch.c.updateMatrixWorld(true);
+
+      // 클립이 끝나는 프레임(멈춤·제자리 회전 등): 절차적 다리 상태를 클립 발에 맞춘다 (발 자리·디딤 여부)
+      // → 절차적 쪽이 클립의 발 자리에서 그대로 이어받는다.
+      // (클립이 도는 내내 매 프레임 맞춰 두는 것도 해 봤다 — 길 따라가기가 '절차적 발이 단 위에 올라설 때까지 몸을 세우는'
+      //  판단을 하는데, 발을 덮어쓰니 방석 앞에서 몸이 멈춰 버렸다. 클립 중엔 밑에서 도는 절차적 걸음을 그대로 둔다)
+      if (hand && wasFull && !want) {
+        const was = leg.planted;
+        ch.d.getWorldPosition(leg.pos);
+        leg.free = false;
+        leg.keyed = false;
+        leg.cycleDone = true;
+        leg.needsStep = false;
+        if (u < 0) {
+          leg.planted = true;
+          leg.pos.y = g + PAW_H;
+          leg.plantYaw = leg.front ? this.yaw : this.hipYaw;
+          // 섞여 나가는 동안 클립 쪽 발도 이 자리에 붙잡는다
+          this.clipPin[k] = (this.clipPinV[k] ??= new THREE.Vector3()).copy(leg.pos);
+        } else {
+          if (was) leg.liftPos.copy(leg.pos);
+          leg.planted = false;
+          leg.u = u;
+          leg.u0 = 0;
+          if (!this.jump && !this.sit) {
+            // 떠 있던 발은 절차적 쪽이 짧은 걸음으로 서는 자리에 내려놓는다
+            leg.free = true;
+            leg.freeT = 0;
+            leg.freeDur = 0.22;
+            leg.liftPos.copy(leg.pos);
+            leg.surfSwitched = false;
+            this.footTarget(leg, 0, leg.targetPos);
+            leg.u = 0;
+            this.computeEnv(leg);
+          }
+        }
+      }
     }
+    if (hand && wasFull && !want) this.phase = this.clipPhase;
 
     if (w < 1) {
       for (let i = 0; i < bones.length; i++) {
         bones[i].position.lerpVectors(this.clipSaveP[i], bones[i].position, w);
         bones[i].quaternion.copy(_q.copy(this.clipSaveQ[i]).slerp(bones[i].quaternion, w));
       }
+      root.updateMatrixWorld(true);
+      // 붙잡아 둔 발: 두 자세 모두 발이 그 자리에 있어도 관절 각도를 섞으면 발끝이 몇 mm ~ 1cm 벗어난다 → 섞은 뒤 한 번 더 그 자리로
+      for (let k = 0; k < 4; k++) {
+        const pin = this.clipPin[k];
+        if (!pin) continue;
+        const ch = this.legs[k].chain;
+        ch.d.getWorldPosition(_a);
+        ch.c.getWorldQuaternion(_cwq[k]);
+        const W = ch.c.getWorldPosition(_t);
+        W.x += pin.x - _a.x;
+        W.z += pin.z - _a.z;
+        this.reachWrist(ch, W);
+        setBoneWorldQuat(ch.c, _cwq[k]);
+        ch.c.updateMatrixWorld(true);
+      }
     }
     root.updateMatrixWorld(true);
+  }
+
+  /** 발목(손목)이 W 에 오도록 위·아래 다리 두 마디만 가장 적게 돌린다 (무릎·팔꿈치는 지금 자세가 향하던 쪽으로) */
+  private reachWrist(ch: LegChain, W: THREE.Vector3) {
+    ch.c.getWorldPosition(_c);
+    if (_c.distanceToSquared(W) <= 1e-8) return;
+    const J = ch.a.getWorldPosition(_b);
+    const E = ch.b.getWorldPosition(_d);
+    solveTwoBone(J, W, E.distanceTo(J), _c.distanceTo(E), _pole.subVectors(E, J), _mid, _end);
+    swingBone(ch.a, _tmp.subVectors(E, J), _w.subVectors(_mid, J));
+    ch.b.getWorldPosition(E);
+    ch.c.getWorldPosition(_c);
+    swingBone(ch.b, _tmp.subVectors(_c, E), _w.subVectors(_end, E));
+  }
+
+  /**
+   * 걷기를 시작할 클립 위상: 지금 디디고 있는 발들의 자리가 클립의 발 자리와 가장 가까운 프레임.
+   * (디딘 발인데 클립에선 떠 있는 프레임은 벌점 — 시작하자마자 여러 발이 동시에 뜨지 않게)
+   */
+  private bestClipPhase(clip: PoseClip, fwd: THREE.Vector3, cyaw: number) {
+    const right = rightFromYaw(cyaw, _r2);
+    const ox = this.chest.x - fwd.x * this.chordRest * 0.5;
+    const oz = this.chest.z - fwd.z * this.chordRest * 0.5;
+    let best = 0;
+    let bestCost = Infinity;
+    for (let i = 0; i < clip.frames; i++) {
+      let cost = 0;
+      for (const leg of this.legs) {
+        const p = clip.pawAt(leg.id, i, _pawAt);
+        if (!leg.planted) {
+          // 이미 떠 있는 발(출발하며 먼저 든 발)은 클립에서도 떠 있는 프레임이 좋다
+          if (p.on) cost += 0.0036;
+          continue;
+        }
+        const dx = ox + fwd.x * p.z - right.x * p.x - leg.pos.x;
+        const dz = oz + fwd.z * p.z - right.z * p.x - leg.pos.z;
+        cost += dx * dx + dz * dz + (p.on ? 0 : 0.0036);
+      }
+      if (cost < bestCost) [best, bestCost] = [i, cost];
+    }
+    return best / clip.frames;
   }
 
   /** 클립 걷기 중 이 다리가 디디고 있는지 (클립이 꺼져 있으면 null) */

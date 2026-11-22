@@ -142,6 +142,15 @@ export class PoseClip {
     return Math.min(1, (back + (x - i)) / (back + ahead + 1));
   }
 
+  /** 프레임 i (0 ~ frames−1) 에서 발 볼 자리 (틀 기준 x = 왼쪽, z = 앞) 와 디딤 여부 */
+  pawAt(leg: string, i: number, out: { x: number; z: number; on: boolean }) {
+    const p = this.paw[leg];
+    out.x = p[i * 2];
+    out.z = p[i * 2 + 1];
+    out.on = this.contact[leg][i] === 1;
+    return out;
+  }
+
   /**
    * 떠 있는 발이 다음에 딛는 자리 (틀 기준 x·z) 와 그때까지 남은 위상.
    * 틀은 그동안 보폭 × 남은 위상만큼 앞으로 가므로, 월드에서 딛을 곳 = 지금 틀 + 앞으로 (z + stride·dphase), 왼쪽으로 x
