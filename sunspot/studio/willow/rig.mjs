@@ -8,7 +8,7 @@ export function rigTransform(code,id){
  }
  if(file.endsWith('/src/cat/pose.ts')){
   edit('if (this.kind === \'loaf\') wr = wf = smoothstep(w);',`if (this.kind === 'loaf') wr = wf = smoothstep(w);
-    if (this.kind === 'sit' && this.phase!=='exit')wr=smoothstep(w/.96);`);
+    if (this.kind === 'sit' && !this.rising)wr=smoothstep(w/.96);`);
   edit('c.tailRest = wr;', 'c.tailRest = smoothstep(w);');  edit('rear: 0.118','rear: 0.096');
   edit('c.swingPos(leg, u, leg.pos);',`leg.pos.lerpVectors(leg.liftPos,s.target,smoothstep(u));
     leg.pos.y+=Math.sin(Math.PI*u)**2*(leg.front?.019:.014);`);  edit('rear: 0.078','rear: 0.056');
@@ -31,12 +31,12 @@ export function rigTransform(code,id){
   edit('0.2 * LOAF.enterT','0.15 * LOAF.enterT');
   edit('const wc = smoothstep(w);','const wc = lerp(w,smoothstep(w),.36);');
   edit('const wc = lerp(w,smoothstep(w),.36);', `const wc0=lerp(w,smoothstep(w),.36);
-    const wc=wc0+(this.kind==='sit' && this.phase==='enter'?.125:0)*Math.sin(Math.PI*wc0)*wc0*1.35;`);
-  edit('c.poseHind = { alpha: cfg.hindAlpha, w: wr };', `const flex=this.kind==='sit'&&this.phase==='enter'? .09*Math.sin(Math.PI*smoothstep((w-.35)/.65))**2:0;
+    const wc=wc0+(this.kind==='sit' && !this.rising && !this.from?.125:0)*Math.sin(Math.PI*wc0)*wc0*1.35;`);
+  edit('c.poseHind = { alpha: cfg.hindAlpha, w: wr };', `const flex=this.kind==='sit'&&!this.rising&&!this.from? .09*Math.sin(Math.PI*smoothstep((w-.35)/.65))**2:0;
     c.poseHind = {alpha:cfg.hindAlpha-flex,w:wr};`);  return code;
  }
  if(file.endsWith('/src/cat/cat.ts')){
-  edit('const d = this.room.escape(p.x, p.y - 0.013, p.z, _w);','const d = this.room.escape(p.x, p.y - 0.015, p.z, _w);');
+  edit('const d = this.room.escape(p.x, p.y - 0.013, p.z, _w);','const d = this.room.escape(p.x, p.y - TAIL_R[i], p.z, _w);');
   edit('if (d > 0) p.addScaledVector(_w, d);',`if(d>0){
           p.addScaledVector(_w,d);
           // 접촉 후 길이가 줄어들면 남은 길이만큼 바닥을 따라 이동한다.
@@ -49,13 +49,13 @@ export function rigTransform(code,id){
           }
         }`);
   edit('if (this.poseFront && leg.planted)', 'if(this.sit&&!leg.planted)target=.28-.38*Math.sin(Math.PI*leg.u);\n    if (this.poseFront)');
-  edit('leg.alpha = leg.planted ? lerp(leg.alpha, target, damp(20, dt)) : target;', 'leg.alpha = (leg.planted||this.sit) ? lerp(leg.alpha, target, damp(20, dt)) : clamp(target,-.76,.94);');
+  edit('leg.alpha = leg.planted ? lerp(leg.alpha, target, damp(20, dt)) : target;', '[leg.alpha, leg.alphaVel] = settle(leg.alpha, leg.alphaVel, this.sit?target:clamp(target,-.76,.94), leg.planted||this.sit?32:FOOT_SPRING, dt);');
   edit('if (this.poseHind && leg.planted)','if (this.poseHind)');
   edit('theta = lerp(flat, pth + 0.3, keyCurve(curlKeys, leg.u));',`const lift=clamp01((base.y-this.room.heightAt(base.x,base.z)-.012)/.029);
         theta=lerp(flat,clamp(pth+.15,.08,this.sit?.42:1.36),keyCurve(curlKeys, leg.u)*lift);`);
   edit('solveTwoBone(J, W, ch.la, ch.lb, _pole.copy(fwd).negate(), _mid, _end);',`
     _pole.copy(fwd).negate();
-    if(this.sit?.kind==='loaf'){
+    if((this.sit?.weight('loaf')??0)>0){
       const reach=_tmp.subVectors(W,J);
       _pole.copy(fwd).multiplyScalar(reach.y).addScaledVector(UP,-reach.dot(fwd)).normalize();
     }
@@ -71,11 +71,12 @@ export function rigTransform(code,id){
 
   private solveHead`);
   edit('leg.scapAngle = lerp(leg.scapAngle, ang, damp(30, dt));',`
-      if (this.sit && this.sit.kind === 'sit') {
+      const seated=this.sit?.weight('sit')??0;
+      if (seated>0) {
         // 앉을 때 가슴의 회전량을 상쇄하고 팔꿈치 아래가 수직에 가깝게 내려오게 한다.
         const wrist = _c.copy(P).addScaledVector(_w, ch.lc);
         const elbow = _end.copy(wrist).addScaledVector(UP, ch.lb).addScaledVector(fwd,-.004);
-        ang=lerp(ang,this.solveScapAngle(scap,ch.a.position,elbow,ch.la,ang),smoothstep((this.sit.w-.35)/.65));
+        ang=lerp(ang,this.solveScapAngle(scap,ch.a.position,elbow,ch.la,ang),smoothstep((seated-.35)/.65));
       }
       leg.scapAngle = lerp(leg.scapAngle, ang, damp(30, dt));`);
   edit('clamp(raw + this.headLead, -1.1, 1.1)','clamp(raw + this.headLead, -.94, .94)');
@@ -109,7 +110,7 @@ export function rigTransform(code,id){
   // 견갑골의 슬라이드와 회전을 시간에 따라 감쇠한다. 발이 지면에 닿아 있는 동안에도 어깨가 끊기지 않는다.
   edit('scap.position.copy(this.skel.restLocalPos.get(scap.name)!).addScaledVector(Z_AXIS, slide * 0.018);',`
     const baseScap=this.skel.restLocalPos.get(scap.name)!;
-    const lift=lerp(.013,.018,this.sit?.kind==='loaf'?smoothstep(this.sit.w):0);
+    const lift=lerp(.013,.018,smoothstep(this.sit?.weight('loaf')??0));
     const targetScap=_tmp.copy(baseScap).addScaledVector(Z_AXIS,slide*lift);
     scap.position.lerp(targetScap,damp(21,dt));`);
   edit('leg.scapAngle = lerp(leg.scapAngle, ang, damp(30, dt));',`

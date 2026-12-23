@@ -141,15 +141,15 @@ export function animateHodu(model:ModelCat,guest=false,shape=readAppearance()){
    m.transparent=true;m.depthWrite=false;m.opacity=.66;m.side=T.DoubleSide;
   }
  }
- return (close:number,size:number,clock:number,smile=0,sit?:{w:number;kind:string}|null)=>{
+ return (close:number,size:number,clock:number,smile=0,sit?:{weight(kind:'sit'|'loaf'):number}|null)=>{
   closed.value=close;
   model.setPupil(Math.max(.28,size+.18+.035*smile));
   for(const mesh of model.meshes){
    const k=mesh.morphTargetDictionary!,v=mesh.morphTargetInfluences!;
    for(let i=0;i<shapeNames.length;i++)v[k[shapeNames[i]]]=guest?[-.3,-.3,.12,.24,-.28][i]:shape[i];
    v[k.Blink]=close;
-   v[k.Fold]=sit?.kind==='loaf'?T.MathUtils.smoothstep(sit.w,.44,1):0;
-   v[k.Seated]=sit?.kind==='sit'?T.MathUtils.smoothstep(sit.w,.12,.97):0;
+   v[k.Fold]=sit?T.MathUtils.smoothstep(sit.weight('loaf'),.44,1):0;
+   v[k.Seated]=sit?T.MathUtils.smoothstep(sit.weight('sit'),.12,.97):0;
    v[k.Smiling]=smile;
    v[k.Breath]=.5+.5*Math.sin(clock*Math.PI*.9+(guest?2.2:0));
   }

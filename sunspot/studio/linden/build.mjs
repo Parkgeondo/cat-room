@@ -15,7 +15,7 @@ const bundle=await rolldown({input:'src/main.ts',platform:'browser',plugins:[{
    .replace('vec3(.63,.80,.32)','vec3(.60,.73,.39)')
    .replace('(.72+.32*gleam+.05*streak)','(.78+.24*gleam+.03*streak)')
    .replace('col=col*.35','col=col*.29')
-   .replace('v[k.Blink]=close;',"v[k.Blink]=close;v[k.Support]=sit&&(sit.kind==='sit'||sit.kind==='loaf')?T.MathUtils.smoothstep(sit.w,.11,.53)*(1-T.MathUtils.smoothstep(sit.w,sit.kind==='sit'?.58:.49,1)):0;").replace('sit.w,.12,.97','sit.w,.58,1').replace('sit.w,.44,1','sit.w,.41,1');
+   .replace('v[k.Blink]=close;',"v[k.Blink]=close;v[k.Support]=sit?1-(1-T.MathUtils.smoothstep(sit.weight('sit'),.11,.53)*(1-T.MathUtils.smoothstep(sit.weight('sit'),.58,1)))*(1-T.MathUtils.smoothstep(sit.weight('loaf'),.11,.53)*(1-T.MathUtils.smoothstep(sit.weight('loaf'),.49,1))):0;").replace("sit.weight('sit'),.12,.97","sit.weight('sit'),.58,1").replace("sit.weight('loaf'),.44,1","sit.weight('loaf'),.41,1");
   if(id.replaceAll('\\','/').endsWith('/src/scene.ts')){
    const out=code.replace('cat.clipWalk=true','cat.clipWalk=false').replace("import {furnish,softShadow}", "import {furnish} from '../studio/solstice/study';\nimport {softShadow}")
    .replace('const dust=furnish(scene);','const dust=await furnish(scene);')

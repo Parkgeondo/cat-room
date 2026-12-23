@@ -55,7 +55,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer){
   const paws=cat.legs.map(()=>{const p=softShadow(.092,.101,.55);scene.add(p);return p});
   const root=cat.skel.root.position;
   cat.placeAt(guest?1.16:-.111,guest?-.108:.018,guest?-1.32:.91);
-  let extra=0,wanted=!guest,visible=!guest,side=guest?1:-1,linger=0;
+  let pace=1,wanted=!guest,visible=!guest,side=guest?1:-1,linger=0;
   function show(on:boolean){visible=on;cat.object.visible=floor.visible=on;paws.forEach(m=>m.visible=on)}
   function walk(x:number,z:number){cat.setGoal(new V(x,room.heightAt(x,z),z));linger=0}
   function home(){
@@ -95,7 +95,8 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer){
     linger+=dt;
     const pose=calm?'loaf':'sit';
     if(hold&&cat.sit?.kind!==pose&&(!manual||clock>manual)&&linger>1.2){
-     cat.standUp();linger=0;
+     if(!cat.shiftRest(pose))cat.standUp();
+     linger=0;
     }
     if(!cat.sit&&linger>.35&&(guest||clock>manual)){
      const dx=Math.abs(root.x-(guest?.51:-.13));
@@ -104,9 +105,8 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer){
     }
    }else linger=0;
    const hurry=cat.isWalking||cat.sit?.phase==='exit';
-   extra+=hurry?(guest||!wanted||Math.abs(root.x)>.45?.57:.14):0;
-   cat.update(dt);
-   if(extra>=1){cat.update(dt);extra--}
+   pace=T.MathUtils.damp(pace,hurry?(guest||!wanted||Math.abs(root.x)>.45?1.57:1.14):1,6,dt);
+   cat.update(dt*pace);
    pupil.update(dt,cat);model.setPupil(Math.max(.25,pupil.value));
    smile=T.MathUtils.damp(smile,clock<petEnd?1:nap?.35:0,5,dt);
    expression(cat.eyeClose,pupil.value,clock,smile,cat.sit);
@@ -155,7 +155,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer){
  canvas.onwheel=e=>{e.preventDefault();zoom=T.MathUtils.clamp(zoom+e.deltaY*.0005,.92,1.32)};
  canvas.ondblclick=()=>{zoom=1;pitch=.285;azimuth=0};
  function setState(working:boolean,visit:number){
-  if(working!==focus){focus=working;manual=0;if(focus&&mode!==2&&(mine.cat.isWalking||Math.abs(mine.root.x+.13)>.115))mine.home()}
+  if(working!==focus){focus=working;manual=0;if(focus&&mode!==2&&(mine.cat.isWalking||!mine.cat.sit&&Math.abs(mine.root.x+.13)>.174))mine.home()}
   if(mode!==visit){mode=visit;friend.toggle(mode===1);mine.toggle(mode!==2)}
  }
  let last=performance.now(),acc=0;

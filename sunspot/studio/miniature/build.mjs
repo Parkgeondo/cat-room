@@ -26,9 +26,9 @@ const bundle=await rolldown({input:'src/main.ts',platform:'browser',plugins:[{
    out=edit(out,'vec3(.63,.80,.32)','vec3(.60,.73,.39)','hodu: iris color');
    out=edit(out,'(.72+.32*gleam+.05*streak)','(.78+.24*gleam+.03*streak)','hodu: iris gleam');
    out=edit(out,'col=col*.35','col=col*.29','hodu: cornea mix');
-   out=edit(out,'v[k.Blink]=close;',"v[k.Blink]=close;v[k.Support]=sit&&(sit.kind==='sit'||sit.kind==='loaf')?T.MathUtils.smoothstep(sit.w,.11,.53)*(1-T.MathUtils.smoothstep(sit.w,sit.kind==='sit'?.58:.49,1)):0;",'hodu: support morph');
-   out=edit(out,'sit.w,.12,.97','sit.w,.58,1','hodu: seated morph');
-   out=edit(out,'sit.w,.44,1','sit.w,.41,1','hodu: fold morph');
+   out=edit(out,'v[k.Blink]=close;',"v[k.Blink]=close;v[k.Support]=sit?1-(1-T.MathUtils.smoothstep(sit.weight('sit'),.11,.53)*(1-T.MathUtils.smoothstep(sit.weight('sit'),.58,1)))*(1-T.MathUtils.smoothstep(sit.weight('loaf'),.11,.53)*(1-T.MathUtils.smoothstep(sit.weight('loaf'),.49,1))):0;",'hodu: support morph');
+   out=edit(out,"sit.weight('sit'),.12,.97","sit.weight('sit'),.58,1",'hodu: seated morph');
+   out=edit(out,"sit.weight('loaf'),.44,1","sit.weight('loaf'),.41,1",'hodu: fold morph');
    out=edit(out,'alb+=vec3(.066,.035,.012)*orange;','alb*=mix(vec3(1.),vec3(.92,.83,.62),orange);','hodu: fur tone');
    return out;
   }

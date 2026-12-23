@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Cat, Leg } from './cat';
 import { PAW_H } from './constants';
-import { clamp, clamp01, forwardFromYaw, lerp, rightFromYaw, smoothstep } from '../math';
+import { clamp, clamp01, forwardFromYaw, lerp, rightFromYaw, smoothstep, wrapAngle } from '../math';
 
 /**
  * 쉬는 자세 (Phase 2): 앉기, 식빵.
@@ -97,6 +97,9 @@ export const CURL = {
 
 export type RestKind = 'sit' | 'loaf' | 'curl';
 
+/** 앉기 ↔ 식빵을 바로 옮기는 시간 (초) */
+const SHIFT_T = 1.5;
+
 type Phase = 'enter' | 'hold' | 'exit' | 'done';
 
 interface Step {
@@ -119,7 +122,7 @@ export class SitAction {
 
   /** 진행도: 앉는 중 0~1 (시간 비율), 앉아 있음 1, 일어서는 중 1~2. 블렌더 보정 레이어가 이 값으로 키를 찾는다 */
   get progress() {
-    if (this.phase === 'enter') return Math.min(1, this.t / this.cfg.enterT);
+    if (this.phase === 'enter') return Math.min(1, this.t / this.enterT);
     if (this.phase === 'hold') return 1;
     return 1 + Math.min(1, this.t / this.cfg.exitT);
   }
@@ -137,7 +140,7 @@ export class SitAction {
   private frontStand = 0;
   /** 선 자세의 가슴~골반 수평 거리 (시작 자세 어긋남 계산용) */
   private horiz0 = 0;
-  /** 시작할 때 척추 앞뒤 휨 */
+  /** 시작할 때 척추 앞뒤 휨 (일어설 땐 다 섰을 때의 휨) */
   private arch0 = 0;
   private rearStand = 0;
   private groundF = 0;
@@ -145,15 +148,37 @@ export class SitAction {
   private steps: Step[] = [];
   private breath = 0;
 
-  constructor(private readonly cat: Cat, kind: RestKind = 'sit') {
+  /** 앞선 쉬는 자세 (바로 옮겨 온 경우). 다 옮기면 null */
+  private from: SitAction | null = null;
+  /** 옮기는 도중에 일어서라고 했으면 다 옮긴 뒤 일어선다 */
+  private standAfter = false;
+  /** 앉다가 말고 온 길로 되돌아가는 중 */
+  private back = false;
+  /** 시작할 때 네 발이 있던 자리 */
+  private readonly pawsStand: THREE.Vector3[];
+
+  /** 이 자세 모양이 지금 얼마나 섞여 있는지 0~1 (옮기는 동안엔 앞 자세가 1−w) */
+  weight(kind: RestKind) {
+    return kind === this.kind ? this.w : kind === this.from?.kind ? 1 - this.w : 0;
+  }
+
+  private get enterT() {
+    return this.from ? SHIFT_T : this.cfg.enterT;
+  }
+
+  constructor(private readonly cat: Cat, kind: RestKind = 'sit', from: SitAction | null = null) {
     const c = cat;
     this.kind = kind;
+    this.from = from;
+    if (from) this.breath = from.breath;
+    this.pawsStand = c.legs.map((l) => l.pos.clone());
     this.yaw = c.yaw;
     forwardFromYaw(this.yaw, this.fwd);
     rightFromYaw(this.yaw, this.right);
     this.chestStand.copy(c.chest).setY(0);
     this.pelvisStand.copy(c.pelvis).setY(0);
-    this.frontStand = c.frontY;
+    // 옮겨 오는 순간의 숨 높이는 빼 둔다 (update 가 다시 더한다)
+    this.frontStand = c.frontY - (from ? Math.sin(from.breath) * from.cfg.breathAmp : 0);
     this.rearStand = c.rearY;
     this.horiz0 = Math.sqrt(Math.max(0.0025, c.chordRest * c.chordRest - (c.frontY - c.rearY) ** 2));
     this.arch0 = c.arch;
@@ -186,7 +211,28 @@ export class SitAction {
       // 몸이 내려가는 동안 뒷발이 배 옆 앞쪽으로, 끝 무렵 앞발을 가슴 밑으로 접어 넣는다
       this.planHindSteps(this.pelvisSit, LOAF.hindPawAhead, LOAF.hindPawSide, 0.2 * LOAF.enterT);
       this.planFrontSteps(this.chestSit, 0.55 * LOAF.enterT, LOAF.frontPawBehindChest, LOAF.frontPawSide);
+      if (from) this.planShiftToLoaf();
     }
+  }
+
+  /** 앉기에서 바로 식빵이 될 때의 골반·가슴 자리. 뒷발이 그대로 있게 잡아 되풀이해도 밀려나지 않는다 */
+  static shiftSpot(c: Cat, pelvis: THREE.Vector3, chest: THREE.Vector3) {
+    const fwd = forwardFromYaw(c.yaw, new THREE.Vector3());
+    const [, , LH, RH] = c.legs;
+    const dy = LOAF.front - LOAF.rear;
+    pelvis.addVectors(LH.pos, RH.pos).multiplyScalar(0.5).setY(0).addScaledVector(fwd, -LOAF.hindPawAhead);
+    chest.copy(pelvis).addScaledVector(fwd, Math.sqrt((c.chordRest * LOAF.chord) ** 2 - dy * dy));
+  }
+
+  /** 앉기 → 식빵: 엉덩이는 그 자리에 두고 앞발을 한 발씩 내밀며 가슴을 앞으로 내린다 */
+  private planShiftToLoaf() {
+    const c = this.cat;
+    SitAction.shiftSpot(c, this.pelvisSit, this.chestSit);
+    this.groundR = c.room.heightAt(this.pelvisSit.x, this.pelvisSit.z);
+    this.groundF = c.room.heightAt(this.chestSit.x, this.chestSit.z);
+    this.steps = [];
+    this.planHindSteps(this.pelvisSit, LOAF.hindPawAhead, LOAF.hindPawSide, 0.5 * SHIFT_T);
+    this.planFrontSteps(this.chestSit, 0.12 * SHIFT_T, LOAF.frontPawBehindChest, LOAF.frontPawSide);
   }
 
   private get cfg() {
@@ -198,7 +244,7 @@ export class SitAction {
   private curlFeetPlanned = false;
 
   /** 이 자세를 할 수 있는 자리인지: 앉은 엉덩이(식빵이면 몸 전체) 자리가 지금 딛고 있는 면 위인지 */
-  static canSit(c: Cat, kind: RestKind = 'sit'): boolean {
+  static canSit(c: Cat, kind: RestKind = 'sit', chest = c.chest): boolean {
     if (c.jump || c.isWalking) return false;
     if (kind === 'curl') {
       // 몸 가운데 둘레 반지름 25cm 가 같은 면
@@ -216,13 +262,13 @@ export class SitAction {
     }
     if (kind === 'loaf') {
       const fwd = forwardFromYaw(c.yaw, new THREE.Vector3());
-      const h = c.room.heightAt(c.chest.x, c.chest.z);
+      const h = c.room.heightAt(chest.x, chest.z);
       // 가슴 앞 6cm(앞발·턱) ~ 골반 뒤 6cm, 폭 ±7cm (식빵은 옆으로 퍼진다)
       const len = c.chordRest + 0.12;
       for (let a = 0; a <= len; a += 0.04) {
         for (const lat of [-0.07, 0, 0.07]) {
-          const x = c.chest.x - fwd.x * (a - 0.06) + fwd.z * lat;
-          const z = c.chest.z - fwd.z * (a - 0.06) - fwd.x * lat;
+          const x = chest.x - fwd.x * (a - 0.06) + fwd.z * lat;
+          const z = chest.z - fwd.z * (a - 0.06) - fwd.x * lat;
           if (Math.abs(c.room.heightAt(x, z) - h) > 0.005) return false;
         }
       }
@@ -244,19 +290,49 @@ export class SitAction {
     return c.legs.every((l) => l.planted) && Math.abs(c.room.heightAt(c.chest.x, c.chest.z) - h) < 0.005;
   }
 
+  /** 지금 하는 동작이 끝났을 때의 가슴 자리 */
+  get chestEnd() {
+    return this.phase === 'exit' ? this.chestStand : this.chestSit;
+  }
+
+  /** 앉은 자세에서 일어서는 중인가 (앉다가 말고 되돌아가는 중이면 앉을 때의 곡선을 거꾸로 밟으므로 아니다) */
+  get rising() {
+    return this.phase === 'exit' && !this.back;
+  }
+
+  /** 일어서는 중이거나 다 옮긴 뒤 일어설 예정인가 */
+  get leaving() {
+    return this.phase === 'exit' || this.standAfter;
+  }
+
   /** 일어선다 (끝나면 goal 로 걸어간다) */
   stand(goal: THREE.Vector3 | null = null) {
     if (goal) this.pendingGoal = goal.clone();
     if (this.phase === 'exit' || this.phase === 'done') return;
+    if (this.from) {
+      this.standAfter = true;
+      return;
+    }
     // 지금 앉은 정도에서 거꾸로 (앉는 중이었으면 그만큼만)
     const c = this.cat;
+    this.back = this.phase === 'enter' && this.kind !== 'curl';
     this.phase = 'exit';
-    this.t = (1 - this.w) * this.cfg.exitT;
+    this.t = (1 - (this.back ? clamp01(this.t / this.enterT) : this.w)) * this.cfg.exitT;
     const rp = c.skel.restHead.get('pelvis')!;
     const rt = c.skel.restHead.get('toes_L')!;
     const pawAhead = rt.z - rp.z; // 서 있을 때 뒷발바닥은 골반 머리보다 이만큼 앞
     const dy = c.NF - c.NR;
     const horizStand = Math.sqrt(c.chordRest * c.chordRest - dy * dy);
+    if (this.back) {
+      // 앉다가 만 것: 선 자세를 새로 정하지 않고 온 길을 거꾸로 밟는다 (휘어 있던 몸이 한 칸에 펴지지 않게).
+      // 이미 들었던 발만 처음 자리로 되돌린다
+      const moved = this.steps.filter((s) => s.lifted).map((s) => s.leg);
+      this.steps = c.legs.filter((leg) => moved.includes(leg)).map((leg, i) => {
+        const t0 = this.t + 0.02 + 0.14 * i;
+        return { leg, t0, t1: t0 + 0.375, target: this.pawsStand[c.legs.indexOf(leg)], lifted: false, landed: false };
+      });
+      return;
+    }
     this.steps = [];
     if (this.kind === 'sit') {
       // 선 자세: 골반은 뒷발 바로 뒤, 가슴은 시위만큼 앞
@@ -276,6 +352,8 @@ export class SitAction {
     }
     this.frontStand = c.room.heightAt(this.chestStand.x, this.chestStand.z) + c.NF;
     this.rearStand = this.groundR + c.NR;
+    // 다른 자세에서 옮겨 왔으면 처음 휨은 앉은 등이다 → 다 섰을 때의 휨으로 편다 (선 뒤에 한꺼번에 풀리지 않게)
+    this.arch0 = c.standArch(Math.asin(clamp((this.frontStand - this.rearStand) / c.chordRest, -1, 1)));
     this.horiz0 = Math.sqrt(Math.max(0.0025, c.chordRest * c.chordRest - (this.frontStand - this.rearStand) ** 2));
   }
 
@@ -313,10 +391,12 @@ export class SitAction {
     this.t += dt;
     const t = this.t;
     if (this.phase === 'enter') {
-      this.w = smoothstep(t / this.cfg.enterT);
-      if (t >= this.cfg.enterT && this.stepsDone()) {
+      this.w = smoothstep(t / this.enterT);
+      if (t >= this.enterT && this.stepsDone()) {
         this.phase = 'hold';
         this.t = 0;
+        this.from = null;
+        if (this.standAfter) this.stand();
       }
     } else if (this.phase === 'hold') {
       this.w = 1;
@@ -331,15 +411,15 @@ export class SitAction {
     const cfg = this.cfg;
     if (this.kind === 'curl') {
       this.updateCurl(dt, w);
-      this.updateSteps(t);
+      this.updateSteps(t, dt);
       return;
     }
-    let wr = this.phase === 'exit' ? smoothstep((w - 0.15) / 0.85) : smoothstep(w / 0.8);
-    let wf = this.phase === 'exit' ? smoothstep(w / 0.8) : smoothstep((w - 0.15) / 0.85);
+    let wr = this.rising ? smoothstep((w - 0.15) / 0.85) : smoothstep(w / 0.8);
+    let wf = this.rising ? smoothstep(w / 0.8) : smoothstep((w - 0.15) / 0.85);
     if (this.kind === 'loaf') wr = wf = smoothstep(w); // 식빵은 앞뒤가 함께 내려간다
     // 숨: 앉아 있는 동안만 (들고 날 때 섞임)
     this.breath += dt * Math.PI * 2 * cfg.breathHz;
-    const b = Math.sin(this.breath) * cfg.breathAmp * w;
+    const b = Math.sin(this.breath) * lerp(this.from?.cfg.breathAmp ?? 0, cfg.breathAmp, w);
     const frontY = lerp(this.frontStand, this.groundF + cfg.front, wf) + b;
     const rearY = lerp(this.rearStand, this.groundR + cfg.rear, wr);
     // 가슴은 엉덩이와 같은 박자로 뒤로 오고(높이만 조금 늦게), 골반은 가슴에서 척추 길이(시위)만큼 — 높이 차가 커진 만큼 가까이.
@@ -365,7 +445,14 @@ export class SitAction {
     c.poseHind = { alpha: cfg.hindAlpha, w: wr };
     c.poseFront = this.kind === 'loaf' ? { alpha: LOAF.frontAlpha, w: smoothstep((wf - 0.4) / 0.6) } : null;
     c.tailRest = wr;
-    this.updateSteps(t);
+    if (this.from) {
+      // 옮기는 동안엔 선 자세를 거치지 않는다: 뒷발은 눕힌 채, 꼬리도 바닥에 둔 채 앞발만 접거나 편다
+      c.poseHind = { alpha: lerp(this.from.cfg.hindAlpha, cfg.hindAlpha, w), w: 1 };
+      if (this.kind === 'sit') c.poseFront = { alpha: LOAF.frontAlpha, w: 1 - smoothstep(w / 0.5) };
+      c.tailRest = 1;
+    }
+    // 방금 자세가 바뀌어 시간이 0 으로 돌아갔으면 새 시간으로 (지난 시간으로 하면 새 걸음이 한 칸에 끝나 버린다)
+    this.updateSteps(this.t, dt);
   }
 
   /**
@@ -429,7 +516,7 @@ export class SitAction {
     return this.steps.every((s) => s.landed);
   }
 
-  private updateSteps(t: number) {
+  private updateSteps(t: number, dt: number) {
     const c = this.cat;
     for (const s of this.steps) {
       const leg = s.leg;
@@ -442,6 +529,8 @@ export class SitAction {
         leg.u = 0;
         c.computeEnv(leg);
       }
+      // 디딘 발끝은 몸 방향으로 천천히 돌린다 (닿는 순간 홱 돌지 않게)
+      if (s.landed) leg.plantYaw = wrapAngle(leg.plantYaw + clamp(wrapAngle(this.yaw - leg.plantYaw), -3 * dt, 3 * dt));
       if (s.lifted && !s.landed) {
         const u = clamp01((t - s.t0) / (s.t1 - s.t0));
         leg.u = u;
@@ -451,7 +540,6 @@ export class SitAction {
           leg.pos.copy(s.target);
           leg.planted = true;
           leg.u = 0;
-          leg.plantYaw = this.yaw;
           c.onTouchdown?.(leg);
         }
       }
