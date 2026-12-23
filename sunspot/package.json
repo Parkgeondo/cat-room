@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "npm run build && vite ../docs --host 127.0.0.1",
-    "build": "tsc --noEmit && node studio/linden/build.mjs",
+    "build": "tsc --noEmit && node studio/miniature/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/desk.test.mjs"
+    "test": "node --test tests/desk.test.mjs tests/assets.test.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"
