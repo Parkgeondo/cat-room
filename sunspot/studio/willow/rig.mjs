@@ -7,8 +7,6 @@ export function rigTransform(code,id){
   code=code.replace(before,after);
  }
  if(file.endsWith('/src/cat/pose.ts')){
-  edit('if (this.kind === \'loaf\') wr = wf = smoothstep(w);',`if (this.kind === 'loaf') wr = wf = smoothstep(w);
-    if (this.kind === 'sit' && !this.rising)wr=smoothstep(w/.96);`);
   edit('c.tailRest = wr;', 'c.tailRest = smoothstep(w);');  edit('rear: 0.118','rear: 0.096');
   edit('c.swingPos(leg, u, leg.pos);',`leg.pos.lerpVectors(leg.liftPos,s.target,smoothstep(u));
     leg.pos.y+=Math.sin(Math.PI*u)**2*(leg.front?.019:.014);`);  edit('rear: 0.078','rear: 0.056');
@@ -21,17 +19,6 @@ export function rigTransform(code,id){
   edit('frontPawBehindChest: 0.08','frontPawBehindChest: -0.020');
   edit('frontPawSide: 0.008','frontPawSide: 0.032');
   edit('frontAlpha: -1.5','frontAlpha: -1.19');
-  edit('this.t + 0.2 * SIT.exitT, SIT.frontPawBehindChest','this.t + 0.2 * SIT.exitT, .022');
-  edit('this.chestStand, t0, SIT.frontPawBehindChest','this.chestStand, t0, .022');
-  // 발을 옮기는 시간을 늘려 발목이 닿기 직전 어깨가 갑자기 돌아가지 않게 한다.
-  code=code.replaceAll('t1: start + dt + 0.26','t1: start + dt + 0.375');
-  edit('0.25 * SIT.enterT','0.19 * SIT.enterT');
-  edit('0.55 * LOAF.enterT','0.47 * LOAF.enterT');
-  edit('this.t + 0.2 * SIT.exitT','this.t + 0.135 * SIT.exitT');
-  edit('0.2 * LOAF.enterT','0.15 * LOAF.enterT');
-  edit('const wc = smoothstep(w);','const wc = lerp(w,smoothstep(w),.36);');
-  edit('const wc = lerp(w,smoothstep(w),.36);', `const wc0=lerp(w,smoothstep(w),.36);
-    const wc=wc0+(this.kind==='sit' && !this.rising && !this.from?.125:0)*Math.sin(Math.PI*wc0)*wc0*1.35;`);
   edit('c.poseHind = { alpha: cfg.hindAlpha, w: wr };', `const flex=this.kind==='sit'&&!this.rising&&!this.from? .09*Math.sin(Math.PI*smoothstep((w-.35)/.65))**2:0;
     c.poseHind = {alpha:cfg.hindAlpha-flex,w:wr};`);  return code;
  }

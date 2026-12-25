@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WALK_BODY, spineWave, walkBody } from './walkBody';
 import { CatSkeleton, TAIL_COUNT, tailName, type BoneDef } from './skeleton';
 import type { Room } from '../world/room';
 import type { NavGrid, NavSegment } from '../world/nav';
@@ -27,8 +28,8 @@ const TAIL_TURN = 12;
 const _tailBase = new THREE.Vector3();
 const _tailQ = new THREE.Quaternion();
 const _tailTurn = new THREE.Quaternion();
-/** 꼬리가 앞의 모서리를 미리 살피는 네 방향 (m) */
-const TAIL_EDGE = [[0.025, 0], [-0.025, 0], [0, 0.025], [0, -0.025]];
+/** 꼬리가 앞의 모서리를 미리 살피는 네 방향 (m). 마디가 도는 속도에 한계가 있어, 가까이 와서야 살피면 앉을 때 끝이 다 못 올라가고 모서리에 잠긴다 */
+const TAIL_EDGE = [[0.045, 0], [-0.045, 0], [0, 0.045], [0, -0.045]];
 /** 꼬리 관절 하나가 꺾이는 한계 (rad) */
 const TAIL_BEND = 0.75;
 /** 빠르게 움직이는 동안에도 넘지 않는 꺾임 (rad, 약 60°). 펴면 바닥에 잠길 때만 1.4배까지 조금씩 늘린다 */
@@ -39,17 +40,40 @@ const X_AXIS = new THREE.Vector3(1, 0, 0);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
-const CRUISE_SPEED = 0.3; // m/s, 느긋한 걸음
+const CRUISE_SPEED = 0.26; // m/s, 느긋한 걸음 (0.3 은 다리가 끝까지 펴져 걸음마다 멈칫했다)
 const CAREFUL_SPEED = 0.19; // 단차 앞에서 조심스러운 걸음 (너무 느리면 앞뒤가 다른 높이에 오래 걸쳐 있다)
 const MAX_BEND = 2.6; // 척추 좌우 휨 한계 (rad, 약 150° — 거의 U자로 접힘). 고양이 척추는 아주 유연하다
 /** 유턴 원 반지름의 기준 (m). 실제 반지름·빠르기는 GAIT.uturnR / uturnRate */
 const UTURN_RADIUS = 0.1;
-/** 접어 돌기를 정할 때 내다보는 길 (m): 다 돈 뒤 이 앞의 점을 바라보며 걸어 나간다 */
+/** 목적지가 이만큼 가까우면 크게 돌지 않고 도착한 것으로 본다 (m) */
+const HERE = 0.05;
+/** 제자리에서 이만큼 돌지 못하고 있으면 멈춘다 (초) */
+const PIVOT_JAM = 0.8;
+/** 걸어 나가 도는 길은 곧은 길보다 이만큼까지만 길어도 된다 (m). 가까운 곳을 부르면 큰 고리를 도는 것보다 작게 도는 편이 낫다 */
+const LEAD_EXTRA = 0.6;
+/** 출발 곡선: [곧장 나가는 거리, 도는 반지름] 을 앞에서부터 견준다 (m). 서 있는 자리에서 바로 돌 수 없으면 조금 걸어 나간 뒤 돈다 */
+const LEAD_TURNS = [0, 0.1, 0.2, 0.3].flatMap((lead) => (lead ? [0.18, 0.15, 0.13] : [0.25, 0.18, 0.13]).map((R) => [lead, R]));
+/**
+ * 돌기: 차례로 견주는 [도는 축이 놓이는 곳 (0 = 엉덩이 … 1 = 가슴), 엉덩이가 가슴을 따라오는 데 걸리는 시간 (초), 도는 동안 비켜서는 거리 (m), 비켜서는 쪽 (rad)].
+ * 몸 가운데를 축으로 제자리에서 도는 것부터 보고, 자리가 모자라면 축을 앞뒤로 옮기고, 그래도 안 되면 빈 쪽으로 비켜서거나 몸을 더 접는다
+ */
+const FOLD_TRIES = (() => {
+  const t: [number, number, number, number][] = [];
+  const at = [0, -0.2, 0.2, -0.4, 0.4].map((d) => clamp(GAIT.turnPivot + d, 0, 1));
+  for (const p of at) t.push([p, GAIT.turnLag, 0, 0]);
+  for (const far of [0.05, 0.1]) for (let k = 0; k < 8; k++) t.push([GAIT.turnPivot, GAIT.turnLag, far, (k * Math.PI) / 4]);
+  for (const p of at) t.push([p, GAIT.turnLag + 0.35, 0, 0]);
+  for (let k = 0; k < 8; k++) t.push([GAIT.turnPivot, GAIT.turnLag + 0.35, 0.1, (k * Math.PI) / 4]);
+  return t;
+})();
+/** 돌기를 정할 때 내다보는 길 (m): 다 돈 뒤 이 앞의 점을 바라보며 걸어 나간다 */
 const FOLD_LOOK = 0.8;
-/** 접어 도는 동안 가슴과 골반 둘레로 같은 면이 이어져야 하는 반지름 (m) */
+/** 도는 동안 가슴과 골반 둘레로 같은 면이 이어져야 하는 반지름 (m) */
 const FOLD_CLEAR = 0.05;
-/** 접어 돌기의 회전이 붙는 빠르기 (1/초). 미리 돌려 볼 때도 같은 값을 쓴다 */
+/** 돌 때 앞몸의 회전이 붙는 빠르기 (1/초). 미리 돌려 볼 때도 같은 값을 쓴다 */
 const FOLD_EASE = 5;
+/** 돌 때 엉덩이의 회전이 붙는 빠르기 (1/초) */
+const TURN_HIP_EASE = 8;
 /** 남은 각도가 이보다 작으면 유턴을 끝내고 걸어 나간다 (rad) */
 const TURN_DONE = 0.35;
 /** 이만큼(약 26°)은 휘어 있어도 편한 자세 — 하체가 따라 돌거나 뒷발이 정리하지 않는다 */
@@ -177,6 +201,8 @@ export class Leg {
   ikError = 0;
   /** 발목(alpha)과 발가락(digit) 각도의 용수철 속도. 딛기와 들기가 바뀌어도 각도가 끊기지 않게 한다 */
   alphaVel = 0;
+  /** 다리가 안 닿아 발허리가 몸 옆으로 누운 정도 (발 방향 기준 오른쪽 성분, −1~1) */
+  lean = 0;
   digit = 0.12;
   digitVel = 0;
   constructor(
@@ -214,6 +240,7 @@ const _wp = new THREE.Vector3();
 const _tr = new THREE.Vector3();
 const _dd = new THREE.Vector3();
 const _tmp = new THREE.Vector3();
+const _lr = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 /**
  * 부드러운 위 한계 (Johansen 2009 'Automated Semi-Procedural Animation for Character Locomotion' §7.4.2 식 7.17).
@@ -419,6 +446,8 @@ export class Cat {
   private breathPh = 0;
   /** 출발 문: 멈춰 있다 길을 받으면 첫발이 떠날 때까지 몸이 먼저 나가지 않는다 */
   private startGateOn = false;
+  /** 일어서던 빠르기를 이어받은 걸음의 몸 흔들림이 켜진 정도. 멈춰 있다 걸을 땐 늘 1 (빠르기가 0 부터 오르므로) */
+  private gaitIn = 1;
   private startGateT = 0;
   private tailPhase = 0;
   private tailFlickTimer = 4;
@@ -847,7 +876,7 @@ export class Cat {
     } else if (this.sit) {
       if (this.sit.kind === 'sit' || this.sit.kind === 'loaf') applyCorrection(this.sit.kind, this.sit.progress, 1, bone);
     } else {
-      const walkW = this.freq > 0 ? clamp01(this.speed / 0.15) : 0;
+      const walkW = this.gait(0.15);
       // 클립 걷기 중에는 걷기 보정을 얹지 않는다 (보정은 절차적 걸음을 고치던 것 — 클립은 이미 블렌더 자세 그대로)
       applyCorrection('walk', this.phase, walkW * (1 - smoothstep(this.clipW)), bone);
       applyCorrection('stand', 0, 1 - walkW, bone);
@@ -940,6 +969,7 @@ export class Cat {
 
   setGoal(goal: THREE.Vector3): boolean {
     if (this.jump) return false; // 공중에서는 마음을 바꿀 수 없다
+    this.scoots = 0;
     if (this.sit) {
       // 앉아 있으면 먼저 일어서고, 다 일어선 뒤 그리로 간다
       // 앉거나 옮기는 중에는 가슴이 아직 움직이므로 다 움직인 자리에서 길을 찾는다
@@ -989,8 +1019,8 @@ export class Cat {
       }
       return true;
     };
-    for (let k = 0; k <= 16; k++) {
-      const d = (k % 2 === 1 ? -1 : 1) * Math.ceil(k / 2) * 0.04; // 0, −4, +4, −8, +8 … ±32cm
+    for (let k = 0; k <= 2; k++) {
+      const d = (k % 2 === 1 ? -1 : 1) * Math.ceil(k / 2) * 0.04; // 0, −4, +4cm (더 옮기면 부른 자리와 눈에 띄게 어긋난다)
       if (d < -len + 0.02) continue;
       const ex = e.x + dx * d;
       const ez = e.z + dz * d;
@@ -1078,7 +1108,7 @@ export class Cat {
   private curvePath(pts: THREE.Vector3[], startYaw: number | null): THREE.Vector3[] {
     let p = pts.map((v) => v.clone());
     if (startYaw !== null && p.length >= 2) {
-      // 크게 돌아야 하고 접어 돌 자리가 있으면 크게 휘어 나가지 않는다 (곧은 길로 두면 걷기 시작하며 접어 돈다)
+      // 크게 돌아야 하고 제자리에서 돌 수 있으면 크게 휘어 나가지 않는다 (곧은 길로 두면 걷기 시작하며 돈다)
       const far = p[0].clone();
       let left = FOLD_LOOK;
       for (let i = 1; i < p.length && left > 0; i++) {
@@ -1129,21 +1159,25 @@ export class Cat {
       const t = clamp01((s - L[i]) / Math.max(1e-9, L[i + 1] - L[i]));
       return { i, x: lerp(p[i].x, p[i + 1].x, t), z: lerp(p[i].z, p[i + 1].z, t) };
     };
-    for (const R of [0.25, 0.18, 0.13]) {
+    for (const [lead, R] of LEAD_TURNS) {
+      const sx = p[0].x + Math.sin(yaw) * lead;
+      const sz = p[0].z + Math.cos(yaw) * lead;
       let best: THREE.Vector3[] | null = null;
-      let bestLen = Infinity;
+      let bestLen = lead > 0 ? total + LEAD_EXTRA : Infinity;
       for (const D0 of [0.6, 0.4, total]) {
         const D = Math.min(D0, total);
         const j = at(D);
         for (const side of [1, -1]) {
           // 원 중심: 왼쪽으로 돌면(+yaw) 가슴의 왼쪽
-          const cx = p[0].x + Math.cos(yaw) * R * side;
-          const cz = p[0].z - Math.sin(yaw) * R * side;
+          const cx = sx + Math.cos(yaw) * R * side;
+          const cz = sz - Math.sin(yaw) * R * side;
           if (Math.hypot(j.x - cx, j.z - cz) < R * 1.05) continue; // 목표가 원 안이면 이 원으로는 못 간다
           const c: THREE.Vector3[] = [new THREE.Vector3(p[0].x, h0, p[0].z)];
-          const pos = new THREE.Vector3(p[0].x, h0, p[0].z);
+          for (let q = 0.05; q < lead - 0.01; q += 0.05) c.push(new THREE.Vector3(p[0].x + Math.sin(yaw) * q, h0, p[0].z + Math.cos(yaw) * q));
+          const pos = new THREE.Vector3(sx, h0, sz);
+          if (lead > 0) c.push(pos.clone());
           let a = 0;
-          let len = 0;
+          let len = lead;
           const da = 0.03 / R;
           let facing = false;
           for (; a < Math.PI * 1.9; a += da) {
@@ -1227,7 +1261,7 @@ export class Cat {
     this.pathS = 0;
     this.pathIdx = 0;
     this.stuckTimer = 0;
-    this.gatedT = this.gatedS = 0; // 앞 길에서 막혔던 기록을 새 길로 가져오지 않는다
+    this.gatedT = this.gatedS = this.pivotJam = 0; // 앞 길에서 막혔던 기록을 새 길로 가져오지 않는다
   }
 
 
@@ -1248,7 +1282,14 @@ export class Cat {
 
   /** 그 자리에서 쉬는 자세(앉기·식빵)를 한다 (할 수 없는 자리면 false) */
   sitDown(kind: RestKind = 'sit'): boolean {
-    if (this.sit || !SitAction.canSit(this, kind)) return false;
+    if (this.sit) return false;
+    // 식빵은 앞발을 제자리에 둔 채 몸부터 낮추므로, 뒤처진 앞발이 제자리를 딛고 나서 시작한다
+    if (kind === 'loaf' && this.legs.some((l) => l.front && this.lagBehind(l) > 0.1)) return false;
+    if (!SitAction.canSit(this, kind)) {
+      if (kind === 'sit') this.scoot();
+      return false;
+    }
+    this.scoots = 0;
     this.alignYaw = null;
     this.shuffleTo = null;
     this.pendingJump = null;
@@ -1260,7 +1301,37 @@ export class Cat {
     for (const leg of this.legs) leg.free = false;
     this.tailRestSide = Math.random() < 0.5 ? 1 : -1;
     this.sit = new SitAction(this, kind);
+    this.sitBends = [{ t: 0, bend: this.rearBend }];
     return true;
+  }
+
+  /** 앉을 자리를 만들려고 앞으로 나간 횟수 (새로 부르거나 앉으면 0) */
+  private scoots = 0;
+
+  /** 뒤가 모서리라 엉덩이를 내릴 자리가 모자라면 몇 cm 앞으로 나간다 (그대로 두면 앉지도 가지도 못하고 서 있는다) */
+  private scoot() {
+    if (this.scoots >= 3 || this.isWalking || this.jump || this.unbending || !this.legs.every((l) => l.planted)) return;
+    if (SitAction.roomToSit(this)) return;
+    const tries = this.scoots + 1;
+    const fwd = forwardFromYaw(this.yaw, new THREE.Vector3());
+    for (let d = 0.02; d < 0.255; d += 0.01) {
+      // 걸음은 목적지 2cm 앞에서 멈출 수 있어 그만큼 더 나가도 되는 곳만 고른다
+      if (!SitAction.roomToSit(this, d, this.scoots) || !SitAction.roomToSit(this, d + 0.02, this.scoots)) continue;
+      const goal = this.chest.clone().addScaledVector(fwd, d + 0.02);
+      goal.y = this.room.heightAt(goal.x, goal.z);
+      if (!this.setGoal(goal)) continue;
+      this.scoots = tries;
+      // 휜 채 섰던 몸이라 발들이 앞뒤로 벌어져 있다 → 저마다 제 차례가 올 때까지 뒤로 뻗을 여유가 가장 많이 남는 발부터 든다
+      // 앞발은 가슴에서 14.5cm, 뒷발은 38cm 뒤까지 닿고, 한 주기에 약 20cm 나아간다
+      const room = this.legs.map((l) => (l.front ? 0.145 : 0.38) + (l.pos.x - this.chest.x) * fwd.x + (l.pos.z - this.chest.z) * fwd.z);
+      const turn = (l: Leg) => frac(l.phaseOffset + this.legDuty(l));
+      const spare = (l: Leg) => Math.min(...this.legs.map((o, i) => room[i] - 0.2 * frac(turn(o) - turn(l) + 1e-6)));
+      const lead = this.legs.reduce((a, b) => (spare(b) > spare(a) ? b : a));
+      this.phase = turn(lead);
+      lead.cycleDone = false; // 멈추기 전에 딛은 표시가 남아 있으면 이번 차례를 거른다
+      this.strideJitter = 0.55; // 휜 채 섰던 발들이 앞뒤로 벌어져 있어, 첫 걸음을 짧게 떼야 뒤에 남은 발이 다 펴지기 전에 들린다
+      return;
+    }
   }
 
   /** 앉은 채로 다른 쉬는 자세로 바로 옮긴다 (앉기 ↔ 식빵). 옮길 수 없으면 false */
@@ -1280,9 +1351,24 @@ export class Cat {
     this.sit?.stand();
   }
 
+  /** 멈춰 서서 엉덩이 쪽 휨을 푸는 빠르기 (rad/s). 자세를 마친 뒤엔 0 에서 서서히 빨라진다 */
+  private loosenRate = 1;
+  /** 앉는 동안 때마다의 엉덩이 쪽 휨 (앉다가 말면 거꾸로 따라간다) */
+  private sitBends: { t: number; bend: number }[] = [];
+
+  /** 걸을 때 몸이 흔들리는 정도 0~1. full = 다 흔들리는 빠르기 (m/s) */
+  private gait(full: number) {
+    return this.jump || this.freq === 0 ? 0 : clamp01(this.speed / full) * smoothstep(this.gaitIn);
+  }
+
   private endSit() {
     const goal = this.sit!.pendingGoal;
+    const flow = this.sit!.flow;
+    const last = this.sit!.lastFront;
+    const undone = this.sit!.undone;
+    const ahead = this.sit!.ahead;
     this.sit = null;
+    this.loosenRate = 0;
     this.bodyOverride = null;
     this.archOverride = null;
     this.poseHind = null;
@@ -1300,7 +1386,18 @@ export class Cat {
       leg.cycleDone = false;
       leg.u = 0;
     }
-    if (goal) this.setGoal(goal);
+    if (goal && this.setGoal(goal) && flow > 0) {
+      // 일어서던 빠르기로 그대로 걸어 나간다. 먼저 디뎠던 앞발부터 든다
+      this.speed = flow;
+      this.gaitIn = 0;
+      // 첫 주기는 흔들림 없이 (디딤이 길어지면 뒷다리가 다 펴져 몸이 멈칫한다)
+      // 앉다가 말았으면 뒷발이 멈춰 섰던 자리에 5cm쯤 더 뒤처져 있으니 첫 걸음을 짧고 빠르게 뗀다
+      // 때를 늘려 다 선 자리보다 더 나아갔을 때도 그만큼 줄인다
+      this.strideJitter = undone ? 0.75 : 1 - 0.25 * clamp01(ahead / 0.02);
+      this.dutyJitter = 0;
+      const lead = this.legs[last === 'RF' ? 0 : 1];
+      this.phase = frac(lead.phaseOffset + this.legDuty(lead));
+    }
   }
 
   private endJump() {
@@ -1422,6 +1519,8 @@ export class Cat {
 
   /** 앞을 막은 오를 수 있는 단 (앞발을 먼저 올린다) */
   private stepUp: { h: number; x: number; z: number } | null = null;
+  /** 제자리에서 돌다가 더 돌지 못하고 있는 시간 (초) */
+  private pivotJam = 0;
   /** 몸이 막혀 멈춰 있는 시간 */
   private gatedT = 0;
   /** 막히기 시작했을 때 길에서의 위치 (m) */
@@ -1538,9 +1637,9 @@ export class Cat {
       // 유턴 중에는 멀리(50cm 앞)를 본다: 가까운 점을 보면 원을 다 돌고도 원래 길 위로 돌아가려고 더 돈다(S자)
       const r = this.followPath(this.uturn || this.fold ? 0.5 : 0);
       let err = this.turnError(r.yaw);
-      // 크게 돌아야 하고 돌고 나서 걸어 나갈 자리가 있으면 엉덩이를 축으로 앞몸을 접어 돈다 (startFold).
-      // 목표가 엉덩이 근처라 그렇게 못 하면 멈추지 않고 앞으로 걸으며 작은 원을 그려 유턴한다 (가슴이 원을 그리고 골반이 자취를 따라와 몸이 U자로 접힌다).
-      // 원은 양쪽 방향 × 반지름 10 → 7.5 → 6cm 로 찾아보고, 어디에도 그릴 자리가 없을 때만 제자리에서 돈다.
+      // 크게 돌아야 하고 돌고 나서 걸어 나갈 자리가 있으면 몸 가운데를 축으로 돈다 (startFold).
+      // 목표가 몸 바로 옆이라 그렇게 못 하면 멈추지 않고 앞으로 걸으며 작은 원을 그려 유턴한다 (가슴이 원을 그리고 골반이 자취를 따라와 몸이 U자로 접힌다).
+      // 원은 양쪽 방향 × 반지름 10 → 7.5 → 6cm 로 찾아보고, 그릴 자리가 없거나 모두 목적지를 품으면 제자리에서 돈다.
       const bigTurn = Math.abs(err) > 0.9;
       if (bigTurn && !this.pivoting && !this.uturn && !this.fold && !this.startFold(err)) {
         this.uturn = this.chooseUturn(err);
@@ -1576,6 +1675,12 @@ export class Cat {
       if (!this.pivoting) v = Math.max(v * strain, 0.05); // 아무리 늦춰도 기어가듯은 움직인다 (멈추면 포기로 판정됨)
       if (!this.fold) v = Math.min(v, Math.sqrt(2 * 0.5 * Math.max(0, r.remaining - 0.01)));
       targetSpeed = v;
+      const last = this.planIdx === this.plan!.length - 1;
+      // 이미 몇 cm 앞인데 크게 돌아야 하면 그대로 선다 (도느라 오히려 멀어진다)
+      const here = last && bigTurn && !this.fold && r.endDist < HERE;
+      // 바로 뒤 가까운 곳은 몸 밑이라 끝까지 돌지 못할 때가 있다. 그대로 두면 조금씩 걸어 멀어지므로 거기서 멈춘다
+      const jammed = last && this.pivoting && Math.abs(this.pivotRate) < 0.15 && r.endDist < 0.15;
+      this.pivotJam = jammed ? this.pivotJam + dt : 0;
       const turning = this.pivoting && Math.abs(this.pivotRate) > 0.15;
       this.stuckTimer = this.speed < 0.02 && !turning ? this.stuckTimer + dt : 0;
       if (this.stuckTimer > 3 || this.pivotBlocked > 2) {
@@ -1584,7 +1689,7 @@ export class Cat {
         this.plan = null;
         this.pivoting = false;
         this.nextSegment();
-      } else if (!this.fold && ((r.remaining < 0.02 && this.speed < 0.04) || r.endDist < 0.02 || (this.gatedT > 0.4 && !this.stepUp && r.remaining < 0.15))) {
+      } else if (here || this.pivotJam > PIVOT_JAM || (!this.fold && ((r.remaining < 0.02 && this.speed < 0.04) || r.endDist < 0.02 || (this.gatedT > 0.4 && !this.stepUp && r.remaining < 0.15)))) {
         // (끝 몇 cm 앞에서 몸이 막혀 멈췄으면 — 벽·가구 앞 — 거기서 도착으로 친다. 점프 구간이 이어지면 거기서 뛴다)
         this.pivoting = false;
         this.nextSegment();
@@ -1627,6 +1732,12 @@ export class Cat {
         return;
       }
     }
+    // 서서 몸을 펴는데 엉덩이가 돌 자리가 없으면 앞몸이 그쪽으로 돌아온다
+    if (this.hipsStuck) {
+      const over = this.unbendRate();
+      if (over !== 0) pivotCmd = -Math.sign(over) * Math.min(0.9, Math.abs(over));
+      else this.hipsStuck = false;
+    }
     // 척추가 너무 휘면 더 돌지 않고 몸이 따라오길 기다린다
     const bendNow = wrapAngle(this.yaw - this.chordYaw);
     if ((bendNow > MAX_BEND * 0.85 && rateCmd > 0) || (bendNow < -MAX_BEND * 0.85 && rateCmd < 0)) rateCmd = 0;
@@ -1640,6 +1751,7 @@ export class Cat {
       else targetSpeed = Math.min(targetSpeed, 0.03);
     }
     this.speedCmd = targetSpeed;
+    this.gaitIn = Math.min(1, this.gaitIn + dt / 0.4);
     const acc = targetSpeed > this.speed ? 0.45 : 1.2; // 0.6 → 0.45: 최고 속도까지 두 걸음쯤 걸린다
     this.speed += clamp(targetSpeed - this.speed, -acc * dt, acc * dt);
 
@@ -1647,7 +1759,7 @@ export class Cat {
     // 0.05 아래로는 늦추지 않는다 — 제자리 회전으로 바뀌며 휜 허리가 풀려 어깨가 밀린다
     let stretch = 0;
     for (const leg of this.legs) if (leg.planted && this.isBehind(leg)) stretch = Math.max(stretch, this.legExtension(leg));
-    const slow = smoothstep((stretch - 0.92) / 0.06);
+    const slow = smoothstep((stretch - 0.95) / 0.05);
     this.speed = Math.max(this.speed - 3 * dt, Math.min(this.speed, lerp(0.7, 0.08, slow)));
 
     // 안전장치: 바로 앞이 벽이거나 내려갈 수 없는 낭떠러지면 멈춘다
@@ -1681,8 +1793,8 @@ export class Cat {
     this.yaw = wrapAngle(this.yaw + this.yawRate * dt);
     if (!this.path) this.fold = null;
     if (this.fold) {
-      this.fold.at.add(this.pushR);
-      this.turnFold(this.fold, this.yawRate * dt, this.speed, dt, this.chest);
+      this.fold.c.add(this.pushR);
+      this.turnFold(this.fold, this.yaw, this.yawRate, this.speed, dt, this.chest);
     }
     else this.chest.addScaledVector(forwardFromYaw(this.yaw, _f), this.speed * dt);
     this.chest.add(this.pushF); // 가슴 옆면이 벽·가구에 닿았으면 그 면 바깥쪽으로
@@ -1766,7 +1878,9 @@ export class Cat {
       // 지금 골반이 있는 면, 또는 가슴이 있는 면(밖으로 빠졌던 엉덩이를 되돌리는 경우)이면 허용
       const hp = this.room.heightAt(this.pelvis.x, this.pelvis.z);
       const hc = this.room.heightAt(this.chest.x, this.chest.z);
-      if (this.surfaceOk(_t.x, _t.z, hp) || this.surfaceOk(_t.x, _t.z, hc)) this.pelvis.copy(_t);
+      const free = this.surfaceOk(_t.x, _t.z, hp) || this.surfaceOk(_t.x, _t.z, hc);
+      if (free) this.pelvis.copy(_t);
+      this.hipsStuck = !free;
     }
     if (this.fold) this.layFoldTrail(this.fold, this.trail);
     else if (turned) this.resetTrail();
@@ -1778,7 +1892,7 @@ export class Cat {
     // dh 는 자취를 '따라 잰' 길이 — 척추는 휘어도 길이가 그대로라, 접히면 양 끝이 저절로 가까워진다
     let dh = Math.sqrt(Math.max(0.01, this.chordRest * this.chordRest - dy * dy));
     // 뒷발이 바닥을 밀 때(디딤 후반) 엉덩이가 조금 더 나아간다 → 끌려가지 않고 밀고 가는 박자
-    const sp = clamp01(this.speed / 0.25) * (this.freq > 0 ? 1 : 0);
+    const sp = this.gait(0.25);
     dh -= 0.007 * sp * Math.cos(4 * Math.PI * (this.phase - this.duty * 0.8));
     _pp.copy(this.pelvis);
     if (!this.pelvisFromTrail(dh)) {
@@ -1798,12 +1912,13 @@ export class Cat {
   }
 
   /**
-   * 진행 중인 '접어 돌기': 엉덩이는 거의 제자리에서 천천히 돌고, 척추를 활처럼 휘어 앞몸이 엉덩이 옆으로 되돌아온다.
-   * (Muybridge 731번 재규어 연속 사진: 머리 → 앞몸 → 엉덩이 순으로 돌고, 뒷발은 거의 그 자리에서 방향만 바꾼다)
-   * side = +1 왼쪽 / −1 오른쪽, left = 더 돌아야 할 각도(부호 포함), hip = 엉덩이 방향, bend = 엉덩이에서 가슴까지 휜 각도, len = 척추 길이,
-   * turn = 돌 각도 전체, shift = 도는 동안 엉덩이가 바깥으로 비켜나는 거리, at = 엉덩이 자리, off = 시작할 때 활 모양과의 차이(서서히 사라짐)
+   * 진행 중인 돌기: 몸 가운데를 축으로 앞발과 뒷발이 함께 디디며 돈다. 머리 → 가슴 → 엉덩이 순으로 이어지고,
+   * 엉덩이는 가슴을 lag 초만큼 늦게 따라오므로 휜 정도가 저절로 (도는 빠르기 × lag) 근처에 머문다.
+   * (예전에는 엉덩이를 거의 세워 두고 척추를 접어, 몸이 반으로 꺾였다가 1초 뒤에야 펴졌다)
+   * left = 더 돌아야 할 각도(부호 포함), hip = 엉덩이 방향, rate = 엉덩이가 도는 빠르기, bend = 엉덩이에서 가슴까지 휜 각도, len = 척추 길이,
+   * p = 축이 놓인 곳(0 엉덩이 … 1 가슴), c = 축의 자리, side = 도는 동안 비켜설 거리, turn = 돌 각도 전체, to = 돌아서 바라볼 곳, at = 엉덩이 자리, off = 시작할 때 활 모양과의 차이(서서히 사라짐)
    */
-  private fold: { side: number; left: number; hip: number; bend: number; len: number; turn: number; shift: THREE.Vector3; at: THREE.Vector3; off: THREE.Vector3 } | null = null;
+  private fold: { left: number; hip: number; rate: number; bend: number; len: number; p: number; lag: number; c: THREE.Vector3; side: THREE.Vector3; turn: number; to: THREE.Vector3; at: THREE.Vector3; off: THREE.Vector3 } | null = null;
 
   /** 엉덩이 at 에서 hip 방향으로 시작해 고르게 bend 만큼 휜 척추의 t(0~1) 지점 */
   private foldPoint(at: THREE.Vector3, hip: number, bend: number, len: number, t: number, out: THREE.Vector3) {
@@ -1814,101 +1929,95 @@ export class Cat {
     return out.set(at.x + Math.sin(hip) * f + Math.cos(hip) * w, 0, at.z + Math.cos(hip) * f - Math.sin(hip) * w);
   }
 
-  /** 앞길을 보고 접어 돌 수 있으면 시작한다 */
+  /** 앞길을 보고 돌 자리가 있으면 돌기 시작한다 */
   private startFold(err: number): boolean {
     const total = this.pathLen[this.pathLen.length - 1];
     this.fold = this.foldPlan(err, this.pointAtS(Math.min(total, this.pathS + FOLD_LOOK), new THREE.Vector3()));
     return this.fold !== null;
   }
 
-  /** 접어 돌 자리가 있으면 그 시작 상태 (지나갈 자리는 foldFits 가 본다) */
+  /** 돌 자리가 있으면 그 시작 상태 (지나갈 자리는 foldFits 가 본다) */
   private foldPlan(err: number, to: THREE.Vector3): Cat['fold'] {
     if (Math.abs(err) < GAIT.foldFrom || Math.abs(this.frontY - this.rearY) > 0.05) return null;
     const h0 = this.room.heightAt(this.chest.x, this.chest.z);
     if (Math.abs(this.room.heightAt(this.pelvis.x, this.pelvis.z) - h0) > 0.01) return null;
     const hip = Number.isNaN(this.hipTrailYaw) ? this.chordYaw : this.hipTrailYaw;
     const bend = wrapAngle(this.yaw - hip);
-    if (Math.abs(bend) > 1.2) return null; // 이미 많이 휘어 있으면 걸으며 돈다
-    const prev = _u;
+    if (Math.abs(bend) > MAX_BEND) return null;
     const len = Math.sqrt(this.chordRest ** 2 - (this.frontY - this.rearY) ** 2); // 척추는 휘어도 길이가 그대로다
-    const s = Math.sign(err);
-    for (const side of Math.abs(err) > 2.6 ? [s, -s] : [s]) {
-      // 엉덩이는 도는 쪽 반대로 비켜나며 앞몸에 자리를 내준다
-      const shift = new THREE.Vector3(-Math.cos(hip) * side, 0, Math.sin(hip) * side).multiplyScalar(GAIT.foldShift);
-      const end = shift.clone().add(this.pelvis).setY(0);
-      if (!this.surfaceOk(end.x, end.z, h0)) shift.set(0, 0, 0), end.copy(this.pelvis).setY(0);
-      let turn = side === s ? Math.abs(err) : Math.PI * 2 - Math.abs(err);
-      // 다 돌고 나면 가슴이 옆으로 옮겨 가 있다 → 그 자리에서 목표를 바라보는 방향까지 돈다
-      let clear = true;
-      for (let k = 0; k < 3; k++) {
-        const t = turn * side;
-        this.foldPoint(end, hip + t * GAIT.foldHip, bend + t * (1 - GAIT.foldHip), len, 1, prev);
-        if (Math.hypot(to.x - prev.x, to.z - prev.z) < GAIT.foldRoom) {
-          clear = false; // 다 돌고 몸을 펴며 걸어 나갈 거리가 없다
-          break;
-        }
-        const want = wrapAngle(Math.atan2(to.x - prev.x, to.z - prev.z) - this.yaw) * side;
-        const next = want < 0 ? want + Math.PI * 2 : want;
-        if (next > GAIT.foldMax || next < 0.6) {
-          clear = false; // 목표가 너무 가까이 있거나 돌면 되레 지나친다 (반대쪽도 안 되면) 걸으며 돈다
-          break;
-        }
-        turn = next;
+    const other = err - Math.sign(err) * Math.PI * 2;
+    // 거의 뒤쪽이면 양쪽을 다 본다. 몸이 이미 휘어 있으면 그 쪽부터
+    const ways = Math.abs(err) < 2.6 ? [err] : Math.sign(bend) !== Math.sign(err) && Math.abs(bend) > 0.3 ? [other, err] : [err, other];
+    const at = this.pelvis.clone().setY(0);
+    const off = this.foldPoint(at, hip, bend, len, 1, new THREE.Vector3()).negate().add(this.chest).setY(0);
+    for (const [p, lag, far, way] of FOLD_TRIES) {
+      for (const left of ways) {
+        const f = { left, hip, rate: 0, bend, len, p, lag, c: this.foldPoint(at, hip, bend, len, p, new THREE.Vector3()), to: to.clone().setY(0), side: forwardFromYaw(way, new THREE.Vector3()).multiplyScalar(far), turn: Math.abs(left), at: at.clone(), off: off.clone() };
+        // 성기게 먼저 훑고, 되겠다 싶은 것만 실제와 같은 칸으로 다시 본다
+        if (this.foldFits(f, h0, 1 / 30, 1) && this.foldFits(f, h0, 1 / 120, 4)) return f;
       }
-      if (!clear) continue;
-      const at = this.pelvis.clone().setY(0);
-      this.foldPoint(at, hip, bend, len, 1, prev);
-      const f = { side, left: turn * side, turn, shift, hip, bend, len, at, off: new THREE.Vector3(this.chest.x - prev.x, 0, this.chest.z - prev.z) };
-      if (this.foldFits(f, to, h0)) return f;
     }
     return null;
   }
 
+  /** 도는 동안 앞몸이 도는 빠르기 (rad/s, 부호 포함) */
+  private foldRate(f: NonNullable<Cat['fold']>) {
+    return clamp(f.left * 4.5, -GAIT.foldRate, GAIT.foldRate);
+  }
+
   /** 실제와 같은 빠르기로 미리 돌려 본다: 앞몸·코끝·엉덩이가 모두 같은 면 위에 있고, 다 돌았을 때 몸을 펼 거리가 남는지 */
-  private foldFits(from: NonNullable<Cat['fold']>, to: THREE.Vector3, h0: number) {
-    // 돌기 전부터 모서리에 걸쳐 서 있으면 접지 않는다
+  private foldFits(from: NonNullable<Cat['fold']>, h0: number, dt: number, every: number) {
+    // 돌기 전부터 모서리에 걸쳐 서 있으면 돌지 않는다
     if (!this.discOk(this.chest.x, this.chest.z, h0) || !this.discOk(this.pelvis.x, this.pelvis.z, h0)) return false;
-    const f = { ...from, at: from.at.clone(), off: from.off.clone() };
-    const dt = 1 / 120;
+    const f = { ...from, c: from.c.clone(), at: from.at.clone(), off: from.off.clone() };
     const trail: THREE.Vector3[] = [];
     const hips = new THREE.Vector3();
     let rate = this.yawRate;
     let speed = this.speed;
     let yaw = this.yaw;
+    let turned = 0;
+    const around = every > 1 ? 90 : 12;
     const c = _u;
     for (let k = 0; Math.abs(f.left) >= TURN_DONE; k++) {
-      if (k > 600) return false;
-      rate = lerp(rate, clamp(f.left * 4.5, -GAIT.foldRate, GAIT.foldRate), damp(FOLD_EASE, dt));
+      if (k * dt > 4 || turned > GAIT.foldMax) return false; // 목표가 너무 가까워 맴돌게 되면 돌지 않는다
+      rate = lerp(rate, this.foldRate(f), damp(FOLD_EASE, dt));
       speed += clamp(GAIT.foldSpeed - speed, -1.2 * dt, 0.45 * dt);
       yaw += rate * dt;
-      this.turnFold(f, rate * dt, speed, dt, c);
-      if (!this.discOk(c.x, c.z, h0)) return false;
+      turned += Math.abs(rate * dt);
+      this.turnFold(f, yaw, rate, speed, dt, c);
+      if (k % every) continue;
+      if (!this.discOk(c.x, c.z, h0, around)) return false;
       // 골반은 실제처럼 자취를 되짚어 찾는다. 걸음 박자에 따라 앞뒤로 7mm까지 오가므로 양 끝을 모두 본다
       this.layFoldTrail(f, trail);
       for (const e of [-0.007, 0.007]) {
         this.trailPoint(f.len + e, hips, trail, c);
-        if (!this.discOk(hips.x, hips.z, h0)) return false;
+        if (!this.discOk(hips.x, hips.z, h0, around)) return false;
       }
       if (this.room.heightAt(c.x + Math.sin(yaw) * 0.15, c.z + Math.cos(yaw) * 0.15) > h0 + 0.19) return false;
     }
-    return Math.hypot(to.x - c.x, to.z - c.z) >= GAIT.foldRoom;
+    return Math.hypot(f.to.x - c.x, f.to.z - c.z) >= GAIT.foldRoom;
   }
 
-  /** 접어 돌기 한 칸 (turn = 이번에 돈 각도). 엉덩이가 제 몫만큼 돌고 나머지는 척추가 휜다 (휨이 한계에 닿으면 엉덩이가 마저 돈다). 가슴 자리를 chest 에 쓴다 */
-  private turnFold(f: NonNullable<Cat['fold']>, turn: number, speed: number, dt: number, chest: THREE.Vector3) {
-    let hip = Math.abs(turn) * GAIT.foldHip;
-    if (Math.abs(f.bend + turn) > GAIT.foldBend) hip = Math.max(hip, Math.abs(f.bend + turn) - GAIT.foldBend);
-    hip = Math.min(hip, Math.abs(turn)) * Math.sign(turn);
-    f.left -= turn;
-    f.hip += hip;
-    f.bend += turn - hip;
-    f.at.addScaledVector(forwardFromYaw(f.hip, _f), GAIT.foldCreep * clamp01(speed / 0.08) * dt);
-    f.at.addScaledVector(f.shift, Math.abs(turn) / f.turn);
+  /** 돌기 한 칸 (yaw = 앞몸이 지금 향한 방향, rate = 도는 빠르기). 축을 그 자리에 두고 엉덩이가 가슴을 뒤따라 돈다. 가슴 자리를 chest 에 쓴다 */
+  private turnFold(f: NonNullable<Cat['fold']>, yaw: number, rate: number, speed: number, dt: number, chest: THREE.Vector3) {
+    f.bend += rate * dt;
+    f.rate = lerp(f.rate, f.bend / f.lag, damp(TURN_HIP_EASE, dt));
+    f.hip += f.rate * dt;
+    f.bend -= f.rate * dt;
+    // 다 돌아갈수록 앞으로 걸어 나간다
+    const out = smoothstep((1.3 - Math.abs(f.left)) / 0.95);
+    f.c.addScaledVector(forwardFromYaw(f.hip + f.bend * f.p, _f), lerp(GAIT.foldCreep, GAIT.foldSpeed, out) * clamp01(speed / 0.08) * dt);
+    f.c.addScaledVector(f.side, Math.abs(rate * dt) / f.turn);
     f.off.multiplyScalar(Math.exp(-3 * dt));
+    this.foldPoint(_t.set(0, 0, 0), f.hip, f.bend, f.len, f.p, f.at).negate().add(f.c);
     this.foldPoint(f.at, f.hip, f.bend, f.len, 1, chest).add(f.off);
+    // 남은 각도: 지금 가슴 자리에서 바라볼 곳까지. 정한 쪽으로 계속 돈다
+    const want = wrapAngle(Math.atan2(f.to.x - chest.x, f.to.z - chest.z) - yaw);
+    const next = f.left - rate * dt;
+    f.left = Math.hypot(f.to.x - chest.x, f.to.z - chest.z) < 0.06 ? next : next + wrapAngle(want - next);
   }
 
-  /** 접힌 몸의 활을 자취로 깐다 → 골반이 그 자리에 놓이고, 다 돌고 걸어 나가면 엉덩이가 이 활을 밟고 따라온다 */
+  /** 휜 몸의 활을 자취로 깐다 → 골반이 그 자리에 놓이고, 다 돌고 걸어 나가면 엉덩이가 이 활을 밟고 따라온다 */
   private layFoldTrail(f: NonNullable<Cat['fold']>, trail: THREE.Vector3[]) {
     const back = forwardFromYaw(f.hip, _f);
     trail.length = Math.min(trail.length, 37); // 있던 점을 다시 쓴다
@@ -1918,8 +2027,8 @@ export class Cat {
     for (let i = 0; i <= 24; i++) this.foldPoint(f.at, f.hip, f.bend, f.len, i / 24, trail[12 + i]).addScaledVector(f.off, i / 24);
   }
 
-  /** 진행 중인 유턴: side = +1 왼쪽 / −1 오른쪽, R = 가슴이 그리는 원의 반지름, around = 목적지가 원 밖이라 다 돌면 바라볼 수 있다 */
-  private uturn: { side: number; R: number; around: boolean } | null = null;
+  /** 진행 중인 유턴: side = +1 왼쪽 / −1 오른쪽, R = 가슴이 그리는 원의 반지름 */
+  private uturn: { side: number; R: number } | null = null;
   /** 점프 전 옆걸음으로 옮겨 갈 도약 자리 (방향 맞추기와 함께) */
   private shuffleTo: THREE.Vector3 | null = null;
   private alignLastYaw = 0;
@@ -1933,18 +2042,16 @@ export class Cat {
     const s = Math.sign(err) || 1;
     const sides = Math.abs(err) > 2.6 ? [s, -s] : [s];
     const end = this.path![this.path!.length - 1];
-    let inside: Cat['uturn'] = null;
     for (const R of [Math.max(GAIT.uturnR, UTURN_RADIUS), UTURN_RADIUS, 0.075, 0.06]) {
       for (const side of sides) {
         if (this.uturnBlocked(side, R)) continue;
-        // 목적지를 품은 원은 돌아도 그쪽을 바라볼 수 없다 → 품지 않는 원을 먼저 쓴다
+        // 목적지를 품은 원은 돌아도 그쪽을 바라볼 수 없다 → 그런 원뿐이면 제자리에서 돈다
         const dx = this.chest.x + Math.cos(this.yaw) * R * side - end.x;
         const dz = this.chest.z - Math.sin(this.yaw) * R * side - end.z;
-        if (Math.hypot(dx, dz) > R + 0.03) return { side, R, around: true };
-        inside ??= { side, R, around: false };
+        if (Math.hypot(dx, dz) > R + 0.03) return { side, R };
       }
     }
-    return inside;
+    return null;
   }
 
   /**
@@ -2086,7 +2193,7 @@ export class Cat {
     this.pathIdx = bestIdx;
     const total = L[L.length - 1];
     // 원을 도는 동안에는 길 끝 옆을 스쳐도 도착이 아니다 (30cm 옆에서 멈췄다)
-    if (this.uturn?.around) bestS = Math.min(bestS, total - 0.16);
+    if (this.uturn) bestS = Math.min(bestS, total - 0.16);
     if (bestS > this.pathS) this.pathS = bestS;
     const end = path[path.length - 1];
     const endDist = Math.hypot(end.x - c.x, end.z - c.z);
@@ -2128,8 +2235,8 @@ export class Cat {
       if (!leg.planted) continue;
       leg.plantYaw = wrapAngle(leg.plantYaw + clamp(this.pawTwist(leg), -1.2 * dt, 1.2 * dt));
     }
-    // 접어 돌 때는 앞몸이 실제로 움직이는 빠르기에 박자를 맞춘다
-    const v = this.fold ? Math.max(this.speed, Math.hypot(this.frontVel.x, this.frontVel.z)) : this.speed;
+    // 돌 때는 앞몸과 뒷몸 가운데 더 빨리 움직이는 쪽에 박자를 맞춘다 (앞몸에만 맞추면 크게 도는 엉덩이를 뒷발이 못 따라가 끌린다)
+    const v = this.fold ? Math.max(this.speed, Math.hypot(this.frontVel.x, this.frontVel.z), 0.85 * Math.hypot(this.rearVel.x, this.rearVel.z)) : this.speed;
     const moving = this.path !== null || this.alignYaw !== null || v > 0.015;
     // 경사(앞뒤 높이 차)가 있으면 보폭을 줄이고 디딤을 길게 (Carlson-Kuhta 등 1998: 오르막에서 웅크리고 보폭 감소)
     const slope = this.slopeAmount();
@@ -2137,7 +2244,7 @@ export class Cat {
     this.duty = lerp(0.72, 0.6, clamp01(v / 0.5)) + this.dutyJitter + 0.04 * slope;
     // 돌 때는 보폭을 줄여 잔걸음으로 (바깥쪽 다리가 원을 더 멀리 돌아 다리 길이를 넘게 당겨졌다)
     const turnK = 1 / (1 + GAIT.turnStride * Math.abs(this.yawRate + this.pivotRate));
-    const stride = (0.22 + 0.35 * v) * this.legScale * this.strideJitter * (1 - 0.3 * slope) * turnK;
+    const stride = (this.fold ? GAIT.foldStride : GAIT.stride) * (0.22 + 0.35 * v) * this.legScale * this.strideJitter * (1 - 0.3 * slope) * turnK;
     // 아주 가파른 내리막에서는 같은 쪽 앞뒤 다리를 함께 내딛는 pace 로 서서히 바뀐다 (Carlson-Kuhta 등 1998)
     const steepDown = this.frontY < this.rearY - 0.17 && slope > 0.95;
     this.paceBlend = lerp(this.paceBlend, steepDown ? 1 : 0, damp(1.5, dt));
@@ -2156,9 +2263,10 @@ export class Cat {
     // 박자대로 옮기는 발의 짝이 끌리고 있으면 박자를 당겨 서둘러 딛게 한다
     const late = this.legs.some((l) => !l.planted && !l.free && this.mateDrags(l));
     this.phase = frac(this.phase + this.freq * (late ? 2.5 : 1) * dt);
-    if (this.phase < prevPhase) {
-      // 새 걸음 주기: 보폭 ±5%, 디딤 비율 ±2% 흔들림
-      this.strideJitter = 1 + (Math.random() - 0.5) * 0.1;
+    if (this.phase < prevPhase && this.gaitIn >= 1) {
+      // 새 걸음 주기: 보폭 ±5%, 디딤 비율 ±2% 흔들림 (앉을 자리로 나가는 짧은 걸음은 끝까지 짧은 보폭 그대로)
+      const jitter = 1 + (Math.random() - 0.5) * 0.1;
+      if (!this.scoots) this.strideJitter = jitter;
       this.dutyJitter = (Math.random() - 0.5) * 0.04;
     }
 
@@ -2176,8 +2284,9 @@ export class Cat {
         const untilSwing = inSwing ? 0 : (duty - p) / Math.max(this.freq, 0.5);
         const soon = untilSwing < 0.15 && !leg.cycleDone;
         // 발이 몸 가운데 선을 넘어 엇갈렸으면 한 걸음. 옆으로 벌어진 건 멈춰 있거나 제자리에서 돌 때만 고친다
+        // (앉을 자리로 막 나가기 시작할 때도 고치지 않는다 — 그 발이 떠 있느라 더 뒤처진 짝 발이 제때 들리지 못한다)
         // (곡선을 걸을 땐 디딘 발이 몸 기준으로 옆으로 5~6cm 밀리는 게 정상 — 그때마다 끼어들면 박자가 깨진다)
-        const latBad = this.crossedMidline(leg) || ((this.speed < 0.05 || this.pivoting) && this.lateralError(leg) > 0.05)
+        const latBad = !this.scoots && (this.crossedMidline(leg) || ((this.speed < 0.05 || this.pivoting) && this.lateralError(leg) > 0.05))
           || Math.abs(this.pawTwist(leg)) > 0.8; // 발끝이 45° 넘게 비틀렸으면 다시 딛는다
         // 두 발이 이미 떠 있으면 들지 않는다 (걷는 고양이는 세 발을 동시에 들지 않는다)
         const airborne = this.legs.reduce((n, l) => n + (l.planted ? 0 : 1), 0);
@@ -2216,14 +2325,14 @@ export class Cat {
       if (leg.planted) {
         // 이번 주기의 스윙 구간에 들어왔는데 아직 안 들었으면 든다 (늦게 들어도 남은 시간 안에 딛는다)
         const airNow = this.legs.reduce((n, l) => n + (l.planted ? 0 : 1), 0);
-        if (inSwing && !leg.cycleDone && u < 0.6 && airNow <= 1 && !this.shouldYield(leg)) {
+        // 멈춰 서서 고쳐 디디거나 막 걷기 시작할 때는 짝 발(앞발끼리, 뒷발끼리)이 디딘 다음에 든다
+        const alone = (moving && this.speed > 0.05 && !this.scoots) || this.legs[MATE[leg.id]].planted;
+        if (inSwing && !leg.cycleDone && u < 0.6 && airNow <= 1 && alone && !this.shouldYield(leg)) {
           const tgt = this.footTarget(leg, u, _t);
           // 걷고 있으면 박자대로, 멈춰 있으면(점프 전 방향 맞추기·제자리 회전·단 앞에서 기다림) 발이 정말 옮겨야 할 때만 든다
           // (멈춘 뒤엔 5cm 넘게 어긋난 발만 — 1.5cm 로 하면 도착하고 1초 동안 네 발을 다 고쳐 디뎠다. 제자리 회전·점프 전 정렬은 그대로 1.5cm)
-          const idleTol = this.pivoting || this.alignYaw !== null ? 0.015 : 0.05;
-          // 접어 도는 동안 뒷발은 거의 그 자리를 딛고 있다가 어긋났을 때만 옮긴다
-          const pivotFoot = this.fold !== null && !leg.front;
-          if ((moving && this.speed > 0.02 && !pivotFoot) || tgt.distanceTo(leg.pos) > (pivotFoot ? 0.03 : moving ? 0.015 : idleTol)) {
+          const idleTol = this.pivoting || this.alignYaw !== null || (!leg.front && this.unbendRate() !== 0) ? 0.015 : 0.05;
+          if ((moving && this.speed > 0.02) || tgt.distanceTo(leg.pos) > (moving ? 0.015 : idleTol)) {
             leg.planted = false;
             leg.liftPos.copy(leg.pos);
             leg.surfSwitched = false;
@@ -2337,6 +2446,22 @@ export class Cat {
     return BEND_COMFORT;
   }
 
+  /** 서 있는데 몸이 편한 정도보다 더 꺾여 있을 때 엉덩이가 따라 돌 빠르기 (rad/s, 부호 포함). 아니면 0 */
+  private unbendRate() {
+    if (this.path || this.sit || this.jump || this.fold || this.speed > 0.05) return 0;
+    const lag = wrapAngle(this.yaw - this.chordYaw);
+    const over = Math.abs(lag) - BEND_COMFORT;
+    return over > 0.03 ? Math.sign(lag) * Math.min(0.7, 0.3 + over * 2.5) : 0;
+  }
+
+  /** 엉덩이가 돌아갈 자리가 면 밖이라 막혔나 → 앞몸이 대신 돌아온다 */
+  private hipsStuck = false;
+
+  /** 앉기 전에 몸을 더 펴야 하나. 자리가 좁아 끝내 펴지지 않으면 2.5초까지만 기다린다 */
+  get unbending() {
+    return this.idleTime < 2.5 && Math.abs(wrapAngle(this.yaw - this.chordYaw)) > 0.84;
+  }
+
   /** (x,z)와 그 주변 5cm 가 모두 높이 h 인 면인지 (모서리·벽에 너무 붙지 않았는지) */
   private surfaceOk(x: number, z: number, h: number) {
     const r = 0.05;
@@ -2346,11 +2471,11 @@ export class Cat {
     return true;
   }
 
-  /** 접어 돌 때 몸 둘레 (FOLD_CLEAR) 가 모두 같은 면인지. 두 깔개가 만나는 모서리도 놓치지 않게 2mm 밖을 4° 간격으로 본다 */
-  private discOk(x: number, z: number, h: number) {
+  /** 돌 때 몸 둘레 (FOLD_CLEAR) 가 모두 같은 면인지. 두 깔개가 만나는 모서리도 놓치지 않게 2mm 밖을 4° 간격으로 본다 */
+  private discOk(x: number, z: number, h: number, around = 90) {
     if (Math.abs(this.room.heightAt(x, z) - h) > 0.01) return false;
-    for (let k = 0; k < 90; k++) {
-      const a = (k / 90) * Math.PI * 2;
+    for (let k = 0; k < around; k++) {
+      const a = (k / around) * Math.PI * 2;
       if (Math.abs(this.room.heightAt(x + Math.sin(a) * (FOLD_CLEAR + 0.002), z + Math.cos(a) * (FOLD_CLEAR + 0.002)) - h) > 0.01) return false;
     }
     return true;
@@ -2502,12 +2627,14 @@ export class Cat {
     const f = Math.max(this.freq, 0.6);
     const duty = this.legDuty(leg);
     const tAhead = ((1 - u) * (1 - duty) + 0.5 * duty) / f;
-    const yaw = yaw0 + (this.yawRate + this.pivotRate) * tAhead * 0.5;
+    const unbend = leg.front ? 0 : this.unbendRate();
+    const spin = this.fold && !leg.front ? this.fold.rate : this.yawRate + this.pivotRate + unbend; // 돌 때 엉덩이는 제 빠르기로
+    const yaw = yaw0 + spin * tAhead * 0.5;
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     const nf = leg.front ? NEUTRAL_FWD.front : NEUTRAL_FWD.hind;
     // 왼쪽(+1) = 오른쪽 벡터의 반대. 돌 때 뒷발은 원 바깥쪽으로 내디뎌 엉덩이를 밀어 돌린다
-    const turnOut = leg.front ? 0 : clamp((this.yawRate + this.pivotRate) * 0.03, -0.03, 0.03);
+    const turnOut = leg.front ? 0 : clamp(spin * 0.03, -0.03, 0.03);
     const tr = (leg.front ? TRACK.front : TRACK.hind) * -leg.side + turnOut;
     // 속도가 바뀌는 중이면(출발·멈춤) 그만큼 내다본다: 지금 속도로만 재면 출발 첫걸음이 너무 가까이 떨어져
     // 몸이 그 발을 25cm 넘게 지나치도록 디딤이 이어졌다 (앞발이 엉덩이 밑까지 처져 다리 오차 5~12cm)
@@ -2517,7 +2644,12 @@ export class Cat {
     const fwz = Math.cos(yaw0);
     let x = g.x + gv.x * tAhead + fwx * lead + fx * nf - fz * tr;
     let z = g.z + gv.z * tAhead + fwz * lead + fz * nf + fx * tr;
-    if (!leg.front) {
+    if (unbend !== 0) {
+      // 서서 몸을 펴는 중: 엉덩이가 몸 가운데를 축으로 돌아갈 자리로 디딘다 (제자리에 디디면 발을 들 까닭이 없어 꺾인 채 굳는다)
+      const a = unbend * tAhead;
+      x += (this.chest.z - this.pelvis.z) * -0.5 * a;
+      z += (this.chest.x - this.pelvis.x) * 0.5 * a;
+    } else if (!leg.front) {
       // 뒷발은 같은 쪽 앞발 자국에 거의 그대로 놓는다 (direct register)
       const fl = leg.side === 1 ? this.legs[0] : this.legs[1];
       if (fl.lastPrint) {
@@ -2799,7 +2931,10 @@ export class Cat {
     const reachF = Math.min(f1, f2) + this.NF + 0.008;
     const reachR = Math.min(r1, r2) + this.NR + 0.04 - 0.3 * Math.max(0, lagR - 0.05);
     // 몸이 모서리를 넘으려면 더 높아야 하는데 발이 아직 그만큼 못 올려 주면 → 몸은 앞으로 가지 않고 발을 기다린다
-    this.bodyShort = Math.max(this.frontY + need.front - reachF, this.rearY + need.rear - reachR, 0);
+    // (넘을 모서리가 없을 땐 걸지 않는다 — 평평한 곳을 걸으면서도 걸음마다 멈칫했다)
+    const shortF = need.front > 0 ? this.frontY + need.front - reachF : 0;
+    const shortR = need.rear > 0 ? this.rearY + need.rear - reachR : 0;
+    this.bodyShort = Math.max(shortF, shortR, 0);
     // 엉덩이가 모자라면 뒷발을 앞쪽 단 위로 올린다 (앞발 먼저 올리기와 같은 원리). 두 뒷발이 다 올라가면 끝
     const lowR = Math.min(LH.planted ? LH.pos.y : LH.targetPos.y, RH.planted ? RH.pos.y : RH.targetPos.y) - PAW_H;
     if (this.rearHold && (lowR >= this.rearHold.h - 0.005 || !this.path)) this.rearHold = null;
@@ -2829,7 +2964,7 @@ export class Cat {
     // 걸을 때 몸이 살짝 오르내림 (각 거들의 디딤 중간에서 가장 높다)
     // 살금살금: 고양이는 효율보다 은밀함 — 몸을 거의 오르내리지 않고, 빨라질수록 더 웅크린다 (Bishop 등 2008)
     // (2mm 로 했더니 몸이 레일 위를 미끄러지듯 보였다 → 6mm: 어깨가 약 1.2cm 오르내림. 실제 걷는 고양이 어깨 높이 변화 3~4%)
-    const bob = 0.006 * clamp01(this.speed / 0.3);
+    const bob = WALK_BODY.bob * clamp01(this.speed / 0.3);
     tf += bob * Math.cos(4 * Math.PI * (this.phase - 0.25 - this.duty * 0.5));
     tr += bob * Math.cos(4 * Math.PI * (this.phase - this.duty * 0.5));
     // 서 있을 때 숨쉬기 (분당 약 27번): 가슴이 ±1.8mm, 엉덩이는 조금 늦게 ±0.8mm. 걷기 시작하면 사라진다
@@ -2870,17 +3005,16 @@ export class Cat {
 
   /** 앞/뒤 기준점과 높이 → 골반·척추 자세, 거들 위치/속도 */
   private solveSpine(dt: number) {
+    walkBody(this.phase, this.legs[0].phaseOffset, this.legDuty(this.legs[0]), this.legDuty(this.legs[2]), this.wb);
     const F = _F.set(this.chest.x, this.frontY, this.chest.z);
     const P = _P.set(this.pelvis.x, this.rearY, this.pelvis.z);
     // 걸을 때 몸이 디딘 발 쪽으로 실린다: 왼뒷발이 떠 있으면 엉덩이가 오른쪽으로 1cm, 가슴은 앞발 박자에 맞춰 7mm
     // (예전엔 0 — 두 발로 서는 순간에도 몸이 전혀 쏠리지 않아 레일 위를 가는 것처럼 보였다)
     {
-      const s = this.jump || this.freq === 0 ? 0 : clamp01(this.speed / 0.25);
+      const s = this.gait(0.25);
       if (s > 0) {
-        const ph = this.phase * Math.PI * 2;
-        const sw = ((1 + this.duty) / 2) * Math.PI * 2;
-        P.addScaledVector(rightFromYaw(this.hipYaw, _latP), 0.01 * s * Math.cos(ph - sw));
-        F.addScaledVector(rightFromYaw(this.yaw, _latC), 0.007 * s * Math.cos(ph - sw - Math.PI * 0.5));
+        P.addScaledVector(rightFromYaw(this.hipYaw, _latP), -WALK_BODY.swayP * s * this.wb.loadH);
+        F.addScaledVector(rightFromYaw(this.yaw, _latC), -WALK_BODY.swayC * s * this.wb.loadF);
       }
     }
     const fr = _d.subVectors(F, P).normalize();
@@ -2896,8 +3030,19 @@ export class Cat {
       }
       // 멈추면 자취가 지워져 목표가 바로 0 이 된다. 디딘 발이 따라 디딜 수 있게 천천히 푼다
       const loosen = Math.abs(target) < Math.abs(this.rearBend) && this.speed < 0.05;
-      const next = lerp(this.rearBend, target, damp(7, dt));
-      this.rearBend = loosen ? this.rearBend + clamp(next - this.rearBend, -1 * dt, 1 * dt) : next;
+      // 앉다가 말고 되돌아올 땐 풀었던 휨을 온 길대로 되살린다 (곧은 채 돌아오면 어깨가 옆으로 밀려 앞발이 닿지 않는다)
+      const at = this.sit?.enterAt ?? null;
+      const past = this.sitBends;
+      // 앉는 동안엔 앉은 진행도가 나아간 만큼만 푼다 (앉다가 막 말아 느려진 사이에 많이 풀리면 되돌아올 때 튄다)
+      const step = at === null ? dt : Math.max(0, at - past[past.length - 1].t);
+      const next = lerp(this.rearBend, target, damp(7, step));
+      const i = at === null ? -1 : past.findIndex((b) => b.t > at);
+      if (at !== null && i > 0) this.rearBend = lerp(past[i - 1].bend, past[i].bend, (at - past[i - 1].t) / (past[i].t - past[i - 1].t));
+      else {
+        this.loosenRate = Math.min(1, this.loosenRate + 3 * step);
+        this.rearBend = loosen ? this.rearBend + clamp(next - this.rearBend, -this.loosenRate * step, this.loosenRate * step) : next;
+        if (at !== null) past.push({ t: at, bend: this.rearBend });
+      }
       this.hipYaw = this.chordYaw - this.rearBend;
     }
 
@@ -2938,7 +3083,16 @@ export class Cat {
     const n = this.spineBones.length;
     // 좌우 휨은 가슴 쪽에 더 많이: 어깨가 먼저 돌고 허리는 덜 휜다 (허리 → 가슴 순 12·20·30·38%)
     // 엉덩이 쪽 휨은 반대로 엉덩이 쪽 마디에 더 → 양쪽이 같으면 고른 활(U자)이 되어 척추 끝이 가슴 자리에 맞는다
-    const latTotal = this.bend + sway.bend - sway.yawP;
+    const latTotal = this.bend;
+    // 걸음의 옆 물결은 따로: 가슴 자리가 옆으로 밀리지 않게 마디마다 푼다 (걷지 않으면 모두 0)
+    if (this.waveLen.length === 0) {
+      let prev: THREE.Object3D = pelvis;
+      for (const b of this.spineBones) {
+        this.waveLen.push(b.getWorldPosition(_a).distanceTo(prev.getWorldPosition(_b)));
+        prev = b;
+      }
+    }
+    spineWave(sway.yawP, sway.bend, this.waveLen, this.wave);
     const archPer = -arch / n;
     // 크게 휠수록 마디마다 고르게 (가슴 쪽 한 마디에 몰리면 한 점에서 꺾여 보인다)
     const even = clamp01((Math.abs(this.bend) + Math.abs(this.rearBend) - GAIT.evenBendFrom) / 0.8);
@@ -2947,7 +3101,7 @@ export class Cat {
       const b = this.spineBones[i];
       b.quaternion
         .copy(this.skel.restLocalQ.get(b.name)!)
-        .multiply(_qa.setFromAxisAngle(Z_AXIS, latTotal * lerp(LAT_WEIGHTS[i], 1 / n, even) + this.rearBend * lerp(LAT_WEIGHTS[n - 1 - i], 1 / n, even)))
+        .multiply(_qa.setFromAxisAngle(Z_AXIS, latTotal * lerp(LAT_WEIGHTS[i], 1 / n, even) + this.rearBend * lerp(LAT_WEIGHTS[n - 1 - i], 1 / n, even) + this.wave[i]))
         .multiply(_qb.setFromAxisAngle(X_AXIS, archPer))
         .multiply(_qc.setFromAxisAngle(Y_AXIS, rollPer));
     }
@@ -2986,23 +3140,30 @@ export class Cat {
     return clamp01((Math.abs(this.frontY - this.rearY - (this.NF - this.NR)) - 0.02) / 0.15);
   }
 
+  /** 목을 앞으로 뻗어 낮춘 정도 (0 = 서 있음, 1 = 걷는 중) */
+  private neckLow = 0;
+  /** 골반부터 가슴까지 척추 마디 길이 (처음 한 번 잰다) / 이번 프레임의 마디별 옆 물결 (rad) */
+  private readonly waveLen: number[] = [];
+  private readonly wave: number[] = [];
+  /** 네 발의 디딤에서 끌어낸 이번 프레임의 온몸 박자 (walkBody.ts) */
+  private readonly wb = { loadF: 0, loadH: 0, reachF: 0, reachH: 0 };
+
   private gaitSway() {
-    const s = this.jump || this.freq === 0 ? 0 : clamp01(this.speed / 0.25);
+    const s = this.gait(0.25);
     const out = this.swayOut;
     if (s <= 0) {
       out.rollP = out.rollC = out.bend = out.yawP = 0;
       out.arch = this.jump ? 0 : 0.012 * Math.sin(this.breathPh + 0.6); // 숨에 맞춰 등이 아주 조금 굽었다 펴짐
       return out;
     }
-    const ph = this.phase * Math.PI * 2;
-    const sw = ((1 + this.duty) / 2) * Math.PI * 2; // 각 다리의 스윙 한가운데 위상
+    const w = this.wb;
     // + 회전 = 몸 윗면이 오른쪽으로 기움(오른쪽이 내려감). 왼뒤(LH 위상 0) 스윙 중 → 왼쪽이 내려가야 하므로 −
-    out.rollP = -0.05 * s * Math.cos(ph - sw);
-    out.rollC = -0.035 * s * Math.cos(ph - sw - Math.PI * 0.5);
-    out.bend = 0.05 * s * Math.sin(ph - Math.PI * 0.2);
-    out.arch = 0.02 * s * Math.cos(ph * 2);
-    // 엉덩이 회전: 왼뒷발이 앞으로 나갈 때 왼쪽 엉덩이도 앞으로 (+yaw = 왼쪽이 앞으로)
-    out.yawP = 0.06 * s * Math.sin(ph - sw + Math.PI * 0.5);
+    out.rollP = WALK_BODY.rollP * s * w.loadH;
+    out.rollC = WALK_BODY.rollC * s * w.loadF;
+    // 가슴은 앞발을, 골반은 뒷발을 따라 돈다. 그 차이를 척추가 나눠 가져 등이 물결친다 (+yaw = 왼쪽이 뒤로)
+    out.bend = -WALK_BODY.yawC * s * w.reachF;
+    out.arch = 0.02 * s * Math.cos(this.phase * 4 * Math.PI);
+    out.yawP = -WALK_BODY.yawP * s * w.reachH;
     return out;
   }
 
@@ -3067,12 +3228,15 @@ export class Cat {
     if (this.poseFront && leg.planted) target = lerp(target, this.poseFront.alpha, this.poseFront.w);
     leg.alpha = leg.planted ? lerp(leg.alpha, target, damp(20, dt)) : target;
     _w.copy(UP).multiplyScalar(Math.cos(leg.alpha)).addScaledVector(fwdP, -Math.sin(leg.alpha));
+    this.leanDir(leg, dt);
 
     // 견갑골: 다리가 눌리면 등 위로 솟고 늘어나면 아래로 내려온다
     // (고양이는 쇄골이 거의 없어 어깨뼈가 근육에만 매달려 크게 움직인다 → 걸을 때 어깨가 오르내림)
     const scap = ch.scap!;
     const S = scap.getWorldPosition(_a);
-    const slide = clamp((0.258 - S.distanceTo(P)) / 0.06, -1, 1);
+    // 걸을 때는 다리가 접힌 정도가 아니라 디딤 박자를 따른다 (예전엔 발을 옮기며 다리를 접을 때 어깨뼈가 솟았다)
+    const walkS = this.sit ? 0 : this.gait(0.25);
+    const slide = lerp(clamp((0.258 - S.distanceTo(P)) / 0.06, -1, 1), WALK_BODY.scap * this.wb.loadF * leg.side, walkS);
     scap.position.copy(this.skel.restLocalPos.get(scap.name)!).addScaledVector(Z_AXIS, slide * 0.018);
     // 회전: 스윙 중엔 발을 따라 앞뒤로 (발이 앞이면 앞으로).
     // 디딤 중엔 아래팔(요골)이 정해진 각도로 서도록 견갑골 각을 거꾸로 푼다 — 앞다리 움직임은 견갑골이 주도한다(Fischer 등 2002).
@@ -3191,6 +3355,7 @@ export class Cat {
     [leg.alpha, leg.alphaVel] = settle(leg.alpha, leg.alphaVel, alpha, FOOT_SPRING, dt);
     alpha = leg.alpha;
     _w.copy(UP).multiplyScalar(Math.cos(alpha)).addScaledVector(fwdP, -Math.sin(alpha));
+    this.leanDir(leg, dt);
     K = this.reachFix(H, P, _w, ch.lc, ch.la + ch.lb, _wp);
     this.keepAlpha(leg, K, fwdP);
     solveTwoBone(H, K, ch.la, ch.lb, this.hindPole(fwd), _mid, _end);
@@ -3233,6 +3398,14 @@ export class Cat {
       leg.alphaVel = 0;
       leg.alpha = alpha;
     }
+    leg.lean = clamp(_d.normalize().dot(rightFromYaw(leg.plantYaw, _lr)), -0.95, 0.95);
+  }
+
+  /** 다리가 안 닿아 옆으로 누웠던 발허리를 서서히 곧게 되돌린다 */
+  private leanDir(leg: Leg, dt: number) {
+    leg.lean *= 1 - damp(15, dt);
+    const s = leg.lean;
+    if (Math.abs(s) > 1e-3) _w.multiplyScalar(Math.sqrt(1 - s * s)).addScaledVector(rightFromYaw(leg.plantYaw, _lr), s);
   }
 
   private aimDigits(leg: Leg, fwdP: THREE.Vector3, right: THREE.Vector3, curlKeys: [number, number][]) {
@@ -3428,7 +3601,7 @@ export class Cat {
     const pitchTarget = clamp(Math.atan2(_d.y, Math.hypot(_d.x, _d.z)), -1.0, 0.6);
     const { rel, pitch: pitch0, roll } = this.headMotion(relTarget, pitchTarget, dt);
     // 걸을 때 머리가 걸음에 맞춰 살짝 끄덕인다 (앞발이 딛을 때 아래로 약 1.7°, 목 밑동도 ±4mm) — 머리가 몸에 용접된 느낌을 없앤다
-    const gs = this.jump || this.freq === 0 ? 0 : clamp01(this.speed / 0.25);
+    const gs = this.gait(0.25);
     const nodPh = 4 * Math.PI * (this.phase - 0.25 - this.duty * 0.5);
     const pitch = pitch0 - 0.02 * gs * Math.cos(nodPh);
     this.headRel = rel;
@@ -3442,7 +3615,10 @@ export class Cat {
     // 목 끝 목표: 기본 자세의 목(밑동 → 머리 관절) 그대로 + 내려다볼 땐 앞으로·아래로, 올려다볼 땐 위로.
     // (예전엔 캡슐 고양이 목(앞 7.2·위 4.6cm)으로 고정 → 목이 짧은 모델은 목이 앞으로 쭉 뻗고 머리가 6cm 처졌다)
     const nk = this.neckRest.length() / 0.085;
-    _c.copy(N).addScaledVector(nf, this.neckRest.z + 0.012 * nk * dip).addScaledVector(UP, this.neckRest.y + (-0.035 * dip + 0.012 * rise) * nk)
+    // 걸을 때는 목을 앞으로 뻗어 머리를 등선 가까이 낮춘다 (서 있을 때 54° → 걸을 때 약 35°). 출발·정지 때 서서히
+    this.neckLow = lerp(this.neckLow, (this.jump ? 0 : clamp01((this.speed - 0.04) / 0.2)) * WALK_BODY.neck, damp(4, dt));
+    const low = this.neckLow;
+    _c.copy(N).addScaledVector(nf, this.neckRest.z + 0.016 * low + 0.012 * nk * dip * (1 - low)).addScaledVector(UP, this.neckRest.y - 0.018 * low + (-0.035 * dip * (1 - low) + 0.012 * rise) * nk)
       .addScaledVector(UP, 0.004 * gs * Math.cos(nodPh));
     const nr = rightFromYaw(ny, _r);
     _pole.copy(UP).addScaledVector(nf, -0.4);
