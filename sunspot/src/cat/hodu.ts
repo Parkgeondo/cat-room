@@ -1,5 +1,6 @@
 import * as T from 'three';
 import type {ModelCat} from './modelCat';
+import {shapeMouth} from './mouth';
 export const shapeNames=['HeadSize','Cheeks','EyeSize','EarSize','BodySize'] as const;
 export const shapeLabels=['머리 크기','볼살','눈 크기','귀 크기','체형'];
 export const newShape=()=>shapeNames.map(()=>0);
@@ -13,55 +14,200 @@ export function readAppearance(){
  return values;
 }
 
-// 본체의 UV와 관절 가중치, 셰이프 키를 복사해 외곽을 따라 움직이는 짧은 솜털을 만든다.
-function shortCoat(mesh:T.SkinnedMesh,m:T.MeshLambertMaterial){
- const src=mesh.geometry,attr=src.attributes,ids:number[]=[],xyz:number[]=[];
- const n=new T.Vector3(),p=new T.Vector3(),d=new T.Vector3(),side=new T.Vector3(),v=new T.Vector3();
- let seed=801;
- const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
- for(let i=0;i<attr.position.count;i++){
-  p.fromBufferAttribute(attr.position,i);n.fromBufferAttribute(attr.normal,i).normalize();
-  const x=Math.abs(p.x),face=p.y>.272&&p.z>.177;
-  if(p.y<.027||(face&&p.z>.244&&x<.047&&p.y<.354)||rnd()>(face?.82:.5))continue;
-  const ear=face&&p.y>.352;
-  if(face)d.set(14*p.x,ear?1:(p.y-.323)*30,-.95);
-  else if(p.z<-.164)d.set(.12,-.68,-1);
-  else if(p.y<.14)d.set(.05,-1,-.3);
+/** 털 겹 수. 겹마다 털끝 쪽으로 조금씩 나간 같은 몸을 한 번에 그린다 (휴대폰은 절반) */
+const LAYERS=typeof matchMedia!=='undefined'&&(matchMedia('(pointer: coarse)').matches||innerWidth<570)?7:14;
+/** 털 한 올의 굵기를 정하는 칸 수 (털 그림 한 변) */
+const HAIRS=620;
+
+// 앉거나 눈을 감는 자세 변형에는 위치만 들어 있다. 면 방향의 변화를 계산해 넣어 빛과 털이 돌아간 살갗을 따라가게 한다.
+function morphNormals(g:T.BufferGeometry){
+ const pos=g.attributes.position,ix=g.index!,count=pos.count,keys=new Map<string,number>(),weld=new Int32Array(count);
+ for(let i=0;i<count;i++){
+  const key=[pos.getX(i),pos.getY(i),pos.getZ(i)].map(v=>Math.round(v*1e6)).join();
+  if(!keys.has(key))keys.set(key,i);
+  weld[i]=keys.get(key)!;
+ }
+ const face=(d?:T.BufferAttribute|T.InterleavedBufferAttribute)=>{
+  const p=new Float32Array(count*3),n=new Float32Array(count*3);
+  for(let i=0;i<count;i++)for(let c=0;c<3;c++)p[i*3+c]=pos.getComponent(i,c)+(d?d.getComponent(i,c):0);
+  for(let t=0;t<ix.count;t+=3){
+   const a=ix.getX(t)*3,b=ix.getX(t+1)*3,c=ix.getX(t+2)*3;
+   const ux=p[b]-p[a],uy=p[b+1]-p[a+1],uz=p[b+2]-p[a+2],vx=p[c]-p[a],vy=p[c+1]-p[a+1],vz=p[c+2]-p[a+2];
+   const x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;
+   for(const i of [a,b,c]){const w=weld[i/3]*3;n[w]+=x;n[w+1]+=y;n[w+2]+=z}
+  }
+  for(let i=0;i<count;i++){const l=Math.hypot(n[i*3],n[i*3+1],n[i*3+2])||1;for(let c=0;c<3;c++)n[i*3+c]/=l}
+  return n;
+ };
+ const still=face();
+ g.morphAttributes.normal=g.morphAttributes.position!.map(d=>{
+  const n=face(d as T.BufferAttribute),out=new Float32Array(count*3);
+  for(let i=0;i<count;i++)for(let c=0;c<3;c++)out[i*3+c]=n[weld[i]*3+c]-still[weld[i]*3+c];
+  return new T.BufferAttribute(out,3);
+ });
+}
+
+// 몸을 따라 움직이는 짧은 털. 본체의 관절 가중치와 셰이프 키를 그대로 쓰고, 겹마다 점무늬를 좁혀 털 한 올로 보이게 한다.
+function coat(mesh:T.SkinnedMesh,m:T.MeshLambertMaterial,eyes:T.Vector3[]){
+ const src=mesh.geometry,at=src.attributes;
+ morphNormals(src);
+ const n=new T.Vector3(),p=new T.Vector3(),d=new T.Vector3();
+ const comb=new Float32Array(at.position.count*4),fade=T.MathUtils.smoothstep;
+ for(let i=0;i<at.position.count;i++){
+  p.fromBufferAttribute(at.position as T.BufferAttribute,i);n.fromBufferAttribute(at.normal as T.BufferAttribute,i).normalize();
+  const x=Math.abs(p.x),head=fade(p.y,.24,.29)*fade(p.z,.15,.2),ear=head*fade(p.y,.35,.365);
+  // 빗은 방향: 얼굴은 코에서 바깥으로, 몸은 뒤쪽 아래로, 다리는 아래로, 꼬리는 끝으로
+  if(p.y>.272&&p.z>.177)d.set(14*p.x,p.y>.352?1:(p.y-.323)*30,-.95);
+  else if(p.z<-.164)d.set(.12*Math.sign(p.x),-.5,-1);
+  else if(p.y<.14)d.set(.05*Math.sign(p.x),-1,-.3);
   else d.set(.22*p.x,-.65,p.z>.136?-.24:-1);
-  d.add(v.set(rnd()-.5,rnd()-.5,rnd()-.5).multiplyScalar(.48));
   d.addScaledVector(n,-d.dot(n)).normalize();
-  side.crossVectors(d,n).normalize().multiplyScalar((face?.00038:.00054)*(.68+rnd()*.81));
-  const len=(ear?.0026:face?.0049:.0073)*(.4+rnd()*.85);
-  p.addScaledVector(n,-.00034);
-  v.copy(p).add(side);xyz.push(v.x,v.y,v.z);
-  v.copy(p).sub(side);xyz.push(v.x,v.y,v.z);
-  v.copy(p).addScaledVector(d,len).addScaledVector(n,len*(.21+rnd()*.39));
-  xyz.push(v.x,v.y,v.z);ids.push(i,i,i);
+  let len=T.MathUtils.lerp(.0125,.0062,head);
+  len=T.MathUtils.lerp(len,.0024,ear);
+  if(p.z<-.164)len=.0135;
+  len*=T.MathUtils.lerp(.34,1,fade(p.y,.018,.09))*fade(p.y,.001,.008);
+  // 눈, 코, 입 둘레는 털을 짧게 줄인다
+  for(const e of eyes)len*=fade(Math.hypot((p.x-e.x)*.84,p.y-e.y)+(p.z<.22?1:0),.0135,.03);
+  if(p.z>.262)len*=fade(Math.hypot(x,(p.y-.303)*1.1),.008,.024)*.8;
+  if(x<.022&&p.z>.255)len*=T.MathUtils.lerp(fade(Math.abs(p.y-.2875),.0025,.012),1,fade(x,.014,.022));
+  if(at.aMouth?.getX(i))len=0;
+  comb.set([d.x,d.y,d.z,len],i*4);
  }
- function copy(a:T.BufferAttribute|T.InterleavedBufferAttribute){
-  const out=new Float32Array(ids.length*a.itemSize);
-  for(let j=0;j<ids.length;j++)for(let k=0;k<a.itemSize;k++)out[j*a.itemSize+k]=a.getComponent(ids[j],k);
-  return new T.BufferAttribute(out,a.itemSize);
+ // 털끝이 옮겨 간 만큼 털 그림의 어디를 봐야 하는지 (그림은 몸에 붙어 있어야 줄무늬와 털결이 뭉개지지 않는다)
+ const slide=new Float32Array(at.position.count*3),ix=src.index!,uv=at.uv,q=[0,0,0],e1=new T.Vector3(),e2=new T.Vector3();
+ for(let t=0;t<ix.count;t+=3){
+  for(let c=0;c<3;c++)q[c]=ix.getX(t+c);
+  p.fromBufferAttribute(at.position as T.BufferAttribute,q[0]);
+  e1.fromBufferAttribute(at.position as T.BufferAttribute,q[1]).sub(p);e2.fromBufferAttribute(at.position as T.BufferAttribute,q[2]).sub(p);
+  const a=e1.dot(e1),b=e1.dot(e2),c2=e2.dot(e2),det=a*c2-b*b;
+  if(det<1e-16)continue;
+  const u1=uv.getX(q[1])-uv.getX(q[0]),v1=uv.getY(q[1])-uv.getY(q[0]),u2=uv.getX(q[2])-uv.getX(q[0]),v2=uv.getY(q[2])-uv.getY(q[0]),w=Math.sqrt(det);
+  for(const i of q){
+   d.fromArray(comb,i*4);const m1=d.dot(e1),m2=d.dot(e2),r=(m1*c2-m2*b)/det,k=(m2*a-m1*b)/det;
+   slide[i*3]+=(r*u1+k*u2)*w;slide[i*3+1]+=(r*v1+k*v2)*w;slide[i*3+2]+=w;
+  }
  }
- const g=new T.BufferGeometry();
- g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
- for(const name of ['normal','skinIndex','skinWeight','uv'])g.setAttribute(name,copy(attr[name]));
- g.morphTargetsRelative=true;g.morphAttributes.position=src.morphAttributes.position!.map(copy);
- const down=new T.MeshLambertMaterial({map:m.map,color:m.color,side:T.DoubleSide});
- down.userData=m.userData;
+ // 털 그림은 여러 조각으로 나뉘어 있다. 조각 밖을 보면 얼룩이 생기므로, 그 조각 안에 머무는 만큼만 옮긴다
+ const SIZE=512,part=new Int32Array(at.position.count).map((_,i)=>i),map=new Int32Array(SIZE*SIZE).fill(-1);
+ const root=(i:number)=>{while(part[i]!==i)i=part[i]=part[part[i]];return i};
+ for(let t=0;t<ix.count;t+=3)for(let c=1;c<3;c++)part[root(ix.getX(t+c))]=root(ix.getX(t));
+ for(let t=0;t<ix.count;t+=3){
+  const [i,j,l]=[0,1,2].map(c=>ix.getX(t+c)),id=root(i);
+  const ax=uv.getX(i)*SIZE,ay=uv.getY(i)*SIZE,bx=uv.getX(j)*SIZE-ax,by=uv.getY(j)*SIZE-ay,cx=uv.getX(l)*SIZE-ax,cy=uv.getY(l)*SIZE-ay,det=bx*cy-cx*by;
+  if(Math.abs(det)<1e-9)continue;
+  for(let y=Math.max(0,Math.floor(ay+Math.min(0,by,cy)));y<=Math.min(SIZE-1,ay+Math.max(0,by,cy));y++)
+   for(let x=Math.max(0,Math.floor(ax+Math.min(0,bx,cx)));x<=Math.min(SIZE-1,ax+Math.max(0,bx,cx));x++){
+    const px=x+.5-ax,py=y+.5-ay,r=(px*cy-cx*py)/det,k=(bx*py-px*by)/det;
+    if(r>=-.01&&k>=-.01&&r+k<=1.01)map[y*SIZE+x]=id;
+   }
+ }
+ const shift=new Float32Array(at.position.count*2),stay=new Float32Array(at.position.count),seam=new Map<string,number>();
+ for(let i=0;i<at.position.count;i++){
+  if(!slide[i*3+2])continue;
+  const id=root(i),du=slide[i*3]/slide[i*3+2]*comb[i*4+3],dv=slide[i*3+1]/slide[i*3+2]*comb[i*4+3];
+  let keep=0;
+  for(let k=1;k<=8;k++){
+   const x=Math.floor((uv.getX(i)+du*(k+1)/8)*SIZE),y=Math.floor((uv.getY(i)+dv*(k+1)/8)*SIZE);
+   if(x<0||y<0||x>=SIZE||y>=SIZE||map[y*SIZE+x]!==id)break;
+   keep=k/8;
+  }
+  shift[i*2]=du;shift[i*2+1]=dv;stay[i]=keep;
+ }
+ // 조각이 맞닿는 이음매에서는 옮기지 않고, 거기서 멀어지며 서서히 늘린다 (이음매가 어긋나 보이지 않게)
+ for(let i=0;i<at.position.count;i++){
+  const key=[at.position.getX(i),at.position.getY(i),at.position.getZ(i)].map(v=>Math.round(v*1e6)).join(),j=seam.get(key);
+  if(j===undefined)seam.set(key,i);else stay[i]=stay[j]=0;
+ }
+ for(let pass=0;pass<6;pass++){
+  const near=new Float32Array(at.position.count).fill(1);
+  for(let t=0;t<ix.count;t+=3){
+   const i=ix.getX(t),j=ix.getX(t+1),l=ix.getX(t+2),low=Math.min(stay[i],stay[j],stay[l]);
+   for(const c of [i,j,l])near[c]=Math.min(near[c],low);
+  }
+  for(let i=0;i<at.position.count;i++)stay[i]=Math.min(stay[i],near[i]+.17);
+ }
+ for(let i=0;i<at.position.count;i++){shift[i*2]*=stay[i];shift[i*2+1]*=stay[i]}
+ const g=new T.InstancedBufferGeometry();
+ g.setIndex(src.index);
+ for(const name of ['position','normal','skinIndex','skinWeight','uv','aMouth'])g.setAttribute(name,at[name]);
+ g.setAttribute('aComb',new T.BufferAttribute(comb,4));g.setAttribute('aShift',new T.BufferAttribute(shift,2));
+ g.morphTargetsRelative=true;g.morphAttributes.position=src.morphAttributes.position;g.morphAttributes.normal=src.morphAttributes.normal;
+ g.instanceCount=LAYERS;
+ const down=new T.MeshLambertMaterial({map:m.map,color:m.color});
+ down.name='CAT_Coat';down.userData=m.userData;down.defines={...m.defines,COAT:LAYERS+'.'};
+ down.alphaToCoverage=true;
+ // 털 사이는 화면 점을 나눠 비운다. 그 투명도가 화면에 남으면 웹페이지 바탕색이 털에 비치므로 색만 쓰고 투명도는 그대로 둔다
+ down.blending=T.CustomBlending;down.blendSrc=T.OneFactor;down.blendDst=T.ZeroFactor;down.blendSrcAlpha=T.ZeroFactor;down.blendDstAlpha=T.OneFactor;
  down.onBeforeCompile=(shader,r)=>{
   m.onBeforeCompile(shader,r);
-  shader.fragmentShader=shader.fragmentShader.replace('vec3 sN = normalize( normal );',`
-   vec3 sN=normalize(vNormal);
-   float facing=dot(sN,normalize(vViewPosition));
-   if(facing>.48||facing<-.36)discard;
-  `);
+  shader.vertexShader='attribute vec4 aComb;attribute vec2 aShift;varying float vH;varying vec3 vComb;varying vec2 vRoot;varying float vLong;\n'+shader.vertexShader
+   .replace('#include <morphnormal_vertex>','#include <morphnormal_vertex>\n vec3 furN=normalize(objectNormal),lay=aComb.xyz-furN*dot(furN,aComb.xyz);vLong=aComb.w;')
+   .replace('#include <begin_vertex>','#include <begin_vertex>\n vH=(float(gl_InstanceID)+1.)/COAT;transformed+=(furN*(.42*vH)+lay*(.92*vH))*aComb.w;vRoot=vMapUv;vMapUv+=aShift*vH;')
+   // 자세 변형으로 면이 돌아가면 겹이 살갗 밑에 묻혀 맨살이 보인다 → 깊이만 털 길이만큼 앞으로 당긴다
+   .replace('#include <project_vertex>','#include <project_vertex>\n {vec4 near=projectionMatrix*vec4(mvPosition.xy,mvPosition.z+aComb.w*.12,1.);gl_Position.z=near.z/near.w*gl_Position.w;}')
+   .replace('#include <skinnormal_vertex>','#include <skinnormal_vertex>\n vComb=(modelViewMatrix*vec4((skinMatrix*vec4(furN*.42+lay,0.)).xyz,0.)).xyz;');
  };
- down.customProgramCacheKey=()=>m.customProgramCacheKey()+'-tufts';
+ down.customProgramCacheKey=()=>m.customProgramCacheKey()+'-coat';
  const fur=new T.SkinnedMesh(g,down);
- fur.frustumCulled=false;fur.receiveShadow=true;fur.name='Hodu_Down';
+ fur.frustumCulled=false;fur.receiveShadow=true;fur.name='Hodu_Coat';
  fur.bind(mesh.skeleton,mesh.bindMatrix);fur.morphTargetInfluences=mesh.morphTargetInfluences;
  mesh.add(fur);
+}
+
+/** 눈 가운데 두 곳 (왼쪽, 오른쪽) */
+function eyeCenters(model:ModelCat){
+ const eye=model.meshes.find(m=>(m.material as T.Material).name==='CAT_Eye');
+ const box=[new T.Box3(),new T.Box3()],p=new T.Vector3();
+ if(eye)for(let i=0;i<eye.geometry.attributes.position.count;i++){p.fromBufferAttribute(eye.geometry.attributes.position as T.BufferAttribute,i);box[p.x>0?1:0].expandByPoint(p)}
+ return eye?box.map(b=>b.getCenter(new T.Vector3())):[];
+}
+
+/**
+ * 눈알을 눈구멍에 앉힌다.
+ * 1. 눈꼬리가 눈머리보다 뒤에 있는데 눈알은 앞만 보는 볼록한 원판이라 옆에서 튀어나와 보였다 → 눈꼬리 쪽으로 기울이고 덜 볼록하게 한다.
+ * 2. 눈을 감으면 눈알이 납작하게 눌려 눈동자도 함께 찌그러졌다 → 옮겨 간 자리에 원래 있던 그림(홍채)과 면 방향(각막)을 보여
+ *    눈꺼풀이 덮는 것처럼 보이게 한다. 감은 정도 0, .5, 1 에서 꼭 맞고 그 사이는 2차식이다.
+ */
+function seatEye(mesh:T.SkinnedMesh,eyes:T.Vector3[]){
+ const g=mesh.geometry,pos=g.attributes.position as T.BufferAttribute,k=mesh.morphTargetDictionary!.Blink;
+ const lid=g.morphAttributes.position![k] as T.BufferAttribute,count=pos.count;
+ const iris=(mesh.material as T.Material).name==='CAT_Eye';
+ if(iris){
+  const uv=g.attributes.uv as T.BufferAttribute,ix=g.index!,a=new Float32Array(count*2),b=new Float32Array(count*2);
+  const find=(x:number,y:number,side:boolean)=>{
+   let best=-1e9,u=0,v=0;
+   for(let t=0;t<ix.count;t+=3){
+    const i=ix.getX(t),j=ix.getX(t+1),l=ix.getX(t+2),x0=pos.getX(i);
+    if(x0>0!==side)continue;
+    const y0=pos.getY(i),x1=pos.getX(j)-x0,y1=pos.getY(j)-y0,x2=pos.getX(l)-x0,y2=pos.getY(l)-y0,det=x1*y2-x2*y1;
+    if(Math.abs(det)<1e-12)continue;
+    const q=((x-x0)*y2-x2*(y-y0))/det,r=(x1*(y-y0)-(x-x0)*y1)/det,inside=Math.min(q,r,1-q-r);
+    if(inside>best){best=inside;u=uv.getX(i)*(1-q-r)+uv.getX(j)*q+uv.getX(l)*r;v=uv.getY(i)*(1-q-r)+uv.getY(j)*q+uv.getY(l)*r;if(inside>=0)break}
+   }
+   return [u,v];
+  };
+  for(let i=0;i<count;i++){
+   const x=pos.getX(i),y=pos.getY(i),dx=lid.getX(i),dy=lid.getY(i),half=find(x+dx*.5,y+dy*.5,x>0),full=find(x+dx,y+dy,x>0);
+   for(let c=0;c<2;c++){
+    const o=uv.getComponent(i,c),h1=half[c]-o,h2=full[c]-o;
+    a[i*2+c]=4*h1-h2;b[i*2+c]=2*h2-4*h1;
+   }
+  }
+  g.setAttribute('aLidA',new T.BufferAttribute(a,2));g.setAttribute('aLidB',new T.BufferAttribute(b,2));
+ }else{
+  // 각막은 반지름 약 15.7mm 공의 일부다
+  const a=new Float32Array(count*2);
+  for(let i=0;i<count;i++){a[i*2]=lid.getX(i)/.0157;a[i*2+1]=lid.getY(i)/.0157}
+  g.setAttribute('aLidA',new T.BufferAttribute(a,2));
+ }
+ // 감을 때 눈알이 뒤로 꺼지면 옆에서 눈꺼풀 안쪽이 비어 보인다 → 눈꺼풀 바로 뒤에 머물게 한다
+ for(let i=0;i<count;i++)lid.setZ(i,-.0038);
+ const seated=pos.clone();
+ for(let i=0;i<count;i++){
+  const x=pos.getX(i),e=eyes[x>0?1:0],out=(Math.abs(x)-Math.abs(e.x))/.015;
+  seated.setZ(i,.2618-.0030*out+(pos.getZ(i)-.2577)*.42);
+ }
+ g.setAttribute('position',seated);
 }
 
 function fur(m:T.MeshLambertMaterial,guest:boolean){
@@ -70,8 +216,12 @@ function fur(m:T.MeshLambertMaterial,guest:boolean){
  m.customProgramCacheKey=()=>guest?'hodu-guest':'hodu-fur';
  m.onBeforeCompile=(shader,r)=>{
   base.call(m,shader,r);
-  shader.vertexShader='varying vec3 vHodu;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvHodu=position*1000.;');
-  shader.fragmentShader='varying vec3 vHodu;\n'+shader.fragmentShader.replace('vec3 col = alb * Lt;',`
+  shader.vertexShader='attribute float aMouth;varying float vMouth;varying vec3 vHodu;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvHodu=position*1000.;vMouth=aMouth;');
+  shader.fragmentShader=`varying float vMouth;varying vec3 vHodu;uniform vec3 uSH[9];
+   #ifdef COAT
+   varying float vH;varying vec3 vComb;varying vec2 vRoot;varying float vLong;
+   #endif
+`+shader.fragmentShader.replace('vec3 col = alb * Lt;',`
    vec3 p=vHodu;
    float face=smoothstep(244.,295.,p.y)*smoothstep(166.,226.,p.z);
    vec2 q=vec2(p.x,p.y-315.);
@@ -90,9 +240,65 @@ function fur(m:T.MeshLambertMaterial,guest:boolean){
    alb=mix(alb,vec3(.089,.027,.014),max(crease*.88,cupid*.62));
    float nose=length(vec2(p.x/8.5,(p.y-305.)/5.8));
    alb=mix(alb,alb*vec3(1.14,.88,.93)+vec3(.15,.025,.031),.75*(1.-smoothstep(.45,1.12,nose))*smoothstep(277.,283.,p.z));`}
-   alb*=.902+.127*fibers;
-   float glow=pow(1.-saturate(dot(sN,normalize(vViewPosition))),2.);
-   vec3 col=alb*Lt*(.94+.115*dot(wN,normalize(vec3(-.6,.55,.68))))+glow*sqrt(alb)*vec3(.21,.16,.11);
+   // 사진 털결을 조금 더 또렷하게
+   vec3 blur=texture2D(map,vMapUv,3.2).rgb;
+   float lum=dot(blur,vec3(.4,.4,.2));
+   // 그림 조각 가장자리는 검은 바탕이 섞이므로 보정하지 않는다
+   alb*=1.+clamp(.7*dot(diffuseColor.rgb-blur,vec3(.4,.4,.2))/max(lum,.05),-.22,.22)*smoothstep(.1,.2,lum);
+   alb*=.95+.06*fibers;
+   // 방에서 재어 둔 주변 빛 (방 가구와 같은 빛) + 방석에 가까운 아래쪽 그늘
+   vec3 room=uSH[0]*.282095+uSH[1]*(.488603*wN.y)+uSH[2]*(.488603*wN.z)+uSH[3]*(.488603*wN.x)
+    +uSH[4]*(1.092548*wN.x*wN.y)+uSH[5]*(1.092548*wN.y*wN.z)+uSH[6]*(.315392*(3.*wN.z*wN.z-1.))+uSH[7]*(1.092548*wN.x*wN.z)+uSH[8]*(.546274*(wN.x*wN.x-wN.y*wN.y));
+   float high=smoothstep(.045,.25,vWPos.y),under=.5-.5*wN.y;
+   Lt=room*vec3(2.98,2.82,2.36)*(1.-(.62-.62*high)*under)*mix(.8,1.,high);
+   // 창 전체와 볕 든 커튼에서 넓게 퍼지는 빛. 해의 그림자와 상관없이 창 쪽을 향한 정수리, 귀, 등에 닿는다
+   vec3 winD=normalize(vec3(uWin.x+.4,uWin.y+.42,uRoom.y)-vWPos);
+   float broad=smoothstep(-.3,.95,dot(wN,winD));
+   Lt+=uKeyCol*broad*1.5;
+   Lt+=vec3(.012,.05,.038)*under*(1.-high);
+   // 직사광은 털이 하얗게 날아가지 않을 만큼만 더한다
+   Lt+=uSunCol*vec3(.52,.56,.5)*(windowCookie(vWPos)*lit);
+   vec3 V=normalize(vViewPosition),sunV=normalize((viewMatrix*vec4(uSunDir,0.)).xyz);
+   #ifdef COAT
+   {
+    vec2 g=vRoot*${HAIRS}.,cell=floor(g),r2=fract(sin(vec2(dot(cell,vec2(127.1,311.7)),dot(cell,vec2(269.5,183.3))))*43758.5453);
+    vec2 f=fract(g)-.5-(r2-.5)*.55;
+    float tall=.5+.5*fract(r2.x*7.31+r2.y*3.17),wide=mix(.66,.10,vH/tall);
+    float cover=vH>tall?0.:1.-smoothstep(wide-.16,wide+.1,length(f));
+    float thin=smoothstep(.3,.9,max(fwidth(g.x),fwidth(g.y)));
+    cover=mix(cover,1.-smoothstep(.45,1.,vH),thin*.8);
+    // 얼굴의 아주 짧은 털은 올 사이가 금처럼 갈라져 보이지 않게 채운다
+    cover=mix(1.,cover,smoothstep(.0022,.0075,vLong));
+    if(cover<.06)discard;
+    diffuseColor.a=cover;
+    // 털 한 올이 화면 한 점보다 가늘면 얼룩 대신 고르게 보인다
+    float fine=1.-smoothstep(.35,1.1,max(fwidth(g.x),fwidth(g.y)));
+    fine*=smoothstep(.002,.009,vLong);
+    alb*=1.+(r2.y-.5)*.2*fine;
+    Lt*=mix(1.,mix(.85,1.07,vH),fine);
+   }
+   #else
+   Lt*=.97;
+   #endif
+   float glow=pow(1.-saturate(dot(sN,V)),2.);
+   // 입안: 축축한 분홍빛이 목구멍으로 갈수록 어두워진다
+   float gum=smoothstep(.35,.9,vMouth),throat=smoothstep(246.,277.,p.z)*(1.-.45*smoothstep(4.,9.,abs(p.x))*(1.-smoothstep(268.,277.,p.z)));
+   alb=mix(alb,mix(vec3(.07,.012,.013),vec3(.48,.16,.15),throat),gum);Lt*=mix(1.,.30+.55*throat,gum);glow*=1.-gum;
+   vec3 col=alb*Lt+glow*sqrt(alb)*(vec3(.075,.056,.038)+uKeyCol*broad*1.1);
+   // 얇은 귀는 창을 등진 면으로 빛이 비쳐 나온다
+   float ear=smoothstep(352.,376.,p.y)*smoothstep(150.,170.,p.z);
+   col+=sqrt(alb)*uKeyCol*vec3(1.,.52,.34)*ear*saturate(.35-dot(wN,winD))*.8;
+   #ifdef COAT
+   {
+    // 털결을 따라 길게 맺히는 윤기: 해와 창 쪽 넓은 빛
+    vec3 hair=normalize(vComb),winV=normalize((viewMatrix*vec4(normalize(vec3(-.55,.62,.42)),0.)).xyz);
+    float a=dot(hair,normalize(sunV+V)),b=dot(hair,normalize(winV+V));
+    float facing=saturate(dot(sN,winV)*.7+.3);
+    col+=(uSunCol*lit*windowCookie(vWPos)*.16*pow(sqrt(max(0.,1.-a*a)),46.)+vec3(.16,.13,.10)*facing*pow(sqrt(max(0.,1.-b*b)),26.))*vH*(.35+.65*sqrt(alb));
+    // 해를 등진 가장자리 털은 빛이 비쳐 환해진다
+    col+=uSunCol*sqrt(alb)*(.55*vH*glow*shadow*pow(saturate(.5-.5*dot(V,sunV)),3.));
+   }
+   #endif
   `);
  };
 }
@@ -107,6 +313,9 @@ function eyes(m:T.MeshLambertMaterial,closed:{value:number}){
  m.onBeforeCompile=(shader,r)=>{
   base.call(m,shader,r);
   shader.uniforms.uClose=closed;
+  shader.vertexShader='uniform float uClose;attribute vec2 aLidA;'+(iris?'attribute vec2 aLidB;':'')+'\n'+(iris
+   ?shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\n vMapUv+=(aLidA+aLidB*uClose)*uClose;')
+   :shader.vertexShader.replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\n objectNormal=normalize(objectNormal+vec3(aLidA*uClose,0.));'));
   let f='uniform float uClose;\n'+shader.fragmentShader;
   if(iris)f=f.replace('vec2 d = eUv - ec;','vec2 d = eUv - ec; d.x += (ec.x < .5 ? .002 : -.002);').replace('float pf =',`
    float radial=length(d)/IRIS_R;
@@ -130,12 +339,12 @@ function eyes(m:T.MeshLambertMaterial,closed:{value:number}){
 }
 
 export function animateHodu(model:ModelCat,guest=false,shape=readAppearance()){
- const closed={value:0};
+ const closed={value:0},eyeAt=eyeCenters(model);
  for(const mesh of model.meshes){
   const m=mesh.material as T.MeshLambertMaterial;
-  if(m.name==='CAT_Fur'){fur(m,guest);shortCoat(mesh,m)}
+  if(m.name==='CAT_Fur'){shapeMouth(mesh);fur(m,guest);coat(mesh,m,eyeAt)}
   else if(m.name==='CAT_Eye'||m.name==='CAT_Cornea'){
-   eyes(m,closed);mesh.castShadow=false;
+   seatEye(mesh,eyeAt);eyes(m,closed);mesh.castShadow=false;
   }else if(m.name==='Hodu_Whiskers'){
    mesh.castShadow=false;
    m.transparent=true;m.depthWrite=false;m.opacity=.66;m.side=T.DoubleSide;

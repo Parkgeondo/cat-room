@@ -1,8 +1,8 @@
-# 앱이 쓰는 빛, 질감, 풍경을 Blender에서 뽑는다. 원본 Study.blend는 읽기만 하고 저장하지 않는다.
-# blender -b --factory-startup <Study.blend> -P bake.py -- [room] [tiles] [view]   (비우면 모두)
+# 앱이 쓰는 빛과 풍경을 Blender에서 뽑는다. 원본 Study.blend는 읽기만 하고 저장하지 않는다.
+# blender -b --factory-startup <Study.blend> -P bake.py -- [room] [view]   (비우면 모두)
 #   room  : room.glb, light.webp       움직이지 않는 빛을 입힌 방
-#   tiles : wood/linen/plaster(.webp, _n.webp)   반복해서 까는 질감
 #   view  : view.webp, env.hdr         창밖 풍경, 반사에 쓰는 주변 환경
+# 반복해서 까는 질감(wood, linen, plaster)은 tile.py가 만든다.
 import bpy, sys, math, time
 import numpy as np
 from pathlib import Path
@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE.parents[1] / 'design' / 'miniature'))
 jobs = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-jobs = jobs or ['room', 'tiles', 'view']
+jobs = jobs or ['room', 'view']
 sc = bpy.context.scene
 sc.frame_set(55)
 import look
@@ -29,11 +29,6 @@ for o in list(bpy.data.objects):
 
 def encode(a):
     return np.sqrt(np.clip(a / RANGE, 0, 1))
-
-
-def to_srgb(a):
-    a = np.clip(a, 0, 1)
-    return np.where(a <= .0031308, a * 12.92, 1.055 * a ** (1 / 2.4) - .055)
 
 
 def save(name, rgb, quality):
@@ -263,7 +258,9 @@ def room():
     atlas = np.where(atlas.sum(-1, keepdims=True) > 0, atlas, cloth)
     atlas = blur_once(blur_once(atlas))
     print('빛 범위', np.percentile(atlas[atlas > 0], [1, 50, 95, 99.9]).round(3))
-    save('light', encode(atlas), 88)
+    # 부드러운 벽에 네모 얼룩과 띠가 보이지 않게, 잔 흔들림을 섞어 좋은 품질로 저장한다
+    light = encode(atlas) + np.where(atlas > 0, (np.random.default_rng(1).random(atlas.shape) - .5) / 255, 0)
+    save('light', light, 97)
 
     for name in ('Lit_Vertex', 'Full_Vertex', 'Full_Hanging'):
         o = made[name]
@@ -328,50 +325,6 @@ for m in bpy.data.materials:
         COLORS[m.name] = list(b.inputs['Base Color'].default_value)[:3]
 
 
-# --- 반복 질감 ----------------------------------------------------------
-def wrap(a, px, py):
-    """넓게 뽑은 그림의 끝을 반대쪽과 겹쳐 이음매를 없앤다."""
-    h, w = a.shape[0] - py, a.shape[1] - px
-    t = np.linspace(0, 1, px)[None, :, None]
-    a = np.concatenate([a[:, w:] * (1 - t) + a[:, :px] * t, a[:, px:w]], 1)
-    t = np.linspace(0, 1, py)[:, None, None]
-    return np.concatenate([a[h:] * (1 - t) + a[:py] * t, a[py:h]], 0)
-
-
-def tiles():
-    # 색은 평균이 회색인 곱셈값으로 뽑는다. 앱이 재질마다 기본 색을 곱한다.
-    for name, source, wide, high, w, h in (('wood', 'Oak', 2., .8, 2048, 1024), ('linen', 'LinenApricot', .1392, .1392, 512, 512),
-                                           ('plaster', 'Plaster', 1.4, 1.4, 512, 512)):
-        m = bpy.data.materials['Atelier_' + source]
-        mean = np.array(COLORS[m.name])
-        for e in next(n for n in m.node_tree.nodes if n.type == 'VALTORGB').color_ramp.elements:
-            e.color = (*(np.array(e.color[:3]) / mean * .5), 1)
-        px, py = w // 8, h // 8
-        W, H = wide * (1 + 1 / 8), high * (1 + 1 / 8)
-        me = bpy.data.meshes.new(name)
-        me.from_pydata([(3, -9, 0), (3 + W, -9, 0), (3 + W, -9 + H, 0), (3, -9 + H, 0)], [], [(0, 1, 2, 3)])
-        uv = me.uv_layers.new()
-        for i, c in enumerate(((0, 0), (1, 0), (1, 1), (0, 1))):
-            uv.data[i].uv = c
-        me.materials.append(m)
-        o = bpy.data.objects.new(name, me)
-        sc.collection.objects.link(o)
-        im = blank(name + 'c', w + px, h + py)
-        aim(o, im)
-        bake('DIFFUSE', {'COLOR'}, 24)
-        a = wrap(read(im), px, py)
-        a *= .5 / a.mean((0, 1))
-        save(name, to_srgb(a), 82)
-        im = blank(name + 'n', w + px, h + py)
-        aim(o, im)
-        bake('NORMAL', set(), 24)
-        a = wrap(read(im), px, py) * 2 - 1
-        a /= np.linalg.norm(a, axis=-1, keepdims=True)
-        print(name, '기울기', np.abs(a[..., :2]).mean().round(4))
-        save(name + '_n', a * .5 + .5, 82)
-        bpy.data.objects.remove(o, do_unlink=True)
-
-
 # --- 풍경과 반사 환경 -----------------------------------------------------
 def view():
     import landscape
@@ -420,6 +373,6 @@ def view():
     print('저장 view', (HERE / 'view.webp').stat().st_size, 'env', (HERE / 'env.hdr').stat().st_size)
 
 
-for j, f in (('room', room), ('tiles', tiles), ('view', view)):
+for j, f in (('room', room), ('view', view)):
     if j in jobs:
         f()

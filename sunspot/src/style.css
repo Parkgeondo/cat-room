@@ -18,3 +18,6 @@ dialog{color:#403329;background:#fffaf1;border:0;box-shadow:0 20px 60px #2615083
 @media(min-aspect-ratio: 1/1){main{top:6%}#clock{font-size:clamp(52px,11.2vh,122px)}footer{bottom:4.2%}}
 #message:not(:empty){width:fit-content;background:rgba(43,30,20,.54);backdrop-filter:blur(12px);border-radius:21px;padding:6px 15px;font-size:14px}
 @media(max-width:370px){#go{padding:0 10px}.dock button{font-size:12px}#message:not(:empty){font-size:12px}}
+/* 호두 곁에서는 시계를 줄여 얼굴을 가리지 않는다 */
+#clock{transition:font-size .5s ease}.near main{top:max(28px,env(safe-area-inset-top));display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:0 12px;width:max-content}.near #clock{font-size:36px}.near #choose{margin:0}.near #track{margin:4px 0;width:100%}@media(max-width:768px){.near main{top:max(11%,64px)}}@media(max-width:560px) and (min-aspect-ratio:1/1){main{top:64px}}#near[aria-pressed=true]{background:#fff8e9;color:#48311d}
+@media(max-width:350px){.tools{gap:4px}.tools button{width:34px;height:34px}.wordmark{font-size:18px;white-space:nowrap}.near main{top:82px}}

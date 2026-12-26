@@ -2,11 +2,15 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
 import {G,SUN_DIR} from '../../src/gfx/soft';
+import {GREEN,PETAL,drawVeins,growLeaves,leafMaterial} from './leaf';
 
 // 조정용 상수
 const LIGHT_RANGE=4;
 const SUN={color:[1,.75,.45] as const,power:10.5};
 const REFLECT=1;
+// 나무에 비치는 방의 세기와, 결의 밝기에 따라 거칠기가 달라지는 정도(어두운 골일수록 거칠다)
+const WOOD_REFLECT=.9;
+const GRAIN_ROUGH=.8;
 const SHAFT=.05;
 // 세로 화면은 카메라가 멀어 일반 안개를 쓰면 흐려지므로, 거리에 거의 무관하게 약 8%만 섞이게 하는 값
 const HAZE={color:[.75,.60,.42] as const,near:-10,far:60};
@@ -156,6 +160,7 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
  rawEnv.dispose();
  pmrem.dispose();
 
+ const veins=drawVeins(renderer);
  const room=gltf.scene;
  scene.add(room);
  room.updateMatrixWorld(true);
@@ -184,6 +189,8 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
   const key=`${kind}:${short}`;
   const isLit=kind==='Lit_Map'||kind==='Lit_Vertex';
   const tile=isLit?pickTile(short):null;
+  // 덩굴, 화분, 꽃의 잎과 꽃잎
+  const leaf=!isLit&&kind!=='Full_Map'&&(short in GREEN||PETAL.has(short));
 
   let mat=matCache.get(key);
   if(!mat){
@@ -198,7 +205,7 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
      roughness,
      metalness:short==='Brass'?1:0,
      side:T.DoubleSide,
-     ...(roughness<.4?{envMap,envMapIntensity:short==='Coffee'?.3:REFLECT}:{}),
+     ...(roughness<.4||WOOD.has(short)?{envMap,envMapIntensity:short==='Coffee'?.3:WOOD.has(short)?WOOD_REFLECT:REFLECT}:{}),
      ...(tile?{map:tile.map,normalMap:tile.normal}:{}),
      ...(isMap?{lightMap}:{vertexColors:true}),
      ...(short==='Glow'?{emissive:src.color.clone(),emissiveIntensity:2}:{}),
@@ -213,12 +220,19 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
      shader.vertexShader=swap(shader.vertexShader,'#include <project_vertex>','#include <project_vertex>\n\tvWPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
      let f=swap(shader.fragmentShader,'#include <common>','#include <common>\n'+SUN_GATE_GLSL);
      if(!isMap)f=swap(f,'#include <color_fragment>','');
+     if(tile){
+      // 색 질감의 평균은 선형 .5이므로 두 배 하면 1을 중심으로 한 밝기가 된다.
+      f=swap(f,'#include <map_fragment>','vec4 grain = texture2D( map, vMapUv );\n\tdiffuseColor *= grain;');
+      f=swap(f,'#include <roughnessmap_fragment>',`float roughnessFactor = roughness * clamp( 1.0 - ( dot( grain.rgb, vec3( .6667 ) ) - 1.0 ) * ${GRAIN_ROUGH.toFixed(2)}, .55, 1.6 );`);
+     }
      f=swap(f,'#include <lights_fragment_begin>',LIGHTS_BEGIN);
      f=swap(f,'#include <lights_fragment_maps>',mapsChunk);
      shader.fragmentShader=f;
     };
-    std.customProgramCacheKey=()=>`mini-${isMap?'map':'vtx'}${cc?'-cc':''}`;
+    std.customProgramCacheKey=()=>`mini-${isMap?'map':'vtx'}${cc?'-cc':''}${tile?'-grain':''}`;
     mat=std;
+   }else if(leaf){
+    mat=leafMaterial(short,src.color,LIGHT_RANGE,SUN_GATE_GLSL,LIGHTS_BEGIN,envMap,veins);
    }else{
     const isMap=kind==='Full_Map';
     const basic=new T.MeshBasicMaterial({
@@ -260,9 +274,10 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
    obj.geometry.setAttribute('uv1',new T.BufferAttribute(uv1,2));
   }
 
+  if(leaf)obj.geometry=growLeaves(obj.geometry,PETAL.has(short));
   obj.material=mat;
   obj.castShadow=kind!=='Full_Hanging'&&short!=='Glow';
-  obj.receiveShadow=isLit;
+  obj.receiveShadow=isLit||leaf;
  });
  for(const m of oldMats)m.dispose();
 

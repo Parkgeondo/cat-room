@@ -9,6 +9,7 @@ const paths:Record<string,string>={
  music:'M10 4 5 9H2v6h3l5 5zM15 8q4 4 0 8M18 4q8 8 0 16',
  down:'M5 9l7 7 7-7',help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 2.8Q12 12.2 12 14M12 17h.1',
  cat:'M3 11 3 4l5 3q4-1 8 0l5-3v7q3 10-9 10T3 11M8 12v1M16 12v1M11 16h2',
+ near:'M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M7 12V8l3 2h4l3-2v4q0 5-5 5t-5-5',
  play:'M6 4v16l13-8z',pause:'M6 5h3v14H6zM15 5h3v14h-3z',
  spark:'M10 4q0 9-8 9 8 0 8 9 0-9 8-9-8 0-8-9M18 2v6M15 5h6',
  home:'M3 11l9-8 9 8M5 10v11h14V10',
@@ -48,7 +49,7 @@ function update(){
  button('#mode',ready?modes[t.mode]:'집으로 부르기',ready?'cat':'home');
  button('#go',ready?'집중 시작':done?(demo||rest?'처음으로':'5분 쉬기'):paused?'이어가기':'잠시 멈춤',done&&(demo||rest)?'back':t.phase==='active'?'pause':'play');
  button('#short',ready?'20초 체험':done?'마치기':'그만하기',ready?'spark':'close');
- let msg=ready?(t.mode===0?'고양이를 쓰다듬거나 책상을 톡 눌러 불러보세요':t.mode===1?'가상 방문  ·  옆 방석에 친구가 찾아와요':'가상 방문  ·  잠시 친구의 방에 다녀와요'):done?(demo?'방문 체험은 집중 기록에 포함되지 않아요':rest?'다시 함께할 준비가 됐어요':t.minutes+'분 동안 함께했어요'):rest?'잠깐 자리에서 일어나 기지개를 켜 보세요':t.visit===1?'작은 친구가 놀러 왔어요':t.visit===2?'잠깐 친구네 놀러 갔어요':t.returned?'다시 내 곁으로 돌아오고 있어요':demo?(t.left<7000?(t.scenario===1?'친구가 집에 돌아갈 시간이에요':'고양이가 돌아오고 있어요'):(t.scenario===1?'곧 친구가 찾아올 거예요':'잠시 후 친구네 놀러 가요')):'';
+ let msg=ready?(t.mode===0?'호두가 마음대로 돌아다녀요. 톡 눌러 쓰다듬어 보세요':t.mode===1?'가상 방문  ·  옆 방석에 친구가 찾아와요':'가상 방문  ·  잠시 친구의 방에 다녀와요'):done?(demo?'방문 체험은 집중 기록에 포함되지 않아요':rest?'다시 함께할 준비가 됐어요':t.minutes+'분 동안 함께했어요'):rest?'잠깐 자리에서 일어나 기지개를 켜 보세요':t.visit===1?'작은 친구가 놀러 왔어요':t.visit===2?'잠깐 친구네 놀러 갔어요':t.returned?'다시 내 곁으로 돌아오고 있어요':demo?(t.left<7000?(t.scenario===1?'친구가 집에 돌아갈 시간이에요':'고양이가 돌아오고 있어요'):(t.scenario===1?'곧 친구가 찾아올 거예요':'잠시 후 친구네 놀러 가요')):'';
  if(!storage&&ready)msg='브라우저 저장이 꺼져 있어요. 이 창에서만 기록해요.';
  q('#message').textContent=msg;
 }
@@ -85,7 +86,8 @@ q('#short').onclick=()=>{
  }else {timer.reset()}
  changed()
 };
-q('#info').onclick=()=>dialog('볕자리에서 보내는 시간','고양이를 누르면 눈인사를 해요. 쉬는 동안 방석을 두드리면 걸어가요. 드래그로 시선을 바꾸고 휠로 확대해 보세요. 20초 체험은 선택한 방문을 보여 줘요. 둘이서만 모드에서는 친구가 찾아와요. 실제 온라인 연결은 없어요. 사진은 기기에 저장됩니다.',[['카메라 원위치','',false,()=>view?.resetCamera()]]);
+q('#info').onclick=()=>dialog('볕자리에서 보내는 시간','고양이를 누르면 눈인사를 해요. 쉬는 동안에는 호두가 마음대로 돌아다녀요. 드래그로 시선을 바꿔 보세요. 휠이나 두 손가락, 위쪽의 고양이 단추로 호두에게 다가가면 호두를 따라다녀요. 20초 체험은 선택한 방문을 보여 줘요. 둘이서만 모드에서는 친구가 찾아와요. 실제 온라인 연결은 없어요. 사진은 기기에 저장됩니다.',[['카메라 원위치','',false,()=>view?.resetCamera()]]);
+q('#near').onclick=()=>{if(view&&!view.approach())toast('호두가 놀러 나가 있어요')};
 q('#expand').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{toast('이 브라우저에서는 전체 화면을 지원하지 않아요')}};
 q('#photo').onclick=()=>{if(!view)return;const a=document.createElement('a');a.download='볕자리-'+Date.now()+'.jpg';a.href=view.photo();a.click();toast('지금 모습을 사진으로 담았어요')};
 let audio:AudioContext|undefined;
@@ -107,7 +109,10 @@ q('#sound').onclick=async()=>{
 async function init(){
  const data=q('#model').textContent!;
  const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));q('#model').remove();
- view=await createDesk(q('#room') as HTMLCanvasElement,bytes.buffer);
+ view=await createDesk(q('#room') as HTMLCanvasElement,bytes.buffer,on=>{
+  const s=on?'방 전체 보기':'호두 곁으로',b=q('#near');
+  document.body.classList.toggle('near',on);b.setAttribute('aria-pressed',String(on));b.title=s;b.setAttribute('aria-label',s)
+ });
  q('#loading').hidden=true;q('footer').hidden=false;
  lastView='';update();setInterval(update,250);document.addEventListener('visibilitychange',update);
  window.addEventListener('storage',e=>{if(e.key===key&&e.newValue){Object.assign(timer,JSON.parse(e.newValue));update()}})
