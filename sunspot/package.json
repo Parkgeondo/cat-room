@@ -1,0 +1,21 @@
+{
+  "name": "sunspot",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "dev": "npm run build && vite ../docs --host 127.0.0.1",
+    "build": "tsc --noEmit && node studio/miniature/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/desk.test.mjs tests/shop.test.mjs tests/assets.test.mjs tests/motion.test.mjs tests/roam.test.mjs tests/leaf.test.mjs tests/closeup.test.mjs tests/acts.test.mjs tests/petting.test.mjs tests/window.test.mjs tests/voice.test.mjs tests/drawer.test.mjs"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.6",
+    "rolldown": "1.2.16"
+  }
+}
