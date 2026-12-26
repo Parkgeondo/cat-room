@@ -10,7 +10,7 @@ function edit(code,from,to,label){
  return code.replace(from,()=>to);
 }
 
-const ASSETS=['light','wood','wood_n','linen','linen_n','plaster','plaster_n','view','env'];
+const ASSETS=['light','shade','wood','wood_n','linen','linen_n','plaster','plaster_n','view','env'];
 
 const bundle=await rolldown({input:'src/main.ts',platform:'browser',plugins:[{
  name:'miniature',transform(code,id){
@@ -52,6 +52,7 @@ await bundle.close();
 if(output.length!==1)throw Error('스크립트 묶음 오류');
 
 const assetTags=[
+ `<script id="asset-cat" type="application/json">${file('studio/miniature/cat.json').trim()}</script>`,
  `<script id="atelier" type="application/octet-stream">${b64('studio/miniature/room.glb')}</script>`,
  `<script id="asset-hand" type="application/octet-stream">${b64('studio/miniature/hand.bin')}</script>`,
  ...ASSETS.map(name=>{
@@ -64,8 +65,12 @@ const assetTags=[
 let page=file('index.html');
 page=edit(page,'볕자리 3D','볕자리 | 호두의 서재 4','html: title');
 page=edit(page,'/*STYLE*/',file('src/style.css'),'html: style');
-page=edit(page,'<script id="model"',assetTags+'<script id="model"','html: assets');
-page=edit(page,'_BASE64_',b64('studio/linden/cat.glb'),'html: cat model');
+// 담긴 것을 받을 때마다 여는 화면의 막대가 찬다. 큰 파일은 조각으로 나누어 담아 막대가 고르게 가게 한다 (꺼내는 곳은 src/pack.ts)
+const PIECE=1.2e6,packed=assetTags+`<script id="model" type="application/octet-stream">${b64('studio/linden/cat.glb')}</script>`;let got=0;
+const step=n=>{got+=n;return `<script>ready(${(.04+.66*got/packed.length).toFixed(3)})</script>`};
+const pieces=packed.replace(/(<script id="([\w-]+)"[^>]*>)([^<]*)<\/script>/g,(all,open,id,text)=>{
+ let out='';for(let i=0;i<text.length;i+=PIECE){const part=text.slice(i,i+PIECE);out+=(i?`<script type="application/octet-stream" data-more="${id}">`:open)+part+'</script>'+step(part.length)}return out});
+page=edit(page,'<script id="model" type="application/octet-stream">_BASE64_</script>',pieces,'html: assets');
 page=edit(page,'/*SCRIPT*/',output[0].code.replaceAll('</script','<\\/script'),'html: script');
 
 writeFileSync(process.argv[2]||'../docs/index.html',page);

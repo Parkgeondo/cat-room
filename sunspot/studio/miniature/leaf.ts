@@ -150,7 +150,7 @@ void main(){
  float mid=line(l.x+shake*.02,.060*(1.-.72*l.y)+.012);
  // 옆맥은 가운데 맥에서 비스듬히 나와 끝 쪽으로 휜다
  float n=6.+mod(k,3.),s=(l.y-x*.17-x*x*.11+shake*.012)*n+side+id;
- float ribs=line((fract(s)-.5)/n,.0105*(1.-.6*x))*smoothstep(1.,.80,x)*smoothstep(.02,.1,l.y);
+ float ribs=line((fract(s)-.5)/n,.0105*(1.-.6*x))*(1.-smoothstep(.80,1.,x))*smoothstep(.02,.1,l.y);
  vec2 q=vec2(l.x*8.,l.y*20.)+k*31.;
  float net=1.-smoothstep(0.,.17,abs(noise2(q)-.5)+abs(noise2(q*1.9+7.)-.5)*.6);
  float thick=max(mid,ribs*.75),cloud=noise2(l*vec2(5.,11.)+k*9.);
@@ -193,10 +193,10 @@ export function leafMaterial(short:string,baked:T.Color,range:number,gate:string
     // 구운 흙: 물때와 소금기가 허옇게 배고, 잔 알갱이가 보인다
     vec3 q = vLocal * 60.;
     float stain = noise2( q.xy + q.z ) * .6 + noise2( q.xy * 2.7 - q.z * 2. + 4. ) * .4, grit = noise2( vec2( atan( vLocal.z + .522, vLocal.x + .483 ) * 46., vLocal.y * 1100. ) );
-    float salt = smoothstep( .50, .78, stain + .22 * smoothstep( .150, .118, vLocal.y ) );
+    float salt = smoothstep( .50, .78, stain + .22 * ( 1. - smoothstep( .118, .150, vLocal.y ) ) );
     tone = uBaked * ( .72 + .34 * stain + .26 * grit );
     tone = mix( tone, vec3( .56, .40, .29 ), salt * .42 );
-    tone = mix( tone, tone * vec3( .62, .60, .60 ), smoothstep( .58, .30, stain ) * .35 );
+    tone = mix( tone, tone * vec3( .62, .60, .60 ), ( 1. - smoothstep( .30, .58, stain ) ) * .35 );
    } else if ( vLeaf.w > 4.5 ) {
     // 화분 흙: 짙은 부엽토에 마른 조각이 섞인다
     float bit = noise2( vLocal.xz * 900. ), lump = noise2( vLocal.xz * 330. + 7. );

@@ -25,6 +25,8 @@ export class Timer {
  update(now:number){
   let changed=false;
   if(this.phase==='active'){
+   // 컴퓨터의 시각이 뒤로 갔으면 남은 만큼만 센다
+   if(this.end-now>this.duration+1000)this.end=now+this.left;
    this.left=Math.min(this.duration,Math.max(0,this.end-now));
    if(!this.left){
     this.phase='done';

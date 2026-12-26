@@ -372,6 +372,8 @@ export class Cat {
   sleepy = 0;
   /** 꼬리를 바닥에 내려 몸 옆으로 감는 정도 0..1, 감는 쪽 (+1 왼쪽) */
   tailRest = 0;
+  /** 눈에 보이는 방석 천의 높이. 있으면 꼬리는 딛는 높이가 아니라 도톰한 천 위에 얹힌다 */
+  cloth: ((x: number, z: number) => number) | null = null;
   tailRestSide = 1;
   /** 현재 척추 앞뒤 휨 (rad, + = 등이 둥글게) */
   arch = 0;
@@ -393,9 +395,11 @@ export class Cat {
    */
   private readonly hm = {
     y: 0, vy: 0, p: 0, vp: 0, // 지금 각도·속도
-    ty: 0, tp: 0, // 용수철 목표
-    py: 0, pp: 0, // 다음에 볼 곳 (지연 뒤 목표가 된다)
-    delay: 0, split: false, pause: 0,
+    py: 0, pp: 0, // 볼 곳
+    gy: { off: 0, t: 1, dur: 1, gain: 1 }, gp: { off: 0, t: 1, dur: 1, gain: 1 }, // 좌우·위아래로 옮기는 중인 움직임 (남은 각, 흐른 때, 걸리는 때, 한 번에 가는 몫)
+    rest: false, // 멈춰 있었나
+    again: -1, // 덜 간 만큼 마저 옮길 때까지 (초)
+    my: 0, mp: 0, nextMicro: 1, neck: 0, dipT: 1, dip: 0, // 보는 곳 안에서 옮긴 눈길, 목이 따라온 각, 돌면서 숙이는 몫
     roll: 0, vroll: 0, troll: 0, rollIn: 0,
     earY: 0, vEarY: 0, earAim: 0,
     twitch: [0, 0], twitchT: [3, 5], twitchSign: [1, 1],
@@ -540,10 +544,11 @@ export class Cat {
   eyeClose = 0;
   /** 강제로 감은 정도 (자기 등에서 정함, null = 깜빡임만) */
   eyeHold: number | null = null;
+  private headSeed = (Math.random() * 2 ** 32) | 0;
   private blinkT = -1;
   private blinkDur = 0.2;
   private blinkSlow = false;
-  private nextBlink = 2 + Math.random() * 3;
+  private nextBlink = 2 + this.chance() * 3;
   private drowsy = 0;
 
   /**
@@ -558,10 +563,10 @@ export class Cat {
       this.nextBlink -= dt;
       const landing = this.jump?.phase === 'land' && this.jump.progress < 4.05;
       if (this.nextBlink <= 0 || landing) {
-        this.blinkSlow = resting && !landing && Math.random() < EYES.slowChance;
+        this.blinkSlow = resting && !landing && this.chance() < EYES.slowChance;
         this.blinkDur = this.blinkSlow ? EYES.slowT : EYES.blinkT;
         this.blinkT = 0;
-        this.nextBlink = EYES.blinkMinT + Math.random() * (EYES.blinkMaxT - EYES.blinkMinT);
+        this.nextBlink = EYES.blinkMinT + this.chance() * (EYES.blinkMaxT - EYES.blinkMinT);
       }
     }
     let blink = 0;
@@ -2077,6 +2082,7 @@ export class Cat {
       const a = (k / 8) * Math.PI * side;
       const px = cx + (this.chest.x - cx) * Math.cos(a) + (this.chest.z - cz) * Math.sin(a);
       const pz = cz - (this.chest.x - cx) * Math.sin(a) + (this.chest.z - cz) * Math.cos(a);
+      if (Math.abs(px) < 0.4 && pz > Math.max(this.room.front, this.chest.z + 0.01)) return true; // 책상 앞쪽 물건을 밟지 않게
       for (const [dx, dz] of [[0, 0], [0.04, 0], [-0.04, 0], [0, 0.04], [0, -0.04]]) {
         if (Math.abs(this.room.heightAt(px + dx, pz + dz) - h0) > 0.01) return true;
       }
@@ -3492,57 +3498,114 @@ export class Cat {
     return damp(7, dt); // 가만히 있을 땐 휙 돌아본다
   }
 
+  /** 손이 머리나 몸에 닿은 정도 0..1. 만져 주는 동안에는 고개를 천천히 돌리고 눈길을 옮기지 않는다 */
+  petted = 0;
+  /** 고개와 눈만 쓰는 난수. 고개를 어떻게 움직이고 언제 깜빡이든 걷기와 앉기의 난수 차례가 바뀌지 않는다 */
+  private chance() {
+    this.headSeed = (this.headSeed + 0x6d2b79f5) | 0;
+    let t = Math.imul(this.headSeed ^ (this.headSeed >>> 15), 1 | this.headSeed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+  }
+
   /**
-   * 고개 각도 목표 → 실제 각도. 기계처럼 일정하게 다가가지 않고:
-   *  - 새로 볼 곳(10° 넘게 바뀜)이 생기면 귀가 먼저 그쪽으로, 고개는 0.1~0.18초 뒤에 출발
-   *  - 용수철(감쇠비 0.62): 천천히 출발해 빨라졌다가 약 5% 지나쳐 멈춘다
-   *  - 57° 넘게 돌아야 하면 55% 만 돌고 0.1~0.25초 멈췄다가 마저
-   *  - 멈춰 있을 땐 아주 작게 흔들리고(±1~2°), 가만히 볼 땐 가끔 고개를 10~15° 갸웃
+   * 고개 각도 목표 → 실제 각도. 볼 곳이 바뀔 때마다 고개를 한 번 "던진다":
+   *  - 귀가 먼저 그쪽으로, 고개는 0.1~0.18초 뒤에 출발. 위아래는 좌우와 조금 어긋나게 움직여 코끝이 곧은 선이 아니라 휘어 간다
+   *  - 많이 돌수록 오래 걸린다. 빨리 출발해 느리게 멎는다
+   *  - 크게 돌 때는 조금 모자라게 갔다가, 잠깐 뒤 작게 한 번 더 옮긴다. 눈을 깜빡이기도 한다
+   *  - 보는 동안에도 눈길을 조금씩 옮긴다. 가만히 볼 땐 가끔 고개를 10~15° 갸웃
+   * 걷거나 뛸 때는 볼 곳이 이어서 바뀌므로 던지지 않고 용수철(감쇠비 0.62)로 바로 따라간다
    */
   private headMotion(ty: number, tp: number, dt: number) {
     const h = this.hm;
     const idle = this.speed < 0.05 && !this.jump;
-    if (Math.abs(ty - h.py) > 0.17 || Math.abs(tp - h.pp) > 0.17) {
-      // 새로 볼 곳 — 귀가 먼저
-      h.earAim = ty;
-      if (idle) {
-        h.delay = HEAD.delayMin + Math.random() * HEAD.delayRand;
+    const throwTo = (g: { off: number; t: number; dur: number; gain: number }, off: number, wait: number, gain: number, size: number) => {
+      g.off = off;
+      g.dur = (HEAD.moveMin + HEAD.movePer * size) * (0.88 + this.chance() * 0.24) * (1 + 0.9 * this.petted);
+      g.t = -wait / g.dur;
+      g.gain = gain;
+    };
+    // 던지고 남은 각 (1 → 0). 앞쪽 0.4 쯤에서 가장 빠르다
+    const left = (g: { off: number; t: number; gain: number }) => {
+      const u = clamp01(g.t) ** 0.8;
+      return g.off * (1 - g.gain * u * u * u * (10 - 15 * u + 6 * u * u));
+    };
+    const dy = ty - h.py;
+    const dp = tp - h.pp;
+    const woke = idle && !h.rest;
+    h.rest = idle;
+    if (!idle) {
+      h.earAim = Math.abs(dy) > 0.17 || Math.abs(dp) > 0.17 ? ty : lerp(h.earAim, ty, damp(6, dt));
+      h.gy.off = h.gp.off = 0;
+      h.again = -1;
+      h.dipT = 1;
+    } else if (woke || Math.max(Math.abs(dy), Math.abs(dp)) > Math.max(0.02, HEAD.jump * dt)) {
+      // 볼 곳이 한 칸 사이에 건너뛰었다. 몸이 돌거나 상대가 걸어서 이어 바뀔 때는 그대로 따라간다
+      const oy = woke ? h.y - ty : left(h.gy) - dy;
+      const op = woke ? h.p - tp : left(h.gp) - dp;
+      const size = Math.hypot(oy, op);
+      const wait = woke ? 0 : HEAD.delayMin + this.chance() * HEAD.delayRand;
+      const short = size > HEAD.shortAbove && this.chance() < 0.7 ? 0.88 + this.chance() * 0.07 : 1;
+      throwTo(h.gy, oy, wait, short, size);
+      throwTo(h.gp, op, wait + this.chance() * 0.06, short, size * (0.75 + this.chance() * 0.5));
+      h.again = short < 1 ? wait + Math.max(h.gy.dur, h.gp.dur) + 0.1 + this.chance() * 0.25 : -1;
+      h.dip = -HEAD.arc * Math.min(1, Math.abs(oy));
+      h.dipT = h.gy.t;
+      if (size > 0.17) {
+        h.earAim = ty; // 귀가 먼저
         // 가만히 볼 때 가끔 갸웃 (보기 시작하고 0.8초쯤 뒤)
         h.troll = 0;
-        h.rollIn = Math.random() < HEAD.tiltChance ? 0.8 + Math.random() * 0.6 : -1;
+        h.rollIn = this.chance() < HEAD.tiltChance ? 0.8 + this.chance() * 0.6 : -1;
+        h.my = h.mp = 0;
+        h.nextMicro = wait + h.gy.dur + 0.5 + this.chance();
+        if (size > 0.4 && this.blinkT < 0 && this.chance() < HEAD.blinkChance) {
+          this.blinkSlow = false;
+          this.blinkDur = EYES.blinkT;
+          this.blinkT = 0;
+        }
       }
     } else h.earAim = lerp(h.earAim, ty, damp(6, dt));
     h.py = ty;
     h.pp = tp;
-    if (h.delay > 0) h.delay -= dt;
-    else if (h.pause > 0) h.pause -= dt;
-    else if (h.split) {
-      // 반쯤 돌고 멈췄다 — 거의 섰으면 잠깐 쉬고 마저 돈다
-      if (Math.abs(h.vy) < 0.4) {
-        h.split = false;
-        h.pause = HEAD.pauseMin + Math.random() * HEAD.pauseRand;
+    if (h.again > 0) {
+      h.again -= dt;
+      if (h.again <= 0) {
+        const oy = left(h.gy);
+        const op = left(h.gp);
+        const size = Math.hypot(oy, op);
+        throwTo(h.gy, oy, 0, 1, size);
+        throwTo(h.gp, op, 0, 1, size);
       }
-    } else {
-      if (idle && Math.abs(h.py - h.y) > HEAD.splitAbove) {
-        h.ty = h.y + (h.py - h.y) * HEAD.splitFrac;
-        h.split = true;
-      } else h.ty = h.py;
-      h.tp = h.pp;
     }
-    // 용수철 (걸을 땐 조금 더 단단하게 — 길을 따라가는 시선이 늦지 않게)
-    const w = idle ? HEAD.stiffIdle : HEAD.stiffWalk;
-    const z = HEAD.damping;
-    h.vy += (w * w * (h.ty - h.y) - 2 * z * w * h.vy) * dt;
-    h.vp += (w * w * (h.tp - h.p) - 2 * z * w * h.vp) * dt;
+    h.gy.t += dt / h.gy.dur;
+    h.gp.t += dt / h.gp.dur;
+    // 보는 동안 눈길을 조금씩 옮긴다
+    h.nextMicro -= dt;
+    if (h.nextMicro <= 0) {
+      h.nextMicro = 0.5 + this.chance() * this.chance() * 3.2;
+      h.my = (this.chance() - 0.5) * 2 * HEAD.micro;
+      h.mp = (this.chance() - 0.5) * 1.3 * HEAD.micro;
+    }
+    const mi = idle ? 1 - this.petted : 0;
+    h.dipT += dt / h.gy.dur;
+    const bell = h.dipT > 0 && h.dipT < 1 ? Math.sin(Math.PI * h.dipT) ** 2 * h.dip : 0;
+    // 도중에 볼 곳이 또 바뀌어도 홱 꺾이지 않게, 아주 단단한 용수철이 뒤를 따른다
+    const w = idle ? HEAD.follow : HEAD.stiffWalk;
+    const z = idle ? 1 : HEAD.dampWalk;
+    h.vy += (w * w * (ty + left(h.gy) + h.my * mi - h.y) - 2 * z * w * h.vy) * dt;
+    h.vp += (w * w * (tp + left(h.gp) + h.mp * mi + bell - h.p) - 2 * z * w * h.vp) * dt;
     // 고개는 아무리 빨라도 초당 약 260° 이상 돌지 않는다
     h.vy = clamp(h.vy, -HEAD.maxSpeed, HEAD.maxSpeed);
     h.vp = clamp(h.vp, -HEAD.maxSpeed, HEAD.maxSpeed);
     h.y = clamp(h.y + h.vy * dt, -1.2, 1.2);
     h.p = clamp(h.p + h.vp * dt, -1.05, 0.65);
+    // 목은 머리보다 늦게 따라오고, 많이 돌수록 큰 몫을 맡는다
+    const share = idle ? lerp(0.44, 0.66, clamp01(Math.abs(h.y) / 0.9)) : 0.62;
+    h.neck = lerp(h.neck, h.y * share, damp(idle ? HEAD.neckFollow : 30, dt));
     // 갸웃
     if (h.rollIn > 0) {
       h.rollIn -= dt;
-      if (h.rollIn <= 0) h.troll = (Math.random() < 0.5 ? -1 : 1) * (HEAD.tiltMin + Math.random() * HEAD.tiltRand);
+      if (h.rollIn <= 0) h.troll = (this.chance() < 0.5 ? -1 : 1) * (HEAD.tiltMin + this.chance() * HEAD.tiltRand);
     }
     if (!idle) h.troll = 0;
     h.vroll += (36 * (h.troll - h.roll) - 2 * 0.8 * 6 * h.vroll) * dt;
@@ -3553,7 +3616,8 @@ export class Cat {
     const amp = (idle ? 1 : 0.35) * HEAD.wobble;
     const ny = amp * (0.018 * Math.sin(0.7 * n + h.ph[0]) + 0.009 * Math.sin(1.9 * n + h.ph[1]));
     const np = amp * (0.012 * Math.sin(0.9 * n + h.ph[2]) + 0.006 * Math.sin(2.4 * n + h.ph[3]));
-    return { rel: h.y + ny, pitch: h.p + np, roll: h.roll };
+    // 목이 앞으로 기울어 있어서, 고개를 돌리면 정수리도 함께 기운다
+    return { rel: h.y + ny, pitch: h.p + np, roll: h.roll + HEAD.lean * h.y + HEAD.sway * h.vy };
   }
 
   /**
@@ -3617,7 +3681,7 @@ export class Cat {
     const rise = clamp01(pitch / 0.6);
 
     // 목: 몸이 기울어도 머리는 수평을 유지하려 한다 (머리 안정화)
-    const ny = this.yaw + rel * 0.5;
+    const ny = this.yaw + this.hm.neck;
     const nf = forwardFromYaw(ny, _f);
     // 목 끝 목표: 기본 자세의 목(밑동 → 머리 관절) 그대로 + 내려다볼 땐 앞으로·아래로, 올려다볼 땐 위로.
     // (예전엔 캡슐 고양이 목(앞 7.2·위 4.6cm)으로 고정 → 목이 짧은 모델은 목이 앞으로 쭉 뻗고 머리가 6cm 처졌다)
@@ -3759,7 +3823,16 @@ export class Cat {
       }
       void along;
       this.wagTail(dt, base);
-      for (let i = 1; i <= TAIL_COUNT; i++) this.tailDesired[i].lerp(this.tailLay[i], this.tailRest);
+      // 다 앉으면 천 위에 얹고, 엉덩이가 내려오거나 올라가는 동안에는 방석을 쓸지 않게 살짝 든다
+      const w = this.tailRest;
+      const raise = 0.05 * smoothstep(w / 0.12) * (1 - smoothstep((w - 0.5) / 0.5));
+      for (let i = 1; i <= TAIL_COUNT; i++) {
+        const L = this.tailLay[i];
+        const D = this.tailDesired[i];
+        if (this.cloth) L.y += Math.max(0, this.tailFloor(L) - this.room.heightAt(L.x, L.z));
+        D.lerp(L, w);
+        if (raise > 0) D.y = Math.max(D.y, this.tailFloor(D) + TAIL_R[i] + raise * smoothstep(i / 5));
+      }
     }
   }
 
@@ -3808,7 +3881,7 @@ export class Cat {
       const near = this.room.heightAt(p.x + dx, p.z + dz);
       if (near > h && near - p.y < 0.05) h = near;
     }
-    return h;
+    return h > 0.03 && this.cloth ? Math.max(h, this.cloth(p.x, p.z)) : h;
   }
 
   /** 바닥에 닿은 꼬리가 한 마디에서 꺾이지 않게, 휨을 이웃 마디로 나눠 완만한 곡선으로 만든다 */

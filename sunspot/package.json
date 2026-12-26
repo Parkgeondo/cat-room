@@ -7,7 +7,7 @@
     "dev": "npm run build && vite ../docs --host 127.0.0.1",
     "build": "tsc --noEmit && node studio/miniature/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/desk.test.mjs tests/shop.test.mjs tests/assets.test.mjs tests/motion.test.mjs tests/roam.test.mjs tests/leaf.test.mjs tests/closeup.test.mjs tests/acts.test.mjs tests/petting.test.mjs tests/window.test.mjs"
+    "test": "node --test tests/desk.test.mjs tests/shop.test.mjs tests/assets.test.mjs tests/motion.test.mjs tests/roam.test.mjs tests/leaf.test.mjs tests/closeup.test.mjs tests/acts.test.mjs tests/petting.test.mjs tests/window.test.mjs tests/voice.test.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

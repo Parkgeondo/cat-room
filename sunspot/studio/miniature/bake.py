@@ -1,9 +1,10 @@
 # 앱이 쓰는 빛과 풍경을 Blender에서 뽑는다. 원본 Study.blend는 읽기만 하고 저장하지 않는다.
 # blender -b --factory-startup <Study.blend> -P bake.py -- [room] [view]   (비우면 모두)
-#   room  : room.glb, light.webp       움직이지 않는 빛을 입힌 방
+#   room  : room.glb, light.webp, shade.webp   움직이지 않는 빛을 입힌 방과, 옮길 수 있는 물건의 발밑 그늘
+#   shade : shade.webp 만 다시
 #   view  : view.webp, env.hdr         창밖 풍경, 반사에 쓰는 주변 환경
 # 반복해서 까는 질감(wood, linen, plaster)은 tile.py가 만든다.
-import bpy, sys, math, time
+import bpy, sys, math, time, json, subprocess
 import numpy as np
 from pathlib import Path
 from mathutils import Vector
@@ -97,6 +98,16 @@ MAP = ('Studio_', 'Window_Walnut', 'Window_Birch', 'Window_Oak', 'Library_Paper'
 CLOTH = ('Window_LinenDrape',)
 HANG = ('Vignettes_',)
 FULL = ('Window_Ivory', 'Vines_', 'Flowers_', 'Gallery_')
+# 앱에서 옮기거나 치울 수 있는 물건. 벽, 책상, 창턱, 커튼에는 이 물건들의 그늘을 굽지 않는다
+MOVE = ('Vines_', 'Vignettes_', 'Flowers_', 'Journal_', 'Notes_', 'Tea_')
+# 발밑 그늘을 따로 구울 물건: 놓인 곳의 가운데(앱의 x, z), 높이, 반너비와 반깊이. props.ts의 SHADE와 같아야 한다
+SHADE = (
+    ('Tea_', -.598, .138, 0., .17, .17),
+    ('Specs_', -.365, .400, 0., .17, .17),
+    ('Journal_', .045, .475, 0., .30, .24),
+    ('Flowers_', .335, -.400, 0., .17, .17),
+    ('Vines_', -.483, -.525, .1106, .075, .075),
+)
 SOLID = ('Flowers_Celadon',)  # 유약 반사가 필요해서 해와 함께 실시간으로 그린다
 
 
@@ -215,12 +226,86 @@ def fill_buried(me, light):
     return light
 
 
+def specs():
+    """안경은 앱에서 새로 빚은 모양(props.ts)을 쓴다. 그 모양을 그대로 가져온다. node 가 필요하다."""
+    out = subprocess.run(['node', str(HERE / 'specs.mjs')], capture_output=True, text=True, encoding='utf8', check=True).stdout
+    made = []
+    for part, c in json.loads(out).items():
+        p, i = c['P'], c['I']
+        me = bpy.data.meshes.new('Specs_' + part)
+        me.from_pydata([(p[k], -p[k + 2], p[k + 1]) for k in range(0, len(p), 3)], [], [tuple(i[k:k + 3]) for k in range(0, len(i), 3)])
+        me.materials.append(bpy.data.materials['Atelier_Brass' if part == 'wire' else 'Atelier_Walnut'])
+        o = bpy.data.objects.new(me.name, me)
+        sc.collection.objects.link(o)
+        made.append(o)
+    return made
+
+
+def foot_shade(movers):
+    """물건이 놓였을 때와 없을 때의 빛을 견주어 발밑 그늘만 뽑는다. 물건을 옮기면 그늘도 따라간다."""
+    new = specs()
+    movers = movers + new
+    n = 128
+    out = np.ones((n, n * len(SHADE), 3), np.float32)
+    m = bpy.data.materials.new('Shade')
+    m.use_nodes = True
+    for k, (name, x, z, y, w, d) in enumerate(SHADE):
+        me = bpy.data.meshes.new('Shade')
+        me.from_pydata([(x - w, -z - d, y + .0006), (x + w, -z - d, y + .0006), (x + w, -z + d, y + .0006), (x - w, -z + d, y + .0006)], [], [(0, 1, 2, 3)])
+        me.uv_layers.new(name='UV').data.foreach_set('uv', [0, 0, 1, 0, 1, 1, 0, 1])
+        me.materials.append(m)
+        o = bpy.data.objects.new('Shade', me)
+        sc.collection.objects.link(o)
+        got = []
+        for show in (False, True):
+            for q in movers:
+                q.hide_render = not (show and q.name.startswith(name))
+            total = np.zeros((n, n, 3), np.float32)
+            for sun, others, passes in ((False, True, {'DIRECT', 'INDIRECT'}), (True, False, {'INDIRECT'})):
+                im = blank('s', n, n)
+                aim(o, im)
+                lights(sun, others)
+                bake('DIFFUSE', passes, 1500)
+                total += read(im)
+            got.append(total)
+        # 가장자리로 갈수록 그늘을 거두어 네모난 자국이 남지 않게 한다
+        u = np.abs(np.linspace(-1, 1, n))
+        edge = np.clip((1 - np.maximum(u[None, :], u[:, None])) / .30, 0, 1)[..., None]
+        edge = edge * edge * (3 - 2 * edge)
+        ratio = np.clip(got[1] / np.maximum(got[0], 1e-4), 0, 1)
+        # 방석 밑처럼 물건이 없어도 빛이 들지 않던 곳은 그늘이 아니다. 옮긴 자리에 검은 선으로 따라오지 않게 비운다
+        bare = got[0].mean(2)
+        ratio[bare < .05 * np.median(bare)] = 1
+        ratio = blur_once(blur_once(ratio))
+        out[:, k * n:(k + 1) * n] = 1 - (1 - ratio) * edge
+        print('그늘', name, out[:, k * n:(k + 1) * n].min().round(3))
+        bpy.data.objects.remove(o, do_unlink=True)
+    for o in new:
+        bpy.data.objects.remove(o, do_unlink=True)
+    save('shade', out, 92)
+
+
+def shade():
+    seen = {o.name: o.hide_render for o in sc.objects}
+    movers = [o for o in sc.objects if o.type == 'MESH' and group_of(o.name) not in ('Lit_Map', 'Full_Map') and o.name.startswith(MOVE)]
+    for o in movers:
+        o.hide_render = True
+    foot_shade(movers)
+    # 뒤이어 다른 것을 구울 수 있게 물건과 등을 원래대로 켠다
+    for o in movers:
+        o.hide_render = seen[o.name]
+    lights(True, True)
+
+
 def room():
     groups = {}
     for o in [o for o in sc.objects if o.type == 'MESH']:
         o.data = o.data.copy()
         groups.setdefault(group_of(o.name), []).append(o)
-    made = {k: join(v, k) for k, v in groups.items()}
+    made = {k: join(groups.pop(k), k) for k in ('Lit_Map', 'Full_Map')}
+    movers = [o for v in groups.values() for o in v if o.name.startswith(MOVE)]
+    for o in movers:
+        o.hide_render = True
     size = 2048
 
     # 한 장에 담을 펼친 면. 벽과 커튼을 같이 펼친 뒤 다시 나눈다.
@@ -261,6 +346,10 @@ def room():
     # 부드러운 벽에 네모 얼룩과 띠가 보이지 않게, 잔 흔들림을 섞어 좋은 품질로 저장한다
     light = encode(atlas) + np.where(atlas > 0, (np.random.default_rng(1).random(atlas.shape) - .5) / 255, 0)
     save('light', light, 97)
+    foot_shade(movers)
+    for o in movers:
+        o.hide_render = False
+    made.update({k: join(v, k) for k, v in groups.items()})
 
     for name in ('Lit_Vertex', 'Full_Vertex', 'Full_Hanging'):
         o = made[name]
@@ -373,6 +462,7 @@ def view():
     print('저장 view', (HERE / 'view.webp').stat().st_size, 'env', (HERE / 'env.hdr').stat().st_size)
 
 
-for j, f in (('room', room), ('view', view)):
-    if j in jobs:
+for j, f in (('room', room), ('shade', shade), ('view', view)):
+    # 방을 구울 때 그늘도 함께 굽는다
+    if j in jobs and not (j == 'shade' and 'room' in jobs):
         f()

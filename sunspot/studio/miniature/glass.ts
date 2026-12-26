@@ -34,16 +34,16 @@ void main(){
  vec3 away=reflect(eye,normalize(vec3(wave,1.)));
  // 방 안의 밝은 벽과 등이 비친, 비스듬한 띠. 화면을 돌리면 따라 움직인다
  float s=(vAt.x*.86-vAt.y*.52)*3.1+away.x*2.2-away.y*1.4+vPane*2.7,band=fract(s*.42);
- float sheen=smoothstep(.10,.22,band)*smoothstep(.52,.36,band)+.55*smoothstep(.58,.62,band)*smoothstep(.70,.66,band);
+ float sheen=smoothstep(.10,.22,band)*(1.-smoothstep(.36,.52,band))+.55*smoothstep(.58,.62,band)*(1.-smoothstep(.66,.70,band));
  sheen*=.55+.45*smoothstep(0.,vSize.y,vAt.y);
  float glance=.35+.65*pow(1.-abs(eye.z),2.);
  vec2 d=min(vAt,vSize-vAt);float e=min(d.x,d.y);
  // 창틀 가까이에서 보이는 유리의 두께
- float edge=.55*exp(-e/.012)+smoothstep(.0035,.0,abs(e-.011))*.45;
+ float edge=.55*exp(-e/.012)+(1.-smoothstep(.0,.0035,abs(e-.011)))*.45;
  // 아래 구석부터 자란 성에
  vec2 q=vAt+(vec2(n(vAt*38.),n(vAt*38.+9.))-.5)*.030;
  float corner=length(vec2(min(q.x,vSize.x-q.x),q.y*1.15)),grow=.085+.05*n(vec2(vAt.x*9.,vPane*40.));
- float fern=n(vAt*vec2(120.,60.)+q*260.)*.55+n(vAt*300.)*.45,ice=smoothstep(grow,grow*.15,corner);
+ float fern=n(vAt*vec2(120.,60.)+q*260.)*.55+n(vAt*300.)*.45,ice=1.-smoothstep(grow*.15,grow,corner);
  float frost=ice*(.35+.65*smoothstep(.30,.72,fern+ice*.25));
  vec3 pale=vec3(.80,.93,.95),warm=vec3(1.,.95,.86),white=vec3(.93,.97,1.);
  float a=uLook.w,b=uLook.x*sheen*glance,c=uLook.y*edge,f=uLook.z*frost;

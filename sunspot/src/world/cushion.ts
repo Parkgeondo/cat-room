@@ -34,7 +34,7 @@ export class Cushion{
  /** 테두리를 고르게 나눈 점과, 그 자리까지의 둘레 길이 */
  private rim:{x:number;z:number;s:number}[]=[];
  private nx:number;private nz:number;
- private rest:Float32Array;private low:Float32Array;private dent:Float32Array;private dark:Float32Array;private wide:Float32Array;
+ private rest:Float32Array;private low:Float32Array;private dent:Float32Array;private dark:Float32Array;private wide:Float32Array;private veil:Float32Array;private far:Float32Array;
  private base!:Float32Array;private face!:Float32Array;private glow?:Float32Array;
  /** 점마다 눌림을 따르는 정도와 잔주름의 기울기 */
  private follow!:Float32Array;private fold!:Float32Array;
@@ -48,9 +48,9 @@ export class Cushion{
   this.a=spot.w/2-.006;this.b=spot.d/2-.006;
   this.nx=Math.ceil(spot.w/CELL)+3;this.nz=Math.ceil(spot.d/CELL)+3;
   const n=this.nx*this.nz;
-  this.rest=new Float32Array(n);this.low=new Float32Array(n);this.dent=new Float32Array(n);this.dark=new Float32Array(n);this.wide=new Float32Array(n);this.dent0=new Float32Array(n);this.dark0=new Float32Array(n);this.moved=new Uint8Array(n);
+  this.rest=new Float32Array(n);this.low=new Float32Array(n);this.dent=new Float32Array(n);this.dark=new Float32Array(n);this.wide=new Float32Array(n);this.veil=new Float32Array(n);this.far=new Float32Array(n);this.dent0=new Float32Array(n);this.dark0=new Float32Array(n);this.moved=new Uint8Array(n);
   this.outline();
-  for(let j=0;j<this.nz;j++)for(let i=0;i<this.nx;i++)this.rest[j*this.nx+i]=this.height(this.gx(i),this.gz(j));
+  for(let j=0;j<this.nz;j++)for(let i=0;i<this.nx;i++){this.rest[j*this.nx+i]=this.height(this.gx(i),this.gz(j));this.far[j*this.nx+i]=this.reach(this.gx(i),this.gz(j))}
   this.sew();this.twist();
  }
  private gx(i:number){return (i-(this.nx-1)/2)*CELL}
@@ -132,23 +132,28 @@ export class Cushion{
   this.cord.setAttribute('color',new T.BufferAttribute(K,3));
   this.busy=true;
  }
+ /** 칸에 적어 둔 값을 칸 사이에서 고르게 잇는다. 칸 밖이면 undefined */
+ private between(f:(k:number)=>number,u:number,v:number){
+  const a=Math.floor(u),b=Math.floor(v);if(a<0||b<0||a>this.nx-2||b>this.nz-2)return;
+  const k=b*this.nx+a,s=u-a,t=v-b;return (f(k)*(1-s)+f(k+1)*s)*(1-t)+(f(k+this.nx)*(1-s)+f(k+this.nx+1)*s)*t;
+ }
  /** 이번 칸에 닿은 살갗을 비운다 */
- clear(){if(this.near)this.low.fill(9);this.near=false;this.hit=[999,999,-1,-1]}
- /** 살갗의 점 하나 */
- touch(x:number,y:number,z:number){
+ clear(){if(this.near){this.low.fill(9);this.veil.fill(9)}this.near=false;this.hit=[999,999,-1,-1]}
+ /** 살갗의 점 하나. 꼬리처럼 가볍게 얹힌 것(light)과 방석 옆의 바닥에 있는 것은 그늘만 지고 천을 누르지 않는다 */
+ touch(x:number,y:number,z:number,light=false){
   x-=this.spot.x;z-=this.spot.z;
   const u=x/CELL+(this.nx-1)/2,v=z/CELL+(this.nz-1)/2,i=Math.round(u),j=Math.round(v);
   if(i<-2||j<-2||i>this.nx+1||j>this.nz+1||y>TOP+CROWN+.09)return;
-  if(!this.near){this.low.fill(9);this.near=true}
-  const q=this.hit;if(i<q[0])q[0]=i;if(j<q[1])q[1]=j;if(i>q[2])q[2]=i;if(j>q[3])q[3]=j;
+  if(!this.near){this.low.fill(9);this.veil.fill(9);this.near=true}
+  const q=this.hit,to=light||(this.between(k=>this.far[k],u,v)??9)>1?this.veil:this.low;if(i<q[0])q[0]=i;if(j<q[1])q[1]=j;if(i>q[2])q[2]=i;if(j>q[3])q[3]=j;
   for(let b=Math.max(0,j-2);b<=Math.min(this.nz-1,j+2);b++)for(let a=Math.max(0,i-2);a<=Math.min(this.nx-1,i+2);a++){
-   const h=y+((a-u)**2+(b-v)**2)*CELL*CELL*14,k=b*this.nx+a;if(h<this.low[k])this.low[k]=h;
+   const h=y+((a-u)**2+(b-v)**2)*CELL*CELL*14,k=b*this.nx+a;if(h<to[k])to[k]=h;
   }
  }
  /** 눌림과 그늘을 한 칸 나아가게 하고 천의 모양을 고친다 */
  update(dt:number){
   if(!this.near&&!this.busy)return;
-  const {nx,nz,rest,low,dent,dark,wide,near,hit,left}=this,up=1-Math.exp(-dt/RISE/2),soft=1-Math.exp(-dt*16);
+  const {nx,nz,rest,low,dent,dark,wide,veil,near,hit,left}=this,up=1-Math.exp(-dt/RISE/2),soft=1-Math.exp(-dt*16);
   // 눌린 자리와 그 둘레만 셈한다
   const x0=Math.max(1,Math.min(hit[0],left[0])-9),z0=Math.max(1,Math.min(hit[1],left[1])-9),x1=Math.min(nx-2,Math.max(hit[2],left[2])+9),z1=Math.min(nz-2,Math.max(hit[3],left[3])+9);
   let most=0,shade=0;
@@ -157,7 +162,7 @@ export class Cushion{
    // 닿은 곳은 바로 눌리고, 둘레는 천에 당겨 내려가며, 비키면 천천히 부푼다
    dent[k]=c>e?c:e;
   }
-  for(let j=z0;j<=z1;j++)for(let i=x0,k=j*nx+x0;i<=x1;i++,k++){const gap=near?low[k]-rest[k]+dent[k]:1;wide[k]=gap>.12?0:.9*Math.exp(-Math.max(0,gap)/SHADE)}
+  for(let j=z0;j<=z1;j++)for(let i=x0,k=j*nx+x0;i<=x1;i++,k++){const gap=near?Math.min(low[k],veil[k])-rest[k]+dent[k]:1;wide[k]=gap>.12?0:.9*Math.exp(-Math.max(0,gap)/SHADE)}
   for(let n=0;n<2;n++)for(let j=z0;j<=z1;j++)for(let i=x0,k=j*nx+x0;i<=x1;i++,k++)wide[k]=wide[k]*.36+(wide[k-1]+wide[k+1]+wide[k-nx]+wide[k+nx])*.16;
   let a=999,b=999,c=-1,d=-1;
   for(let j=z0;j<=z1;j++)for(let i=x0,k=j*nx+x0;i<=x1;i++,k++){
@@ -192,6 +197,11 @@ export class Cushion{
   }
   P.needsUpdate=N.needsUpdate=true;if(C)C.needsUpdate=true;
  }
+ /** 셈하는 칸으로 어림한 천 높이. at 보다 훨씬 빠르다. 방석 밖이면 0 */
+ top(x:number,z:number){
+  const u=(x-this.spot.x)/CELL+(this.nx-1)/2,v=(z-this.spot.z)/CELL+(this.nz-1)/2;
+  return (this.between(k=>this.far[k],u,v)??9)>1?0:this.between(k=>this.rest[k]-this.dent[k],u,v)!;
+ }
  /** 지금 이 자리의 천 높이 (방석 밖이면 0) */
  at(x:number,z:number){
   x-=this.spot.x;z-=this.spot.z;const r=this.reach(x,z);if(r>1)return 0;
@@ -204,7 +214,7 @@ export class Cushion{
 export const makeCushions=()=>beds.map((b,i)=>new Cushion({x:b.x,z:b.z,w:b.w,d:b.d},i+1));
 
 /** 한 뼈를 주로 따르는 살갗의 점들. mid 는 뼈가 쉬는 자리에서 잰 가운데, far 는 거기서 가장 먼 점까지 */
-type Patch={bone:number;mid:T.Vector3;far:number;at:Float32Array;bones:Uint16Array;weight:Float32Array;moves:{k:number;by:Float32Array}[]};
+type Patch={bone:number;light:boolean;mid:T.Vector3;far:number;at:Float32Array;bones:Uint16Array;weight:Float32Array;moves:{k:number;by:Float32Array}[]};
 /** 방석에 닿는지 보려고 고르게 뽑은 살갗의 점들 */
 export class Sole{
  private list:{mesh:T.SkinnedMesh;patches:Patch[];mats:Float32Array}[]=[];
@@ -225,18 +235,18 @@ export class Sole{
     pick.forEach((i,n)=>{p.fromBufferAttribute(P,i).toArray(at,n*3);box.expandByPoint(p);for(let c=0;c<4;c++){bones[n*4+c]=J.getComponent(i,c);weight[n*4+c]=W.getComponent(i,c)}});
     const mid=box.getCenter(new T.Vector3());let far=0;for(let n=0;n<pick.length;n++)far=Math.max(far,p.fromArray(at,n*3).distanceTo(mid));
     const moves=shapes.map((a,k)=>{const by=new Float32Array(pick.length*3);pick.forEach((i,n)=>by.set([a.getX(i),a.getY(i),a.getZ(i)],n*3));return {k,by}}).filter(m=>m.by.some(v=>Math.abs(v)>1e-5));
-    return {bone,mid,far,at,bones,weight,moves};
+    return {bone,light:/^tail_/.test(mesh.skeleton.bones[bone].name),mid,far,at,bones,weight,moves};
    });
    this.list.push({mesh,patches,mats:new Float32Array(mesh.skeleton.bones.length*12)});
   }
  }
  get size(){return this.list.reduce((n,l)=>n+l.patches.reduce((n,p)=>n+p.at.length/3,0),0)}
- /** 낮은 살갗의 자리를 하나씩 알려 준다 */
- each(top:number,tell:(x:number,y:number,z:number)=>void){
+ /** 낮은 살갗의 자리를 하나씩 알려 준다. light 는 꼬리의 살갗 */
+ each(top:number,tell:(x:number,y:number,z:number,light:boolean)=>void){
   for(const {mesh,patches,mats} of this.list){
    const skel=mesh.skeleton;
    skel.bones.forEach((b,i)=>{const e=this.m.multiplyMatrices(b.matrixWorld,skel.boneInverses[i]).elements;for(let r=0;r<3;r++)for(let c=0;c<4;c++)mats[i*12+r*4+c]=e[c*4+r]});
-   for(const {bone,mid,far,at,bones,weight,moves} of patches){
+   for(const {bone,light,mid,far,at,bones,weight,moves} of patches){
     const o=bone*12;
     // 관절에서 살이 당겨지는 몫까지 넉넉히 본다
     if(mats[o+4]*mid.x+mats[o+5]*mid.y+mats[o+6]*mid.z+mats[o+7]-far>top+.05)continue;
@@ -247,7 +257,7 @@ export class Sole{
      for(const {by,f} of live){x+=by[n*3]*f;y+=by[n*3+1]*f;z+=by[n*3+2]*f}
      let X=0,Y=0,Z=0;
      for(let c=0;c<4;c++){const w=weight[n*4+c];if(!w)continue;const m=bones[n*4+c]*12;X+=w*(mats[m]*x+mats[m+1]*y+mats[m+2]*z+mats[m+3]);Y+=w*(mats[m+4]*x+mats[m+5]*y+mats[m+6]*z+mats[m+7]);Z+=w*(mats[m+8]*x+mats[m+9]*y+mats[m+10]*z+mats[m+11])}
-     if(Y<top)tell(X,Y,Z);
+     if(Y<top)tell(X,Y,Z,light);
     }
    }
   }

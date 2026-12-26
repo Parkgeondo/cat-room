@@ -8,23 +8,36 @@ import SAVED from './tuning.json';
 
 /** 고개·귀 움직임 (Cat.headMotion / solveEars) */
 export const HEAD = {
-  /** 용수철 단단함 (rad/s): 쉴 때 / 걸을 때 — 클수록 빨리 돈다 */
-  stiffIdle: 13,
+  /** 볼 곳을 옮기는 데 걸리는 때 (초): 아무리 조금이라도 + 1rad 마다 */
+  moveMin: 0.24,
+  movePer: 0.36,
+  /** 볼 곳이 이보다 빨리(rad/s) 바뀌면 새로 볼 곳이 생긴 것으로 본다 */
+  jump: 3.5,
+  /** 움직임의 꺾인 곳을 둥글리는 용수철 (rad/s) */
+  follow: 30,
+  /** 걸을 때 볼 곳을 따라가는 용수철과 감쇠비 (1 = 안 지나침) */
   stiffWalk: 16,
-  /** 감쇠비 — 작을수록 많이 지나쳤다 돌아온다 (1 = 안 지나침) */
-  damping: 0.62,
+  dampWalk: 0.62,
+  /** 이보다 크게(rad) 돌 때는 조금 모자라게 갔다가 마저 간다 */
+  shortAbove: 0.45,
+  /** 크게 돌 때 코끝을 숙였다 드는 정도 (rad) */
+  arc: 0.09,
+  /** 목이 머리를 따라오는 빠르기 (1/초) */
+  neckFollow: 9,
+  /** 돌린 만큼, 도는 빠르기만큼 정수리가 기우는 몫 */
+  lean: 0.13,
+  sway: 0.03,
+  /** 크게 돌 때 눈을 깜빡일 확률 */
+  blinkChance: 0.5,
+  /** 보는 동안 눈길을 옮기는 폭 (rad) */
+  micro: 0.045,
   /** 최대 고개 속도 (rad/s) */
   maxSpeed: 4.5,
   /** 새로 볼 곳이 생기면 고개가 출발하기까지 (초): 최소 + 무작위 */
   delayMin: 0.1,
   delayRand: 0.08,
-  /** 이보다 크게(rad) 돌아야 하면 나눠 돈다, 첫 번에 도는 비율, 쉬는 시간 */
-  splitAbove: 1.0,
-  splitFrac: 0.55,
-  pauseMin: 0.1,
-  pauseRand: 0.15,
   /** 멈춰 있을 때 작은 흔들림 배율 (0 = 없음) */
-  wobble: 1,
+  wobble: 0.5,
   /** 갸웃: 확률, 각도(rad) 최소 + 무작위 */
   tiltChance: 0.3,
   tiltMin: 0.17,

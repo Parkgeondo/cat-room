@@ -18,10 +18,11 @@ before(()=>{
  raw=readFileSync(out);
 });
 
+/** 큰 파일은 여러 조각으로 나뉘어 있다. 이어지는 조각은 data-more 로 찾는다 */
 function extract(id){
- const m=html.match(new RegExp(`<script id="${id}"[^>]*>([^<]*)</script>`));
- assert.ok(m,`스크립트 #${id} 없음`);
- return Buffer.from(m[1],'base64');
+ const parts=[...html.matchAll(new RegExp(`<script (?:id="${id}"|type="application/octet-stream" data-more="${id}")[^>]*>([^<]*)</script>`,'g'))];
+ assert.ok(parts.length&&parts[0][0].includes(`id="${id}"`),`스크립트 #${id} 없음`);
+ return Buffer.from(parts.map(m=>m[1]).join(''),'base64');
 }
 
 test('HTML 용량과 남은 자리표시자 확인',()=>{
@@ -31,6 +32,12 @@ test('HTML 용량과 남은 자리표시자 확인',()=>{
  }
 });
 
+test('여는 화면은 큰 파일보다 먼저 나오고, 막대는 줄지 않고 고르게 찬다',()=>{
+ const steps=[...html.matchAll(/<script>ready\(([\d.]+)\)<\/script>/g)],at=steps.map(m=>Number(m[1]));
+ assert.ok(html.indexOf('id="loading"')<html.indexOf('id="atelier"')&&html.indexOf('function ready(')<steps[0].index);
+ assert.ok(at.length>=15&&at.at(-1)<=.7,at.join());
+ for(let i=1;i<at.length;i++)assert.ok(at[i]>=at[i-1]&&at[i]-at[i-1]<.08,`${at[i-1]} 다음 ${at[i]}`);
+});
 test('모든 자산 바이트 일치',()=>{
  const pairs=[
   ['model','studio/linden/cat.glb'],

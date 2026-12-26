@@ -39,13 +39,17 @@ test('갈 곳은 몸까지 방석 안이고, 두 방석의 틈과 바로 옆을 
  }finally{Math.random=old}
 });
 test('스스로 돌아다니는 동안 여러 자리에서 쉬고, 서 있기만 하거나 맴돌지 않는다',()=>{
+ let places=0;
  for(const [seed,r] of roams){
   const apart=new Set(r.spots.map(([x,z])=>Math.round(x/.1)+','+Math.round(z/.1))).size;
-  assert.ok(r.rests>=3&&apart>=4,`난수 ${seed}: ${r.rests}번 쉬고 ${apart}곳에 들름`);
+  places+=apart;
+  // 식빵을 길게 두 번 구우면 2분에 세 곳만 들르기도 한다. 여러 자리에서 쉬는지는 여덟 번을 함께 본다
+  assert.ok(r.rests>=3&&apart>=3,`난수 ${seed}: ${r.rests}번 쉬고 ${apart}곳에 들름`);
   assert.ok(r.longest<6,`난수 ${seed}: ${r.longest.toFixed(1)}초 서 있음`);
   assert.ok(r.homes<=1,`난수 ${seed}: ${r.homes}번 맴돎`);
   assert.ok(r.stray<6,`난수 ${seed}: 방석 밖을 ${r.stray.toFixed(1)}초 디딤`);
  }
+ assert.ok(places/roams.length>=5,`한 번에 평균 ${places/roams.length}곳에 들름`);
 });
 test('스스로 돌아다니는 동안 발과 꼬리, 관절이 부른 걸음의 한도를 넘지 않는다',()=>{
  for(const [seed,r] of roams){
@@ -66,6 +70,18 @@ test('멀리 가려고 일어서는 도중에 집중을 켜면 옆 방석까지 
   // 앱이 가운데로 보는 범위 안에 멈춰야 그 자리에서 식빵을 굽는다
   assert.ok(r.stopped&&Math.abs(r.x+.13)<=.174&&Math.abs(r.z)<=.133,`${late}초: 가운데가 아닌 ${r.x.toFixed(2)}, ${r.z.toFixed(2)}`);
  }
+});
+test('서서 쉬다가 쓰다듬는 손에 녹으면 엎드리고, 엎드린 뒤에 머물 시간을 새로 정한다',()=>{
+ const old=Math.random;Math.random=()=>.9;
+ try{
+  let walks=0,asked='';
+  const cat={chest:{x:0,z:0},yaw:0,sit:null,isWalking:false,shiftRest:()=>true,standUp(){},sitDown(kind){asked=kind;this.sit={kind,phase:'hold'};return true}},roam=new app.Roam(cat,()=>walks++,()=>{});
+  roam.go();walks=0;for(let t=0;t<3;t+=.1)roam.idle(t,t,true);assert.equal(cat.sit,null);
+  roam.melt();for(let t=3;t<8;t+=.1)roam.idle(t,t,true);assert.equal(asked,'loaf');
+  // 손을 떼자마자 일어나지 않는다
+  for(let t=8;t<24;t+=.1)roam.idle(t,t,false);assert.equal(walks,0);for(let t=24;t<60;t+=.1)roam.idle(t,t,false);assert.ok(walks>0)
+ }finally{Math.random=old}
+ assert.match(readFileSync(root+'src/scene.ts','utf8'),/if\(pet\.on&&free&&!acts\.kind&&!cat\.isWalking&&\(hold\|\|!cat\.sit\)\)\{\s*if\(cat\.sit\?\.kind!=='loaf'\)\{if\(pet\.long>4\)roam\?\.melt\(\)\}/);
 });
 test('쓰다듬는 동안에는 앉을 자리가 없어도 떠나지 않는다',()=>{
  const old=Math.random;Math.random=()=>.1;

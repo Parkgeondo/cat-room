@@ -14,6 +14,8 @@ const FRONT=.46,NAPE=-.85,SIDE=.70;
 const STROKE=1.35,DOWN=.68;
 /** 몸을 저절로 쓰다듬을 때 누른 자리에서 앞뒤로 가는 거리 (m) */
 const AHEAD=.045,BEHIND=-.10;
+/** 배를 누른 채 이보다 작게 움직인 것은 떨림으로 본다 (rad) */
+const TREMBLE=.006;
 /** 이만큼 가까이 누르면 머리를 만진 것으로 본다 (m) */
 const REACH=.078;
 const V=T.Vector3,{clamp,lerp,smoothstep,damp}=T.MathUtils;
@@ -52,25 +54,53 @@ export class Petting{
  long=0;
  constructor(private cat:Cat,mesh?:T.SkinnedMesh,private acts?:Acts){if(mesh)this.pelt=new Pelt(cat.skel,mesh)}
  /** 호두를 가리키는지 */
- touches(ray:T.Ray){return this.facing(ray)||!!this.pelt?.pick(ray)}
+ touches(ray:T.Ray){return this.reach(ray)<Infinity}
+ /** 가리킨 자리까지의 거리. 호두를 벗어났으면 Infinity */
+ reach(ray:T.Ray){
+  const skin=this.pelt?.pick(ray),face=this.facing(ray)?this.mid.distanceTo(ray.origin)-this.size:Infinity;
+  return Math.min(face,skin?skin.bone.localToWorld(skin.at.clone()).distanceTo(ray.origin):Infinity);
+ }
  private facing(ray:T.Ray){
   this.place(0,0,0);
   return ray.distanceToPoint(this.mid)<REACH*this.size/.055;
  }
  /** 누르고 있는 동안. 손이 ray 를 따라다닌다 */
  press(ray:T.Ray){
+  // 붙잡힌 손은 놓아줄 때까지 배에 있다
+  if(this.acts?.hold)return;
   const fresh=this.shown<.05;
-  this.begin();this.ray=ray.clone();this.still=0;this.times=Infinity;this.zone='head';this.find(this.ray);
+  this.begin();this.held_=0;this.brief=this.moved=false;this.ray=ray.clone();this.still=0;this.times=Infinity;this.zone='head';this.find(this.ray);
   this.start=this.spot;
-  if(fresh){this.body=this.zone==='head'?0:1;if(this.spot)this.follow(1)}
+  if(fresh){this.body=this.zone==='head'?0:1;if(this.spot)this.follow(1)}else if(this.zone!=='head')this.leave();
  }
- drag(ray:T.Ray){if(!this.on||!this.ray)return;this.ray.copy(ray);this.still=0}
+ drag(ray:T.Ray){
+  if(!this.on||!this.ray)return;this.still=0;
+  // 배에 가만히 댄 손가락의 작은 떨림은 끈 것으로 보지 않는다
+  if(this.zone==='belly'&&this.ray.direction.angleTo(ray.direction)<TREMBLE)return;
+  this.ray.copy(ray);this.moved=true;
+ }
  /** 톡 눌렀을 때. 저절로 times 번 쓰다듬는다 */
- pat(times=2,here=false){this.begin();if(!here){if(this.shown<.05)this.body=0;this.zone='head'}this.ray=null;this.still=9;this.t=0;this.times=times}
- private begin(){if(!this.on&&this.shown<.05){this.front=FRONT;this.left=0;this.lift=.05}this.on=true;this.t=0}
+ pat(times=2,here=false){if(this.acts?.hold)return;this.begin();if(!here){if(this.shown<.05)this.body=0;this.zone='head'}this.ray=null;this.still=9;this.t=0;this.times=times}
+ private begin(){this.loose=false;if(!this.on&&this.shown<.05){this.front=FRONT;this.left=0;this.lift=.05}this.on=true;this.t=0}
  /** 누른 지 얼마 안 되어 뗐으면 두 번 쓰다듬고 간다 */
- release(){if(!this.on)return;if(this.held_<.28&&this.zone!=='belly')this.pat(2,true);else this.stop()}
- stop(){this.on=false;this.ray=null;this.long=0;this.acts?.free()}
+ release(){
+  if(!this.on)return;
+  // 붙잡혀 있으면 호두가 조금 더 차다가 놓아줄 때까지 손을 둔다. 배를 톡 만졌을 때도 손이 닿기를 기다려 붙잡힌다
+  if(this.acts?.hold){this.acts.free();this.loose=true;return}
+  if(this.held_<.28&&this.zone==='belly'){this.brief=true;return}
+  if(this.held_<.28&&this.zone!=='belly')this.pat(2,true);else this.stop();
+ }
+ stop(){this.on=this.brief=this.loose=false;this.ray=null;this.long=0;this.acts?.drop()}
+ /** 호두가 방에서 사라질 때. 손과 덧씌운 자세를 바로 거둔다 */
+ clear(){
+  this.before();this.stop();this.shown=this.sway=this.rump=this.body=this.held_=0;this.lift=.05;this.lean.set(0,0,0);this.cat.petted=0;
+ }
+ /** 배를 톡 만지고 손을 뗐다 */
+ private brief=false;
+ /** 붙잡힌 채 손을 뗐다. 호두가 놓아주면 바로 거둔다 */
+ private loose=false;
+ /** 누른 뒤나 지난 칸 뒤에 손가락을 끌었다 */
+ private moved=false;
  private held_=0;
  /** 머리에 닿은 정도 (0~1) */
  get touch(){return this.shown*(1-smoothstep(this.lift,.004,.03))}
@@ -79,7 +109,7 @@ export class Petting{
   const hit=this.pelt?.pick(ray,this.zone==='head'?.012:.10)??null;
   if(!hit||hit.head){if(this.zone==='head'||hit?.head)this.zone='head';return}
   this.spot=hit;
-  this.zone=hit.belly&&this.acts?.kind==='belly'&&this.acts.roll>.9?'belly':'body';
+  this.zone=hit.belly&&this.acts?.bare?'belly':'body';
  }
  /** 손을 몸에서 닿을 자리로 옮긴다 */
  private follow(k:number){
@@ -87,6 +117,8 @@ export class Petting{
   this.bodyAt.lerp(bone.localToWorld(at.clone()),k);
   this.bodyOut.lerp(out.clone().applyQuaternion(bone.getWorldQuaternion(new T.Quaternion())),k).normalize();
  }
+ /** 머리에서 몸으로 넘어갈 때 손이 지금 있는 자리에서 떠나게 한다. 몸에서 막 돌아오던 손은 그 자리를 이미 따라가고 있다 */
+ private leave(){if(this.body<.02){this.place(this.front,this.left,0);this.bodyAt.copy(this.at);this.bodyOut.copy(this.out)}}
  /** 누른 자리를 지나 머리에서 꼬리 쪽으로 쓸어내린다. s 는 누른 자리에서 앞으로 간 거리 */
  private sweep(s:number){
   if(!this.start||!this.pelt)return;
@@ -124,18 +156,23 @@ export class Petting{
   if(this.hip){this.cat.skel.bone('pelvis').position.copy(this.hip);this.hip=null}
  }
  after(dt:number){
+  if(this.loose&&!this.acts?.hold)this.stop();
   this.held_=this.on?this.held_+dt:0;
-  this.shown=damp(this.shown,this.on?1:0,this.on?11:7,dt);
+  this.shown=damp(this.shown,this.on?1:0,this.on?11:7,dt);this.cat.petted=this.on?1:0;
   if(this.shown<.002&&!this.on){this.shown=0;if(this.lean.lengthSq()<1e-8&&Math.abs(this.sway)+this.rump<1e-4)return}
   let front=this.front,left=this.left,lift=this.on?0:.05,quick=14;
   this.still+=dt;
-  if(this.on&&this.ray&&this.still<.7){
-   this.find(this.ray);this.t=0;
+  const caught=!!this.acts?.hold,from=this.zone;
+  // 붙잡힌 동안에는 손을 끌어도 배에 그대로 있다
+  if(this.on&&caught)this.t=0;
+  else if(this.on&&this.ray&&this.still<.7&&!this.brief){
+   // 배를 가만히 누르고 있으면 숨과 뒤척임에 몸이 움직여도 처음 누른 살갗에 댄다
+   if(this.zone!=='belly'||this.moved)this.find(this.ray);this.moved=false;this.t=0;
    if(this.zone==='head')({front,left}=this.aim(this.ray));else this.start=this.spot;
   }else if(this.on&&this.zone==='belly')this.t=0;
   else if(this.on){
    // 가만히 대고 있거나 톡 눌렀으면 이마에서 뒷덜미로 쓰다듬고, 손을 들어 앞으로 돌아온다
-   this.t+=dt;
+   this.t+=dt;quick=14*clamp(.2+this.t/.4,0,1); // 끌던 손이 멎고 저절로 쓰다듬기 시작할 때 손이 훌쩍 뛰지 않는다
    if(this.t/STROKE>=this.times)this.stop();
    const u=(this.t/STROKE)%1,go=smoothstep(u,0,DOWN),back=smoothstep(u,DOWN,1);
    front=lerp(FRONT-.1,NAPE+.15,go*(1-back));if(this.zone==='body')this.sweep(lerp(AHEAD,BEHIND,go*(1-back)));
@@ -143,12 +180,15 @@ export class Petting{
   }
   const k=1-Math.exp(-quick*dt);
   this.front+=(front-this.front)*k;this.left+=(left-this.left)*k;this.lift+=(lift-this.lift)*(1-Math.exp(-(this.on?9:7)*dt));
-  const caught=!!this.acts?.hold;
+  // 머리에서 몸으로 넘어갈 때는 손이 지금 있는 자리에서 떠난다
+  if(from==='head'&&this.zone!=='head')this.leave();
   this.body=damp(this.body,this.zone==='head'?0:1,10,dt);
   if(this.spot)this.follow(1-Math.exp(-(caught?0:16)*dt));
-  // 배에 닿으면 붙잡힌다. 호두가 놓아주면 손을 거둔다
+  // 손이 배에 다 와서 닿으면 붙잡힌다. 호두가 놓아주거나 몸을 일으키면 손을 거둔다
   if(this.on&&this.zone==='belly'&&this.acts){
-   if(this.touch>.6&&!caught&&!this.acts.grab(this.bodyAt))this.stop();
+   const there=this.body>.97&&this.spot!.bone.localToWorld(this.spot!.at.clone()).distanceTo(this.bodyAt)<.02;
+   if(this.brief&&!caught&&!this.acts.bare||this.touch>.6&&there&&!caught&&!this.acts.grab(this.bodyAt))this.stop();
+   else if(this.brief&&this.acts.hold){this.brief=false;this.loose=true;this.acts.free()}
   }
   if(this.acts?.hold)this.bodyAt.copy(this.acts.hold);
   this.body<.5||(this.long+=this.on&&this.zone==='body'?dt:0);if(this.on&&this.zone==='head')this.long+=dt;

@@ -5,6 +5,9 @@ import {bonesFromJson} from '../src/cat/modelCat';
 import rig from '../src/cat/rig_tabby.json';
 import {Vector3} from 'three';
 import {Timer} from '../src/timer';
+import {Roam,homeSpot} from '../src/cat/roam';
+import {clearAisle,DOOR} from '../src/world/things';
+import {seeded} from './check';
 const room=new Room(),nav=new NavGrid(room);
 const cat=new Cat(room,nav,{defs:bonesFromJson(rig),probeScale:1.5,clips:true});
 cat.clipWalk=true;
@@ -29,6 +32,28 @@ export function away(){
  go(.54,.10,false);go(-.275,.017,true);
 }
 export {Timer};
-export {Book,wares,slots,BONUS,LEAST} from '../src/book';
+export {Book,wares,olds,slots,BONUS,LEAST} from '../src/book';
 export {seeded} from './check';
-export {SPOTS} from '../src/world/things';
+/** 앱과 같은 길로 돌아다니다가 나가고 들어오는 동안 발과 몸이 지나간 곳: [x, z, 반지름, 발인지] */
+export function outing(seed:number,times:number){
+ const old=Math.random;Math.random=seeded(seed);
+ try{
+  const grid=new NavGrid(room);clearAisle(grid);
+  const cat=new Cat(room,grid,{defs:bonesFromJson(rig),probeScale:1.5,clips:true}),root=cat.skel.root.position,trace:[number,number,number,boolean][]=[],v=new Vector3(),dt=1/60;cat.clipWalk=false;cat.placeAt(-.111,.018,.91);
+  let clock=0,still=0;
+  const walk=(x:number,z:number)=>{cat.setGoal(new Vector3(x,room.heightAt(x,z),z));still=0},home=()=>{const to=homeSpot(root,cat.yaw);walk(to.x,to.z)},roam=new Roam(cat,walk,home);
+  const bones=['hand','fingers','foot','toes'].flatMap(n=>[n+'_L',n+'_R']).concat('chest','pelvis').map((n,i)=>[cat.skel.bone(n),i<8] as const);
+  const step=()=>{cat.update(dt/2);cat.update(dt/2);for(const [b,paw] of bones){b.getWorldPosition(v);trace.push([v.x,v.z,paw?.018:.07,paw])}};
+  const go=()=>{for(let i=0;i<14/dt;i++){step();if(i>4&&!cat.sit&&!cat.isWalking)return}};
+  for(let n=0;n<times;n++){
+   for(const stop=clock+6+Math.random()*30;clock<stop;clock+=dt){step();roam.watch(true,dt);if(cat.isWalking)still=0;else roam.idle(clock,still+=dt,false)}
+   for(let k=0;k<4&&root.x>-1.02;k++){walk(-1.35,DOOR);go()}
+   if(root.x>-1.02)throw Error('나가지 못함 '+seed);
+   home();go();if(Math.abs(root.x+.13)>.3)throw Error('돌아오지 못함 '+seed);
+  }
+  return trace;
+ }finally{Math.random=old}
+}
+export {SPOTS,Things,BOARD,cords} from '../src/world/things';
+export {Store,TIMER,BOOK} from '../src/store';
+export * as three from 'three';

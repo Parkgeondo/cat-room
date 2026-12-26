@@ -1,3 +1,4 @@
+import {take} from '../../src/pack';
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
@@ -41,11 +42,9 @@ const WOOD=new Set(['Oak','Oak2','Oak3','Walnut','Birch']);
 const WOOD_OFF:Record<string,[number,number]>={Walnut:[.19,.47]};
 
 function readBytes(id:string,name:string){
- const el=document.getElementById(id);
- if(!el)throw new Error(`자산 ${name}을(를) 찾을 수 없습니다.`);
- const type=el.getAttribute('data-type')||'application/octet-stream';
- const raw=atob((el.textContent||'').trim());
- el.remove();
+ const type=document.getElementById(id)?.getAttribute('data-type')||'application/octet-stream',text=take(id);
+ if(text===null)throw new Error(`자산 ${name}을(를) 찾을 수 없습니다.`);
+ const raw=atob(text);
  const bytes=new Uint8Array(raw.length);
  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
  return {bytes,type};
@@ -123,9 +122,10 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
   return new GLTFLoader().parseAsync(bytes.buffer,'');
  };
 
- const [gltf,lightMap,wood,woodN,linen,linenN,plaster,plasterN,viewTex,rawEnv]=await Promise.all([
+ const [gltf,lightMap,foot,wood,woodN,linen,linenN,plaster,plasterN,viewTex,rawEnv]=await Promise.all([
   loadRoom(),
   loadTex('light'),
+  loadTex('shade'),
   loadTex('wood'),
   loadTex('wood_n'),
   loadTex('linen'),
@@ -143,6 +143,10 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
  lightMap.minFilter=T.LinearFilter;
  lightMap.magFilter=T.LinearFilter;
  lightMap.channel=0;
+
+ foot.colorSpace=T.NoColorSpace;
+ foot.generateMipmaps=false;
+ foot.minFilter=T.LinearFilter;
 
  const maxAniso=Math.min(8,renderer.capabilities.getMaxAnisotropy());
  for(const t of [wood,linen,plaster]){
@@ -169,9 +173,18 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
  const room=gltf.scene;
  scene.add(room);
  const cushions=makeCushions();
- const around=refresh(room,envMap,cushions);
+ const {around,olds}=refresh(room,envMap,cushions);
  scene.userData.cushions=cushions;
- scene.userData.things=new Things(scene,{env:envMap,gate:SUN_GATE_GLSL,lights:LIGHTS_BEGIN,sunDir:G.uSunDir,around:p=>around(p).map(c=>c.multiplyScalar(LIGHT_RANGE))},softShadow);
+ const things=new Things(scene,{
+  env:envMap,gate:SUN_GATE_GLSL,lights:LIGHTS_BEGIN,sunDir:G.uSunDir,around:p=>around(p).map(c=>c.multiplyScalar(LIGHT_RANGE)),
+  // SUN_GATE_GLSL 과 같은 셈
+  sun:p=>{
+   const t=Math.max((-.64-p.z)/SUN_DIR.z,0),x=.80-Math.abs(p.x+SUN_DIR.x*t+.95),y=.60-Math.abs(p.y+SUN_DIR.y*t-.62);
+   return T.MathUtils.smoothstep(x,0,.02)*T.MathUtils.smoothstep(y,0,.02);
+  },
+  bright:new T.Vector3(...SUN.color).multiplyScalar(SUN.power*.35/Math.PI),
+ },softShadow,olds,foot);
+ scene.userData.things=things;
  room.updateMatrixWorld(true);
 
  type Tile={map:T.Texture;normal:T.Texture;w?:number;h?:number;off?:[number,number]};
@@ -291,8 +304,8 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
  });
  for(const m of oldMats)m.dispose();
 
- // 매달린 잎의 월드 위치와 translation(.029,0,0)을 유지한 채 천장 고리로 묶는다.
- const hanging=room.getObjectByName('Full_Hanging');
+ // 창가에 건 고사리의 흔들리는 잎을 천장 고리로 묶는다.
+ const hanging=olds.fern.group.getObjectByName('Full_Hanging');
  let pivot:T.Group|null=null;
  if(hanging&&hanging.parent){
   pivot=new T.Group();
@@ -446,10 +459,14 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
  return (t:number)=>{
   motes.position.set(.02*Math.sin(t*.4),.04*Math.cos(t*.23),.015*Math.sin(t*.24));
   if(pivot)pivot.rotation.z=Math.sin(t*.82)*.0042;
+  const cup=things.moved('cup');
   for(let i=0;i<steam.length;i++){
    const f=(t*.24+i/6)%1;
    const s=steam[i];
+   s.visible=!!cup;
+   if(!cup)continue;
    s.position.set(-.589+.016*Math.sin(6*f+t*.88+i*.21),.112+.156*f,.14+.01*Math.cos(5*f+t));
+   s.position.add(cup);
    s.material.opacity=Math.sin(f*Math.PI)*.059;
    s.scale.set(.038+f*.032,.081,1);
   }

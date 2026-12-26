@@ -9,6 +9,8 @@ import type {Act} from '../src/cat/acts';
 import {Cat} from '../src/cat/cat';
 import {Habits} from '../src/cat/habits';
 import {Petting} from '../src/cat/petting';
+import {type Ears,Noises} from '../src/cat/noises';
+import type {Sound} from '../src/voice';
 import {bonesFromJson} from '../src/cat/modelCat';
 import {Roam,homeSpot,leaving} from '../src/cat/roam';
 import rig from '../src/cat/rig_tabby.json';
@@ -649,21 +651,24 @@ export function squash(glb:Uint8Array,pose:'sit'|'loaf',seed=1){
  const old=Math.random;Math.random=seeded(seed);
  try{
   const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true}),step=1/60,cushions=makeCushions();
-  cat.clipWalk=false;cat.placeAt(-.111,.018,.936);
+  cat.clipWalk=false;cat.placeAt(-.111,.018,.936);cat.tailRestSide=-1;cat.cloth=(x,z)=>Math.max(...cushions.map(c=>c.top(x,z)));
   const mesh=pelt(glb,cat.skel),sole=new Sole([mesh]),here=cushions[0],P=here.cloth.attributes.position,start=(P.array as Float32Array).slice();
-  let was=0,shake=0,finite=true,most=0;
+  let was=0,shake=0,finite=true,most=0,brush=0,clear=99,tremble=0;const tip=new Vector3(),tip0=new Vector3();
   const run=(t:number,still=false)=>{for(let k=0;k<t;k+=step){
    cat.update(step);cat.skel.root.updateMatrixWorld(true);
-   for(const c of cushions)c.clear();sole.each(.16,(x,y,z)=>{for(const c of cushions)c.touch(x,y,z)});for(const c of cushions)c.update(step);
+   for(const c of cushions)c.clear();sole.each(.16,(x,y,z,light)=>{for(const c of cushions)c.touch(x,y,z,light)});for(const c of cushions)c.update(step);
    most=Math.max(most,...cushions.map(c=>c.deepest));if(still)shake=Math.max(shake,Math.abs(here.deepest-was));was=here.deepest;
+   if(cat.sit?.phase==='enter')sole.each(.16,(x,y,z,light)=>{const h=light?Math.max(...cushions.map(c=>c.at(x,z))):0;if(h)brush=Math.max(brush,h-y)});
+   cat.skel.bone('tail_09').getWorldPosition(tip);if(cat.sit&&cat.tailRest>.2&&cat.tailRest<.7)clear=Math.min(clear,tip.y-Math.max(...cushions.map(c=>c.top(tip.x,tip.z))));if(still)tremble=Math.max(tremble,tip.distanceTo(tip0)/step);tip0.copy(tip);
   }};
   run(.5);cat.sitDown(pose);run(4);run(3,true);
-  const pressed=here.deepest;let sunk=0,near=9;
-  sole.each(.075,(x,y,z)=>{const h=here.at(x,z);if(!h)return;sunk=Math.max(sunk,h-y);near=Math.min(near,Math.abs(y-h))});
+  const pressed=here.deepest;let sunk=0,near=9,under=0,laid=0,tails=0,dip=0;const hip=cat.skel.bone('pelvis').getWorldPosition(new Vector3());
+  sole.each(.16,(x,y,z,light)=>{const h=light?here.at(x,z):0;if(!h)return;tails++;under=Math.max(under,h-y);if(Math.hypot(x-hip.x,z-hip.z)>.17)dip=Math.max(dip,here.height(x-here.spot.x,z-here.spot.z)-h);if(Math.abs(y-h)<.006)laid++});
+  sole.each(.075,(x,y,z,light)=>{const h=light?0:here.at(x,z);if(!h)return;sunk=Math.max(sunk,h-y);near=Math.min(near,Math.abs(y-h))});
   for(const c of cushions)for(const g of [c.cloth.attributes.position,c.cloth.attributes.normal])for(const v of g.array)finite&&=Number.isFinite(v);
   cat.standUp();run(2);cat.setGoal(new Vector3(1.2,0,-.054));run(9);
   let mark=0;for(let i=0;i<start.length;i++)mark=Math.max(mark,Math.abs(start[i]-P.array[i]));
-  return {points:sole.size,pressed:pressed*1e3,most:most*1e3,sunk:sunk*1e3,near:near*1e3,shake:shake*1e3,mark:mark*1e3,left:cat.chest.x,finite};
+  return {points:sole.size,pressed:pressed*1e3,most:most*1e3,sunk:sunk*1e3,near:near*1e3,shake:shake*1e3,mark:mark*1e3,brush:brush*1e3,clear:clear*1e3,dip:dip*1e3,tremble,under:under*1e3,laid,tails,left:cat.chest.x,finite};
  }finally{Math.random=old}
 }
 /** 아무도 없는 방석의 모양: 크기, 딛는 높이보다 도톰한 정도(mm), 뒤집힌 윗면의 수, 이음매 */
@@ -678,6 +683,9 @@ export function plump(){
   return {spot:c.spot,cloth:c.cloth.boundingBox,cord:c.cord.boundingBox,down,torn,middle:top(0,0),half:top(.6,.5)};
  });
 }
+export {windowGlass,PANES,ROWS} from '../studio/miniature/glass';
+export const cushion=()=>makeCushions()[0];
+export {DoubleSide as DOUBLE} from 'three';
 export {songs,pause,Birds} from '../src/birds';
 
 /** 앉은 호두의 몸(뼈 이름)을 문질러 손이 닿은 갈래와, 손이 살갗에서 떨어진 거리, 한 칸에 움직인 폭(m)을 잰다 */
@@ -691,7 +699,7 @@ export function stroke(glb:Uint8Array,bone:string,seed=1){
   const at=()=>cat.skel.bone(bone).getWorldPosition(new Vector3()),eye=new Vector3(.10,.75,1.45),ray=(x=0)=>new Ray(eye.clone(),at().add(new Vector3(x,0,0)).sub(eye).normalize());
   const wide=hand.touches(new Ray(eye.clone(),at().add(new Vector3(.6,.2,0)).sub(eye).normalize())),hit=hand.touches(ray());
   if(!hit)return {hit,wide};
-  hand.press(ray());const zone=hand.zone;let jump=0,off=0,shown=0,t=0;const was=hand.at.clone(),P=mesh.geometry.attributes.position,v=new Vector3();
+  hand.press(ray());const zone=(hand as unknown as {zone:string}).zone;let jump=0,off=0,shown=0,t=0;const was=hand.at.clone(),P=mesh.geometry.attributes.position,v=new Vector3();
   run(4,()=>{
    t+=step;if(t<2)hand.drag(ray(.02*Math.sin(t*5)));
    if(t>.8)jump=Math.max(jump,hand.at.distanceTo(was));was.copy(hand.at);shown=Math.max(shown,hand.touch);
@@ -725,4 +733,120 @@ export function clutch(seed:number,side:number,let_=-1){
   return {early,rolling,taken,paws,held,where,kicks,sweep:far.map((f,i)=>f-near[i]),turn,busy,after:acts.kind,hold:acts.hold,legs:cat.skel.bone('shin_L').quaternion.toArray().every(Number.isFinite)};
  }finally{Math.random=old}
 }
+/**
+ * 손으로 배를 만지는 여러 경우. from 초 동안 구른 뒤 배(엉덩이 쪽으로 low 만큼 내려간 곳)를 누르고, 뗄 때와 끌 때, 그만둘 때를 정한다.
+ * head 면 머리에서 시작해 그 시간(초) 뒤 배로 끌고, again 이면 그때 머리를 다시 누르며, late 면 일어나기 그만큼 전에 누른다.
+ * 붙잡힌 시간, 두 발이 찬 횟수, 붙잡힌 손과 보이는 손의 거리(m), 발끝이 한 칸에 움직인 폭(m), 마디가 한 칸에 돈 각(°),
+ * 손이 보이지 않는데 차고 있던 시간과 그만둔 뒤에도 찬 시간(초), 앞다리가 바닥에 잠긴 깊이(m), 누른 뒤 손이 남아 있던 시간(초)을 잰다
+ */
+export function rub(glb:Uint8Array,{from=3.5,low=0,lift=Infinity,pull=Infinity,quit=Infinity,head=0,again=Infinity,late=0,seed=1,side=1}){
+ const old=Math.random;Math.random=seeded(seed);
+ try{
+  const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true}),step=1/60;
+  cat.clipWalk=false;cat.placeAt(-.111,.018,.936);cat.viewer.set(.1,.36,1.5);
+  const mesh=pelt(glb,cat.skel),acts=new Acts(cat),hand=new Petting(cat,mesh,acts),run=(t:number,each=()=>{})=>{for(let k=0;k<t;k+=step){hand.before();acts.before();cat.update(step);acts.after(step);hand.after(step);cat.skel.root.updateMatrixWorld(true);each()}},at=(n:string)=>cat.skel.bone(n).getWorldPosition(new Vector3());
+  run(.5);cat.sitDown('sit');run(3.5);cat.shiftRest('loaf');run(4);
+  acts.start('belly',{x:cat.chest.x+side*Math.cos(cat.yaw),z:cat.chest.z-side*Math.sin(cat.yaw)} as Vector3);run(from);
+  const aim=(n:string,to=n,k=0)=>{const p=at(n).lerp(at(to),k),b=cat.skel.bone('spine_02'),eye=new Vector3(0,-1,0).applyQuaternion(b.getWorldQuaternion(new Quaternion()).multiply(cat.skel.restWorldQ.get('spine_02')!.clone().invert())).multiplyScalar(.9).add(p);return new Ray(eye,p.sub(eye).normalize())};
+  const face=()=>{const eye=new Vector3(.10,.75,1.45);return new Ray(eye,at('head').sub(eye).normalize())},inner=acts as unknown as {t:number,end:number},floor=room.heightAt(cat.chest.x,cat.chest.z);
+  if(late)while(inner.end-inner.t>late)run(step);
+  hand.press(head?face():aim('spine_02','pelvis',low));const zone=(hand as unknown as {zone:string}).zone;
+  const ends=['hand_L','hand_R','foot_L','foot_R'],was=ends.map(at),bones=['hand_L','hand_R','fingers_L','fingers_R','foot_L','foot_R'],prev=bones.map(n=>cat.skel.bone(n).getWorldQuaternion(new Quaternion())),q=new Quaternion();
+  let t=0,held=0,gap=0,hop=0,turn=0,where='',air=0,after=0,sink=0,stay=0,snap=0;const kicks=[0,0],up=[false,false];
+  run(12,()=>{
+   t+=step;if(head&&t>=head&&t<head+.6)hand.drag(aim('spine_02','pelvis',low));if(t>=again&&t<again+step)hand.press(face());if(hand.shown>.05)stay=t;
+   if(t>=lift&&t<lift+step)hand.release();if(t>=pull&&t<pull+1){const eye=new Vector3(.10,.75,1.45);hand.drag(new Ray(eye,at('head').sub(eye).normalize()))}if(t>=quit&&t<quit+step){hand.stop();acts.stop()}
+   ends.forEach((n,i)=>{const p=at(n);hop=Math.max(hop,p.distanceTo(was[i]));if(i<2&&t>quit-step/2&&t<quit+.15)snap=Math.max(snap,p.distanceTo(was[i]));was[i].copy(p)});
+   bones.forEach((n,i)=>{cat.skel.bone(n).getWorldQuaternion(q);const a=q.angleTo(prev[i])*180/Math.PI;if(a>turn){turn=a;where=n+' '+t.toFixed(2)+'초'}prev[i].copy(q)});
+   if(acts.kind)for(const n of ['forearm_L','forearm_R','hand_L','hand_R'])sink=Math.max(sink,floor-at(n).y);
+   if(Math.max(...acts.kick)>.3){if(hand.shown<.3)air+=step;if(t>quit+.1)after+=step}
+   if(!acts.hold)return;held+=step;gap=Math.max(gap,hand.at.distanceTo(acts.hold));
+   [0,1].forEach(i=>{const on=acts.kick[i]>.6;if(on&&!up[i])kicks[i]++;up[i]=on||acts.kick[i]>.3&&up[i]});
+  });
+  return {zone,held,kicks,gap,hop,snap,turn,where,air,after,sink,stay,on:hand.on,left:hand.shown};
+ }finally{Math.random=old}
+}
+/** 머리를 톡 누르고 wait 초 뒤에 등을 누를 때 손이 한 칸에 옮겨 가는 가장 먼 거리 */
+export function cross(glb:Uint8Array,wait:number){
+ const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true}),step=1/60;
+ cat.clipWalk=false;cat.placeAt(-.111,.018,.936);const mesh=pelt(glb,cat.skel),hand=new Petting(cat,mesh,new Acts(cat)),was=new Vector3();let jump=0;
+ const run=(t:number,watch=false)=>{for(let k=0;k<t;k+=step){hand.before();cat.update(step);hand.after(step);cat.skel.root.updateMatrixWorld(true);if(watch)jump=Math.max(jump,hand.at.distanceTo(was));was.copy(hand.at)}};
+ const ray=(n:string)=>{const p=cat.skel.bone(n).getWorldPosition(new Vector3()),eye=new Vector3(.10,.75,1.45);return new Ray(eye,p.sub(eye).normalize())},press=(n:string)=>{const r=ray(n);hand.touches(r);hand.press(r)};
+ run(.5);cat.sitDown('sit');run(3.5);press('head');run(.1);hand.release();run(wait);const shown=hand.shown;press('spine_02');const zone=(hand as unknown as {zone:string}).zone;run(1,true);
+ return {zone,shown,jump};
+}
+/** 머리를 문지르던 손가락을 떼지 않고 등으로, 다시 머리로 천천히 끈다. 손이 한 칸에 움직인 가장 먼 거리와 지난 부위 */
+export function glide(glb:Uint8Array,long:number){
+ const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true}),step=1/60;
+ cat.clipWalk=false;cat.placeAt(-.111,.018,.936);const mesh=pelt(glb,cat.skel),hand=new Petting(cat,mesh,new Acts(cat)),was=new Vector3(),zones:string[]=[];let jump=0,where='';
+ const run=(t:number,each?:(u:number)=>void)=>{for(let k=0;k<t;k+=step){each?.(k/t);hand.before();cat.update(step);hand.after(step);cat.skel.root.updateMatrixWorld(true);const z=(hand as unknown as {zone:string}).zone;if(each){if(zones.at(-1)!==z)zones.push(z);const d=hand.at.distanceTo(was);if(d>jump){jump=d;where=z+' '+(k/t).toFixed(2)}}was.copy(hand.at)}};
+ const eye=new Vector3(.10,.75,1.45),to=(u:number)=>{const a=cat.skel.bone('head').getWorldPosition(new Vector3()),b=cat.skel.bone('spine_01').getWorldPosition(new Vector3());return new Ray(eye,a.lerp(b,u).sub(eye).normalize())};
+ run(.5);cat.sitDown('sit');run(3.5);const first=to(0);hand.touches(first);hand.press(first);run(.8);
+ run(long,u=>hand.drag(to(u)));run(long,u=>hand.drag(to(1-u)));
+ return {jump,where,zones};
+}
+/** 앉은 호두의 머리와 등을 가리킬 때 살갗까지의 거리와, 그 자리의 뼈까지 실제 거리 */
+export function depth(glb:Uint8Array){
+ const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true}),step=1/60;
+ cat.clipWalk=false;cat.placeAt(-.111,.018,.936);const mesh=pelt(glb,cat.skel),hand=new Petting(cat,mesh,new Acts(cat));
+ for(let t=0;t<.5;t+=step)cat.update(step);cat.sitDown('sit');for(let t=0;t<3.5;t+=step)cat.update(step);cat.skel.root.updateMatrixWorld(true);
+ return ['head','spine_02'].map(n=>{const p=cat.skel.bone(n).getWorldPosition(new Vector3()),eye=new Vector3(.10,.75,1.45),way=p.clone().sub(eye).normalize();
+  return {far:hand.reach(new Ray(eye,way)),real:p.distanceTo(eye)-.04,miss:hand.reach(new Ray(eye,new Vector3(0,1,0)))}});
+}
+/** 쓰다듬다가 호두가 방에서 사라지면 남는 것과, 저절로 쓰다듬는 도중에 다시 톡 누른 것이 길게 누른 것으로 바뀌는지 */
+export function quit(){
+ const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true}),hand=new Petting(cat),step=1/60;
+ cat.clipWalk=false;cat.placeAt(-.111,.018,.936);const run=(t:number)=>{for(let k=0;k<t;k+=step){hand.before();cat.update(step);hand.after(step)}},ray=()=>{const h=cat.skel.bone('head').getWorldPosition(new Vector3()),eye=h.clone().add(new Vector3(0,.35,1.2));return new Ray(eye,h.sub(eye).normalize())};
+ run(1);hand.pat();run(1);hand.press(ray());run(.05);hand.release();const again=hand.on;
+ hand.before();cat.update(step);const bare=cat.skel.bone('head').quaternion.clone();hand.after(step);hand.clear();
+ return {again,on:hand.on,shown:hand.shown,touch:hand.touch,off:cat.skel.bone('head').quaternion.angleTo(bare)};
+}
+/** 앉은 호두가 볼 곳을 바꿀 때 고개가 옮겨 가는 모양. 걸린 때(초), 가장 빠를 때의 자리(0~1), 목이 늦는 때(초), 지나친 각(°) */
+export function glance(from:number,to:number,seed=1){
+ const old=Math.random;Math.random=seeded(seed);
+ try{
+  const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true}),step=1/120,spot=(a:number)=>new Vector3(cat.chest.x+1.2*Math.sin(cat.yaw+a*Math.PI/180),.25,cat.chest.z+1.2*Math.cos(cat.yaw+a*Math.PI/180));
+  cat.clipWalk=false;cat.placeAt(-.111,.018,.936);const run=(t:number,each=()=>{})=>{for(let k=0;k<t;k+=step){cat.update(step);each()}};
+  run(.5);cat.sitDown('sit');cat.attention=spot(from);run(5);cat.attention=spot(to);
+  const {hm}=cat as unknown as {hm:{y:number,neck:number}},ys:number[]=[],ns:number[]=[];run(1.6,()=>{ys.push(hm.y);ns.push(hm.neck)});
+  const a=ys[0],b=ys.at(-1)!,n0=ns[0],n1=ns.at(-1)!,at=(l:number[],s:number,e:number,k:number)=>l.findIndex(v=>(v-s)/(e-s)>=k),v=ys.map((y,i)=>i?Math.abs(y-ys[i-1]):0),t0=at(ys,a,b,.05),t1=at(ys,a,b,.85),fast=v.indexOf(Math.max(...v));
+  return {took:(t1-t0)*step,peak:(fast-t0)/(t1-t0),wait:t0*step,late:(at(ns,n0,n1,.5)-at(ys,a,b,.5))*step,over:Math.max(...ys.map(y=>(y-b)*Math.sign(b-a)))*180/Math.PI,jerk:Math.max(...v)/step*180/Math.PI};
+ }finally{Math.random=old}
+}
+/** 앉은 호두가 고개를 크게 돌리거나 돌리지 않는 동안 공용 난수를 쓴 횟수. 눈 깜빡임과 고개가 걸음의 난수를 밀어내지 않는지 본다 */
+export function draws(turn:boolean,seed=1){
+ const old=Math.random,next=seeded(seed);let count=0;Math.random=()=>{count++;return next()};
+ try{
+  const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true}),step=1/60,spot=(a:number)=>new Vector3(cat.chest.x+1.2*Math.sin(cat.yaw+a),.25,cat.chest.z+1.2*Math.cos(cat.yaw+a));
+  cat.placeAt(-.111,.018,.936);cat.sitDown('sit');let blinks=0,shut=false;
+  for(let t=0;t<20;t+=step){cat.attention=spot(turn&&t%2>1?.8:0);cat.update(step);const now=cat.eyeClose>.5;if(now&&!shut)blinks++;shut=now}
+  return {count,blinks};
+ }finally{Math.random=old}
+}
 export {reach} from '../src/lens';
+
+export {RATE,LOUD,loop,smack,wipe,rustle,grab,kick,step as pawStep} from '../src/voice';
+/** 호두의 움직임에서 나는 소리를 때와 함께 적는다. what 은 볼 행동이고, 걷기는 방석 옆 책상까지 갔다 온다 */
+export function noises(what:'yawn'|'cut'|'lick'|'belly'|'walk'|'pet'|'still'|'mute'|'stroke'|'nap',seed=1){
+ const old=Math.random;Math.random=seeded(seed);
+ try{
+  const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true}),dt=1/60;
+  cat.clipWalk=false;cat.placeAt(-.111,.018,.936);
+  const out:{t:number,name:Sound|null,touched:boolean,long?:number}[]=[],hum:number[]=[],acts=new Acts(cat),pet=new Petting(cat,undefined,acts);let t=0,kind='';
+  const mouth:number[]=[];
+  const ears:Ears={hears:()=>what!=='mute',sound(name,touched,_,long){out.push({t,name,touched,long})},purr(k){hum.push(k)},place(){}},ear=new Noises(cat,acts,pet,room,ears);
+  const run=(long:number,each=()=>{})=>{for(let k=0;k<long;k+=dt){t+=dt;pet.before();acts.before();cat.update(dt);acts.after(dt);pet.after(dt);ear.update(dt,true);mouth.push(acts.open);each()}};
+  cat.sitDown(what==='belly'?'loaf':'sit');run(4);
+  // 앉는 소리까지만 남기고 여기서부터 잰다
+  const sat=out.map(o=>o.name);out.length=hum.length=mouth.length=0;t=0;
+  if(what==='yawn'||what==='cut'){acts.start('yawn');if(what==='cut'){run(.8);acts.stop()}run(4)}
+  if(what==='lick'){acts.start('lick');const plan=(acts as unknown as {plan:{from:number,to:number,kind:string}[]}).plan.map(p=>({...p}));run(12);return {sat,out,hum,plan}}
+  if(what==='belly'){acts.start('belly');run(3);acts.grab(cat.skel.bone('spine_02').getWorldPosition(new Vector3()));kind='hold';run(3);acts.drop();run(16)}
+  if(what==='walk'){cat.setGoal(new Vector3(-.62,0,.25));run(6)}
+  if(what==='pet'){pet.pat(6);run(5);pet.stop();run(9)}
+  if(what==='still'||what==='mute')run(300);
+  if(what==='nap'){cat.eyeHold=.955;run(200,()=>{cat.eyeHold=.955})}
+  if(what==='stroke'){pet.pat(60);run(60);pet.stop()}
+  return {sat,out,hum,plan:[],kind,mouth};
+ }finally{Math.random=old}
+}

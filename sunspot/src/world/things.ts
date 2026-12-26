@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
-// 코인으로 사서 정해진 자리에 놓는 물건 일곱 가지. 바닥은 y 0, 앞은 +z 다. 길이는 m.
+// 정해진 자리에 놓는 물건: 코인으로 사는 일곱 가지와, 처음부터 방에 있던 여섯 가지. 바닥은 y 0, 앞은 +z 다. 길이는 m.
 
 type V=T.Vector3;type Rgb=[number,number,number];
 const v3=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -19,10 +19,32 @@ function noise(x:number,y:number,z:number){
 }
 
 /** 놓을 자리: 바닥의 자리와 앞을 보는 방향(rad). 벽이면 걸 곳 */
-export const SPOTS:Record<string,{at:Rgb,face:number,wall?:boolean}>={
+export const SPOTS:Record<string,{at:Rgb,face:number,wall?:boolean,hang?:boolean}>={
  leaf:{at:[-.41,0,-.395],face:-.10},left:{at:[-.27,0,-.41],face:-.06},mid:{at:[-.13,0,-.395],face:.04},right:{at:[.01,0,-.41],face:-.04},vase:{at:[.15,0,-.395],face:.08},
- sill:{at:[-.80,.1106,-.545],face:.25},lamp:{at:[.90,0,-.40],face:-.35},wall:{at:[.13,.335,-.60],face:0,wall:true},
+ bloom:{at:[.335,0,-.40],face:-.08},lamp:{at:[.90,0,-.40],face:-.35},
+ sill:{at:[-.82,.1106,-.515],face:.25},ledge:{at:[-.642,.1106,-.535],face:.12},pot:{at:[-.483,.1106,-.525],face:.05},
+ hang:{at:[-.76,.34,-.355],face:.2,hang:true},hook:{at:[-.50,.34,-.355],face:.05,hang:true},
+ tea:{at:[-.598,0,.138],face:.35},specs:{at:[-.365,0,.430],face:.15},note:{at:[.045,0,.475],face:-.05},
+ wall:{at:[.13,.335,-.60],face:0,wall:true},
 };
+/** 덮은 노트는 네모나고 길다. 방석과 이웃한 자리에 걸치지 않고 발에도 밟히지 않게, 놓는 방향과 앞뒤(z), 옆(x)으로 비키는 거리 */
+const LAID:Record<string,[number,number,number]>={tea:[.03,.036,-.040],specs:[.10,.012,0]};
+/** 호두가 드나드는 줄(z)과, 방석 왼쪽 자리에서 가슴이 떨어져 지나갈 거리 */
+export const DOOR=-.14,BERTH=.32;
+/** 앞쪽 두 자리에서 가슴이 떨어져 지나갈 거리 */
+const APRON=.27;
+/** 방석 왼쪽과 앞쪽에 놓은 물건을 밟지 않게 길 찾기에서 그 둘레를 비운다 */
+export function clearAisle(nav:{nx:number,nz:number,ok:Uint8Array,center(x:number,z:number):[number,number]}){
+ for(let j=0;j<nav.nz;j++)for(let i=0;i<nav.nx;i++){const [x,z]=nav.center(i,j);if([['tea',BERTH],['specs',APRON],['note',APRON]].some(([id,far])=>{const {at}=SPOTS[id];return Math.hypot(x-at[0],z-at[2])<+far}))nav.ok[j*nav.nx+i]=0}
+}
+/** 창턱의 뒤쪽과 앞쪽 끝(z). 그늘이 허공에 걸리지 않게 여기서 자른다 */
+const LEDGE=[-.60,-.452];
+/** 고리에 거는 나무 받침의 끈: 받침 가운데에서 떨어진 거리, 모이는 높이, 첫 가닥의 방향, 끈을 벌려 주는 나무 테의 높이 */
+export const BOARD={r:.064,top:.36,turn:.13,ring:.235};
+/** 받침이 face 만큼 돌아가 있을 때 끈 세 가닥이 지나는 곳. 나무 테까지 곧게 올라가 올려 둔 물건을 비키고, 그 위에서 모인다 */
+export const cords=(face=0):[Rgb,Rgb][]=>[0,1,2].flatMap((k):[Rgb,Rgb][]=>{const q=k*TAU/3+BOARD.turn-face,x=Math.cos(q)*BOARD.r,z=Math.sin(q)*BOARD.r;return [[[x,-.012,z],[x,BOARD.ring,z]],[[x,BOARD.ring,z],[0,BOARD.top,0]]]});
+/** 처음부터 방에 있던 물건. home 은 원래 자리, shade 는 구워 둔 그늘 그림에서 몇째 칸인지와 가운데(x, z), 반너비, 반깊이 */
+export interface Old{group:T.Group;home:string;shade?:[number,number,number,number,number]}
 
 /** 색을 가진 점을 모아 면을 만드는 그릇 */
 class Form{
@@ -78,6 +100,8 @@ export interface Light{
  gate:string;lights:string;sunDir:T.IUniform;
  /** 어느 자리에서 +x -x +y -y +z -z 를 보는 면이 받는, 해를 뺀 빛 */
  around(p:V):V[];
+ /** 어느 자리에 창으로 든 볕이 닿는 정도 (0~1) 와, 볕이 고루 닿은 면의 밝기 */
+ sun(p:V):number;bright:V;
 }
 const swap=(s:string,a:string,b:string)=>{if(!s.includes(a))throw new Error('셰이더 치환 실패: '+a);return s.replace(a,()=>b)};
 const FACE=/* glsl */`
@@ -93,7 +117,7 @@ const grain=(c:Rgb)=>(p:V):Rgb=>dim(c,.68+.62*noise(p.x*70+p.y*9,p.y*60,p.z*330)
 
 export class Things{
  /** 놓인 물건. 자리 이름으로 찾는다 */
- private put=new Map<string,{id:string,thing:Thing,shade:T.Mesh|null}>();
+ private put=new Map<string,{id:string,thing:Thing,shade:T.Mesh|null,old?:Old}>();
  private around:T.IUniform<V[]>;
  private photo:T.Texture;
  private rings=new Map<string,T.Mesh>();
@@ -103,7 +127,7 @@ export class Things{
  private dimmed=1;
  /** 새싹이 자란 정도 (0~1) */
  grown=0;
- constructor(private scene:T.Scene,private light:Light,private shadow:(w:number,d:number,a:number)=>T.Mesh){
+ constructor(private scene:T.Scene,private light:Light,private shadow:(w:number,d:number,a:number)=>T.Mesh,private olds:Record<string,Old>,private foot:T.Texture){
   this.around={value:[]};
   this.photo=picture(256,320,c=>{
    // 아직 찍은 사진이 없을 때: 창가에 앉은 호두의 뒷모습
@@ -152,6 +176,33 @@ export class Things{
  private make(id:string,wall=false):Thing{
   const a={value:this.around.value.map(c=>c.clone())},m=(more:T.MeshPhysicalMaterialParameters={})=>this.matter(more,a),group=new T.Group();
   const all:Record<string,()=>Omit<Thing,'group'>|void>={
+   // 덮어 둔 노트. 펼친 노트는 원래 자리에서만 쓴다
+   note:()=>{
+    const W=.196,D=.272,skin=(p:V):Rgb=>dim([.150,.062,.028],.75+.5*noise(p.x*190,p.y*190,p.z*190)*noise(p.x*30+4,9,p.z*30)),cover=new Form(),block=new Form(),brass=new Form();
+    for(const y of [.0016,.0224])cover.add(new RoundedBoxGeometry(W,.0032,D,3,.0014),new T.Matrix4().makeTranslation(0,y,0),skin);
+    cover.add(new RoundedBoxGeometry(.0044,.0236,D,3,.002),new T.Matrix4().makeTranslation(-W/2,.0120,0),skin);
+    // 낱장의 결이 옆으로 보인다
+    block.add(new T.BoxGeometry(W-.010,.0178,D-.010,1,10,1),new T.Matrix4().makeTranslation(-.0015,.0120,0),p=>dim([.72,.60,.41],.86+.22*noise(p.y*1400,1,2)));
+    // 책갈피 끈과 표지의 고무줄
+    const red:Rgb=[.40,.085,.035];
+    block.tube([v3(-.02,.0130,D/2-.02),v3(-.019,.0128,D/2+.004),v3(-.016,.0040,D/2+.014),v3(-.010,.0012,D/2+.036)],()=>.0011,()=>red,6);
+    block.add(new T.BoxGeometry(.0052,.0009,D+.0006),new T.Matrix4().makeTranslation(W/2-.022,.0244,0),()=>red);
+    for(const s of [-1,1])block.add(new T.BoxGeometry(.0052,.0250,.0009),new T.Matrix4().makeTranslation(W/2-.022,.0122,s*(D/2+.0003)),()=>red);
+    // 표지 위에 비스듬히 얹은 만년필
+    const a=v3(-.052,.0287,.066),b=v3(.020,.0287,-.058),ink:Rgb=[.018,.135,.125],pen=new Form().tube(Array.from({length:25},(_,i)=>a.clone().lerp(b,i/24)),t=>.0046*Math.sqrt(Math.max(.02,1-Math.pow(Math.abs(t*2-1),9))),()=>ink,16);
+    for(const [s,e] of [[.60,.63],[.965,1]])brass.tube([a.clone().lerp(b,s),a.clone().lerp(b,e)],()=>s>.9?.0034:.0050,()=>BRASS,16);
+    brass.tube([a.clone().lerp(b,.97).add(v3(0,.0040,0)),a.clone().lerp(b,.93).add(v3(0,.0062,0)),a.clone().lerp(b,.72).add(v3(0,.0054,0))],()=>.0010,()=>BRASS,8);
+    group.add(this.solid(cover.done(),m({roughness:.62})),this.solid(block.done(),m({roughness:.9})),this.solid(pen.done(),m({roughness:.24,clearcoat:.8,clearcoatRoughness:.08})),this.solid(brass.done(),m({roughness:.26,metalness:1})));
+   },
+   // 고리에 거는 나무 받침. 여기에 물건을 올려 둔다
+   board:()=>{
+    const R=.072,wood=new Form().turn([[0,-.009],[R-.003,-.009],[R,-.0065],[R,-.0025],[R-.003,0],[0,0]],(q,k)=>grain([.260,.120,.050])(v3(Math.cos(q)*.05,k*.003,Math.sin(q)*.05)),64),cord=new Form(),string=(t:number,q:number):Rgb=>dim([.52,.40,.25],.75+.4*Math.max(0,Math.sin(t*620+q*2)));
+    for(const k of [0,1,2]){const q=k*TAU/3+BOARD.turn,x=Math.cos(q)*BOARD.r,z=Math.sin(q)*BOARD.r;cord.tube([v3(x,-.012,z),v3(x,BOARD.ring-.003,z),v3(x*.99,BOARD.ring+.002,z*.99),v3(0,BOARD.top,0)],()=>.0013,string,6);cord.add(new T.SphereGeometry(.0032,10,8),new T.Matrix4().makeTranslation(x,-.0125,z),()=>[.45,.34,.21])}
+    // 끈은 테의 바깥에 걸려 벌어진다
+    wood.add(new T.TorusGeometry(BOARD.r-.0034,.0024,8,64),new T.Matrix4().makeRotationX(Math.PI/2).setPosition(0,BOARD.ring,0),grain([.260,.120,.050]));
+    cord.tube([v3(0,.355,0),v3(0,1.2,0)],()=>.0017,string,6);cord.add(new T.TorusGeometry(.0085,.0016,8,24),new T.Matrix4().makeTranslation(0,.366,0),()=>BRASS);
+    group.add(this.solid(wood.done(),m({roughness:.6})),this.solid(cord.done(),m({roughness:.95})));
+   },
    walnut:()=>{
     const f=new Form(),R=.027,n=50,dark:Rgb=[.15,.062,.022],pale:Rgb=[.56,.325,.140];
     f.skin(Array.from({length:n+1},(_,j)=>Array.from({length:n*2},(_,i)=>{
@@ -245,7 +296,7 @@ export class Things{
    sprout:()=>{
     const f=new Form(),green=new Form(),d=dice(33),clay:Rgb=[.52,.205,.095],g=this.grown;
     f.turn([[0,.002],[.0245,.002],[.0262,.004],[.0335,.047],[.0338,.050],[.0366,.0502],[.0374,.053],[.0376,.063],[.0366,.0655],[.0344,.0655],[.0334,.063],[.0330,.056],[0,.0545]],(q,k)=>{const n=noise(Math.cos(q)*5+3,k*.9,Math.sin(q)*5);return k>10?dim([.085,.048,.026],.6+.8*noise(q*30,k*9,2)):dim(mix(clay,[.62,.40,.27],smooth(n,.55,.85)*.6),.82+.3*n)},64);
-    f.skin([0,.35,.65,.88,1].map(r=>Array.from({length:40},(_,i)=>{const q=-i/40*TAU,x=Math.cos(q)*r*.0332,z=Math.sin(q)*r*.0332,n=noise(x*420,z*420,1);return f.put(v3(x,.0565+.004*(1-r*r)+.004*(n-.5),z),dim([.095,.052,.028],.45+1.0*n))})).reverse(),true);
+    f.skin([0,.35,.65,.88,1].map(r=>Array.from({length:40},(_,i)=>{const q=-i/40*TAU,x=Math.cos(q)*r*.0332,z=Math.sin(q)*r*.0332,n=noise(x*420,z*420,1);return f.put(v3(x,.0565+.004*(1-r*r)+.004*(n-.5),z),dim([.095,.052,.028],.45+1.0*n))})),true);
     group.add(this.solid(f.done(),m({roughness:.92})));
     // 자란 만큼 줄기가 길어지고 잎이 한 쌍씩 는다
     const tall=lerp(.020,.135,g),pairs=1+Math.floor(g*6.999),stem=new T.CatmullRomCurve3([v3(0,.056,0),v3(.0015,.056+tall*.4,.001),v3(-.0012,.056+tall*.75,.0005),v3(.0006,.056+tall,.0012)]),leafTone:Rgb=[.150,.300,.055];
@@ -310,9 +361,12 @@ export class Things{
   return {group,...all[id]()};
  }
  /** 다 쓴 모양과 재질을 치운다. 사진은 다시 쓴다 */
- private toss(o:T.Mesh|T.Points){const m=o.material as T.MeshStandardMaterial;o.geometry.dispose();if(m.map&&m.map!==this.photo)m.map.dispose();m.dispose()}
+ private toss(o:T.Mesh|T.Points){const m=o.material as T.MeshStandardMaterial;o.geometry.dispose();if(m.map&&m.map!==this.photo&&m.map!==this.foot)m.map.dispose();m.dispose()}
  private drop(slot:string){
   const o=this.put.get(slot);if(!o)return;
+  // 원래 있던 물건은 버리지 않고 감춰 둔다
+  if(o.old){const b=o.old.group.getObjectByName('board');if(b){b.removeFromParent();b.traverse(q=>{if(q instanceof T.Mesh)this.toss(q)})}
+   o.old.group.visible=false;if(o.shade){this.scene.remove(o.shade);this.toss(o.shade)}this.put.delete(slot);return}
   for(const m of [o.thing.group,o.shade])if(m){this.scene.remove(m);m.traverse(q=>{if(q instanceof T.Mesh||q instanceof T.Points){this.toss(q)}})}
   this.put.delete(slot);
  }
@@ -322,25 +376,81 @@ export class Things{
   if(now===this.made)return;this.made=now;
   const again=step!==this.grown;this.grown=step;
   for(const [slot,o] of [...this.put])if(!list.some(q=>q.id===o.id&&q.slot===slot)||again&&o.id==='sprout')this.drop(slot);
+  // 원래 있던 물건은 방에 놓인 채로 온다. 넣어 두었거나 다른 모양으로 옮긴 것은 처음부터 감춘다
+  const kept=new Set([...this.put.values()].map(o=>o.old));for(const o of Object.values(this.olds))if(!kept.has(o))o.group.visible=false;
   for(const {id,slot} of list){
    if(!slot||this.put.has(slot)||!SPOTS[slot])continue;
-   const {at,face,wall}=SPOTS[slot],p=v3(...at);
+   const {at,face,wall,hang}=SPOTS[slot],p=v3(...at),old=this.olds[id],laid=id==='note'?LAID[slot]:undefined;
+   if(old&&(id!=='note'||slot===old.home)){this.move(id,old,slot,p);continue}
+   if(laid){p.z+=laid[1];p.x+=laid[2]}
    this.around.value=this.light.around(p.clone().add(v3(0,wall?0:.05,wall?.02:0)));
-   const thing=this.make(id,wall),wide=id==='walnut'?.085:id==='frame'?.18:.135,shade=wall?null:this.shadow(wide,wide*(id==='frame'?.72:.9),.62);
-   thing.group.position.copy(p);thing.group.rotation.y=face;thing.group.name='thing:'+id;this.scene.add(thing.group);
+   const thing=this.make(id,wall),wide=id==='walnut'?.085:id==='frame'?.18:.135,shade=wall?null:id==='note'?this.shadow(.27,.36,.70):this.shadow(wide,wide*(id==='frame'?.72:.9),.62);
+   if(hang)thing.group.add(this.make('board').group);
+   thing.group.position.copy(p);thing.group.rotation.y=laid?.[0]??face;thing.group.name='thing:'+id;this.scene.add(thing.group);
    if(shade){shade.position.copy(p).add(v3(.004,.0016,.004));this.scene.add(shade)}
    this.put.set(slot,{id,thing,shade});
   }
  }
+ /** 원래 있던 물건을 자리로 옮긴다. 구워 둔 빛은 두 자리의 밝기를 견주어 고친다 */
+ private move(id:string,old:Old,slot:string,p:V){
+  const {group,home,shade}=old,from=v3(...SPOTS[home].at),by=p.clone().sub(from);
+  group.position.copy(by);group.visible=true;
+  const high=id==='fern'?.2:.05,sum=(q:V,lit:boolean)=>{
+   const out=this.light.around(q.clone().add(v3(0,high,0)));
+   // 식물에는 볕까지 구워 두었다
+   if(lit){let s=0;for(const y of [.06,.16,.28])s+=this.light.sun(q.clone().add(v3(0,y,0)))/3;for(const c of out)c.addScaledVector(this.light.bright,s)}
+   return out;
+  };
+  // 둘레의 빛은 가까운 물건 몇 개에서 어림한 것이라, 볕을 뺀 물건은 그 차이를 줄여 입힌다
+  for(const lit of [false,true]){
+   const a=sum(from,lit),b=sum(p,lit),k=a.map((c,i)=>v3(...c.toArray().map((v,j)=>slot===home?1:Math.pow(clamp(b[i].getComponent(j)/Math.max(v,1e-3),.3,2.5),lit?1:.4)) as Rgb));
+   group.traverse(o=>{
+    if(!(o instanceof T.Mesh)||!o.geometry.attributes.color)return;
+    let kind='';for(let q:T.Object3D|null=o;q&&!kind;q=q.parent)kind=/^(Lit|Full)_/.exec(q.name)?.[0]??'';
+    if((kind==='Full_')!==lit)return;
+    const C=o.geometry.attributes.color as T.BufferAttribute,N=o.geometry.attributes.normal,base:Float32Array=o.geometry.userData.base??=Float32Array.from({length:C.count*3},(_,i)=>C.getComponent(i/3|0,i%3)),q=v3();
+    if(!(C.array instanceof Float32Array)||C.itemSize!==3){o.geometry.setAttribute('color',new T.BufferAttribute(base.slice(),3))}
+    const out=o.geometry.attributes.color as T.BufferAttribute;
+    for(let i=0;i<out.count;i++){
+     q.fromBufferAttribute(N,i);const x=q.x*q.x,y=q.y*q.y,z=q.z*q.z,w=x+y+z||1,kx=k[q.x>0?0:1],ky=k[q.y>0?2:3],kz=k[q.z>0?4:5];
+     for(let j=0;j<3;j++)out.setComponent(i,j,base[i*3+j]*Math.sqrt((x*kx.getComponent(j)+y*ky.getComponent(j)+z*kz.getComponent(j))/w));
+    }
+    out.needsUpdate=true;
+   });
+  }
+  let dark:T.Mesh|null=null;
+  if(SPOTS[slot].hang){if(!SPOTS[home].hang){this.around.value=this.light.around(p);const b=this.make('board').group;b.name='board';b.position.copy(from);group.add(b)}}
+  else if(shade){
+   // 구워 둔 그늘은 놓인 곳을 그만큼 어둡게 곱한다
+   const [n,x,z,w,d]=shade,mx=x+by.x,mz=z+by.z,sill=p.y>.05,z0=sill?Math.max(mz-d,LEDGE[0]):mz-d,z1=sill?Math.min(mz+d,LEDGE[1]):mz+d,g=new T.PlaneGeometry(w*2,z1-z0),U=g.attributes.uv;
+   for(let i=0;i<4;i++){const u=U.getX(i),back=U.getY(i),zz=lerp(z1,z0,back);U.setXY(i,(n+lerp(.004,.996,u))/5,(mz+d-zz)/(d*2))}
+   dark=new T.Mesh(g,new T.MeshBasicMaterial({map:this.foot,transparent:true,blending:T.MultiplyBlending,premultipliedAlpha:true,depthWrite:false,toneMapped:false,fog:false}));
+   dark.rotation.x=-Math.PI/2;dark.position.set(mx,p.y+.0016,(z0+z1)/2);dark.renderOrder=1;this.scene.add(dark);
+  }
+  this.put.set(slot,{id,thing:{group},shade:dark,old});
+ }
+ /** 물건이 원래 자리에서 옮겨 간 만큼. 넣어 두었으면 null */
+ moved(id:string){const o=this.olds[id];return o?.group.visible?o.group.position:null}
+ /** 이 카메라에 보이는 자리. 화면 옆 끝에 반쯤 걸친 자리도 넣는다 */
+ seen(cam:T.Camera){const p=v3();return Object.keys(SPOTS).filter(k=>{p.set(...SPOTS[k].at);p.y+=.03;p.project(cam);return Math.abs(p.x)<1.05&&Math.abs(p.y)<.95&&p.z<1})}
  tick(dt:number){
   this.clock+=dt;for(const o of this.put.values())o.thing.tick?.(dt);
   for(const [,r] of this.rings)if(r.visible)(r.material as T.MeshBasicMaterial).opacity=.62+.30*Math.sin(this.clock*4);
  }
- /** 누른 물건 */
- hit(ray:T.Raycaster){
-  for(const [,o] of this.put){const box=new T.Box3().setFromObject(o.thing.group);if(ray.ray.intersectsBox(box)&&ray.intersectObject(o.thing.group,true).some(q=>!(q.object instanceof T.Points))){o.thing.tap?.();return {id:o.id,far:ray.ray.origin.distanceTo(box.getCenter(v3()))}}}
-  return null;
+ /** 가리킨 물건과 거기까지의 거리. 겹쳐 보이면 가장 앞의 것 */
+ private front(ray:T.Raycaster){
+  let best=null as {id:string,far:number,thing:Thing}|null;
+  for(const o of this.put.values()){
+   if(!ray.ray.intersectsBox(new T.Box3().setFromObject(o.thing.group)))continue;
+   const far=ray.intersectObject(o.thing.group,true).find(q=>!(q.object instanceof T.Points))?.distance;
+   if(far!==undefined&&(!best||far<best.far))best={id:o.id,far,thing:o.thing};
+  }
+  return best;
  }
+ /** 가리킨 물건까지의 거리. 없으면 Infinity */
+ reach(ray:T.Raycaster){return this.front(ray)?.far??Infinity}
+ /** 누른 물건 */
+ hit(ray:T.Raycaster){const best=this.front(ray);best?.thing.tap?.();return best&&{id:best.id,far:best.far}}
  /** 눌린 자리 테 */
  pick(ray:T.Raycaster){
   let best='',near=.075;
@@ -361,17 +471,25 @@ export class Things{
  }
  /** 가게에 보일 그림을 그린다 */
  portraits(ids:string[],renderer:T.WebGLRenderer,size=336){
-  const scene=new T.Scene(),cam=new T.PerspectiveCamera(20,1,.05,3),out:Record<string,string>={},el=renderer.domElement,old=renderer.getViewport(new T.Vector4()),ratio=renderer.getPixelRatio(),shadow=renderer.shadowMap.autoUpdate;
+  const scene=new T.Scene(),cam=new T.PerspectiveCamera(20,1,.05,8),out:Record<string,string>={},el=renderer.domElement,old=renderer.getViewport(new T.Vector4()),ratio=renderer.getPixelRatio(),shadow=renderer.shadowMap.autoUpdate;
   const sheet=document.createElement('canvas');sheet.width=sheet.height=size;const c=sheet.getContext('2d')!;
   scene.background=new T.Color(0xf0dfc2);renderer.shadowMap.autoUpdate=false;
   this.around.value=[[.55,.44,.32],[1.25,1.05,.80],[1.55,1.38,1.12],[.42,.32,.22],[1.0,.86,.66],[.40,.33,.25]].map(q=>v3(...q as Rgb));
   this.dimmed=.22;
   for(const id of ids){
-   const {group}=this.make(id);scene.add(group);group.rotation.y=-.35;
-   const box=new T.Box3().setFromObject(group),mid=box.getCenter(v3()),far=box.getSize(v3()).length()*.5/Math.sin(Math.PI/18)*.94;
+   // 원래 있던 물건은 방에서 잠깐 데려와 그린다
+   const old=this.olds[id],from=old?.group.parent,shown=old?.group.visible,group=old?.group??this.make(id).group;scene.add(group);if(old)group.visible=true;else group.rotation.y=-.35;
+   // 고리에 걸어 둔 화분은 나무 받침과 긴 끈을 떼고 그린다
+   const board=group.getObjectByName('board');board?.removeFromParent();
+   group.updateMatrixWorld(true);const box=new T.Box3().setFromObject(group);
+   // 고사리를 매단 긴 끈은 그림에서 뺀다
+   if(id==='fern')box.max.y=Math.min(box.max.y,box.min.y+.62);
+   const mid=box.getCenter(v3()),far=box.getSize(v3()).length()*.5/Math.sin(Math.PI/18)*.94;
    cam.position.copy(mid).add(v3(.12,.40,1).normalize().multiplyScalar(far));cam.lookAt(mid);
    renderer.setViewport(0,0,size/ratio,size/ratio);renderer.setScissor(0,0,size/ratio,size/ratio);renderer.setScissorTest(true);renderer.render(scene,cam);
    c.drawImage(el,0,el.height-size,size,size,0,0,size,size);out[id]=sheet.toDataURL('image/jpeg',.9);
+   if(board)group.add(board);
+   if(old){from!.add(group);group.visible=shown!;continue}
    scene.remove(group);group.traverse(q=>{if(q instanceof T.Mesh||q instanceof T.Points){this.toss(q)}});
   }
   this.dimmed=1;renderer.setScissorTest(false);renderer.setViewport(old);renderer.shadowMap.autoUpdate=shadow;

@@ -6,11 +6,13 @@ import {tailContact} from './cat/contact';
 import {ModelCat,bonesFromJson} from './cat/modelCat';
 import {PupilDriver} from './cat/pupil';
 import {Roam,homeSpot,leaving} from './cat/roam';
+import {DOOR,clearAisle} from './world/things';
 import {Closeup} from './closeup';
 import {Acts} from './cat/acts';
 import {Petting} from './cat/petting';
 import {createHand} from './hand';
 import {Habits} from './cat/habits';
+import {type Ears,Noises} from './cat/noises';
 import {Mouth} from './cat/mouth';
 import rig from './cat/rig_tabby.json';
 import {Room} from './world/room';
@@ -22,8 +24,8 @@ import type {Things} from './world/things';
 
 const V=T.Vector3;
 const step=1/120;
-/** onNear 는 카메라가 호두 곁으로 가거나 돌아올 때, onThing 은 책상 위 물건을, onSlot 은 놓을 자리를 눌렀을 때 부른다 */
-export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNear:(on:boolean)=>void=()=>{},onThing:(id:string)=>void=()=>{},onSlot:(slot:string)=>void=()=>{}){
+/** onNear 는 카메라가 호두 곁으로 가거나 돌아올 때, onThing 은 책상 위 물건을, onSlot 은 놓을 자리를 눌렀을 때 부른다. stage 는 여는 화면에 얼마나 되었는지 알리고, ears 는 호두가 내는 소리를 듣는다 */
+export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNear:(on:boolean)=>void=()=>{},onThing:(id:string)=>void=()=>{},onSlot:(slot:string)=>void=()=>{},stage:(done:number,say?:string,slow?:number)=>Promise<void>=async()=>{},ears?:Ears){
  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'high-performance'});
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
  renderer.toneMapping=T.NeutralToneMapping;renderer.toneMappingExposure=1.03;
@@ -32,32 +34,40 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  const dust=furnish(scene);
  const cushions=(scene.userData.cushions??[]) as Cushion[],soft=cushions.length>0;
  const things=scene.userData.things as Things|undefined;
- const room=new Room(),nav=new NavGrid(room);
+ const room=new Room(),nav=new NavGrid(room);clearAisle(nav);
  let clock=0,focus=false,mode=0,petEnd=0,attentionEnd=0;
+ /** 마지막으로 그린 화면 크기 */
+ const size=new T.Vector2(1,1);
  let azimuth=0,pitch=.285,pan=-.02,zoomOut=0,elevation=.3,wasNear=false,settle=false;
  const lens=new Lens(renderer),sharp=new V(),touched=new V();
  const level=pitch,close=new Closeup(),headAt=new V();
  let subject:{root:T.Vector3,head:T.Object3D}|null=null;
  const aim=new V(),pointer=new V(),ray=new T.Raycaster();
  function resize(){
+  // 창이 잠깐 접혀 크기가 0이면 마지막 크기를 그대로 둔다
+  if(!innerWidth||!innerHeight)return;size.set(innerWidth,innerHeight);
   renderer.setPixelRatio(Math.min(devicePixelRatio,1.8,Math.sqrt(2600000/(innerWidth*innerHeight))));
   renderer.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()
  }
  resize();window.addEventListener('resize',resize);
  const petting=()=>mine?.pet.on??false;
+ /** 방 전체를 볼 때 이 화면 비율에 맞는 자리. wide 는 친구가 와서 물러난 정도 */
+ function whole(wide:number){
+  const ratio=cam.aspect,portrait=ratio<1;
+  return {pan:mode===1?.195:mode===2?-.14:portrait?-.135:.012,back:Math.max(.902+.025*wide,(.698+.64*wide)/ratio)/(2*Math.tan(cam.fov*Math.PI/360)),elevation:(focus?.244:.316)+(portrait?.014:0)};
+ }
  function camera(dt:number){
   // 쓰다듬는 동안에는 화면이 움직이지 않는다
   if(petting())return;
   const ratio=cam.aspect,portrait=ratio<1;
   zoomOut=T.MathUtils.damp(zoomOut,mode===1?1:0,2.8,dt);
-  pan=T.MathUtils.damp(pan,mode===1?.195:mode===2?-.14:portrait?-.135:.012,2.8,dt);
-  const height=Math.max(.902+.025*zoomOut,(.698+.64*zoomOut)/ratio);
+  const goal=whole(zoomOut);pan=T.MathUtils.damp(pan,goal.pan,2.8,dt);
   // 호두가 놀러 나가면 배율과 방향까지 처음 자리로 돌아간다
   if(mode===2&&close.on)resetCamera();
   if(subject)close.update(dt,subject.root,subject.head.getWorldPosition(headAt));
   if(close.on!==wasNear){wasNear=close.on;onNear(wasNear)}
-  const r=close.distance(height/(2*Math.tan(cam.fov*Math.PI/360)),ratio);
-  elevation=T.MathUtils.damp(elevation,(focus?.244:.316)+(portrait?.014:0),3,dt);
+  const r=close.distance(goal.back,ratio);
+  elevation=T.MathUtils.damp(elevation,goal.elevation,3,dt);
   aim.set(pan,elevation,0).lerp(close.at,close.pull);
   if(settle){azimuth=T.MathUtils.damp(azimuth,0,4,dt);pitch=T.MathUtils.damp(pitch,level,4,dt)}
   azimuth=T.MathUtils.clamp(azimuth,-.36-close.turn,.38+close.turn);
@@ -71,7 +81,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  camera(1);
  async function actor(guest:boolean){
   const cat=new Cat(room,nav,{defs:bonesFromJson(rig),probeScale:1.5,clips:true});
-  cat.clipWalk=true;cat.viewer.copy(cam.position);
+  cat.clipWalk=true;cat.viewer.copy(cam.position);if(soft)cat.cloth=(x,z)=>Math.max(...cushions.map(c=>c.top(x,z)));
   const model=await ModelCat.load(bytes.slice(0),cat.skel,cat.object,guest);
   const isHodu=model.meshes.some(m=>m.morphTargetDictionary?.Cheeks!==undefined);
   const expression=isHodu?animateHodu(model,guest):animateBori(model);
@@ -84,33 +94,35 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   const root=cat.skel.root.position;
   cat.placeAt(guest?1.16:-.111,guest?-.108:.018,guest?-1.32:.91);
   let pace=1,wanted=!guest,visible=!guest,side=guest?1:-1,linger=0;
-  function show(on:boolean){visible=on;cat.object.visible=floor.visible=on;paws.forEach(m=>m.visible=on)}
+  function show(on:boolean){if(!on)pet.clear();visible=on;cat.object.visible=floor.visible=on;paws.forEach(m=>m.visible=on)}
   let later:[number,number]|null=null;
   function walk(x:number,z:number){
    // 하품하거나 핥거나 드러누운 중이면 마치고 나서 간다
    if(acts.kind){acts.stop();later=[x,z];return}
    later=null;cat.setGoal(new V(x,room.heightAt(x,z),z));linger=0
   }
+  const out=()=>walk(side*1.35,guest?-.054:DOOR);
   function home(){
    if(guest){walk(.405,.074);return}
    const to=homeSpot(root,cat.yaw);
    walk(to.x,to.z)
   }
   const acts=new Acts(cat,guest?undefined:model),pet=new Petting(cat,guest?undefined:model.meshes.find(m=>(m.material as T.Material).name==='CAT_Fur'),acts),roam=guest?null:new Roam(cat,walk,home);
+  const noises=ears&&new Noises(cat,acts,pet,room,ears,guest);
   function toggle(on:boolean){
    if(on===wanted)return;
    wanted=on;
    if(on){show(true);home()}
-   else walk(side*1.35,-.054)
+   else out()
   }
   show(visible);
   cat.attention=cam.position.clone().setY(.38);
   for(let i=0;i<100;i++)cat.update(step);
   if(!guest){cat.sitDown('sit');if(isHodu||model.meshes.some(m=>m.name==='Apricot'))cat.tailRestSide=-1;for(let i=0;i<170;i++)cat.update(step)}
-  let smile=0;
+  let smile=0,wild=0;
   const habits=new Habits(cat,acts),mouth=isHodu?new Mouth(model,cat.skel):null,lying={weight:(k:'sit'|'loaf')=>(cat.sit?.weight(k)??0)*(1-acts.roll)};
   function update(dt:number,other:T.Vector3){
-   if(!visible)return;
+   if(!visible){noises?.update(dt,false);return}
    const calm=focus||guest,free=!focus&&mode===0&&wanted;
    if(acts.hold)petEnd=0;else if(pet.on)petEnd=clock+1.1;
    cat.viewer.copy(cam.position).setY(.36);
@@ -123,14 +135,14 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
    else if(mode===1&&Math.sin(clock*.68)>.2)cat.attention=gaze.copy(other).setY(.26);
    else cat.attention=guest||!free||cat.isWalking?Math.sin(clock*.46)>.91?null:cat.viewer:habits.look(clock);
    if(!wanted&&!cat.isWalking&&!cat.sit){
-    if(side*root.x>1.02)show(false);else walk(side*1.35,-.054)
+    if(side*root.x>1.02)show(false);else out()
    }
    if(acts.look)cat.attention=acts.look;
    if(later&&!acts.kind)walk(...later);
    if((calm||pet.on)&&acts.kind&&(calm||acts.kind!=='belly'))acts.stop();
    // 오래 쓰다듬으면 엎드리고, 더 쓰다듬으면 배를 보이고 눕는다
-   if(pet.on&&free&&hold&&!acts.kind){
-    if(cat.sit?.kind==='sit'){if(pet.long>4)roam?.melt()}
+   if(pet.on&&free&&!acts.kind&&!cat.isWalking&&(hold||!cat.sit)){
+    if(cat.sit?.kind!=='loaf'){if(pet.long>4)roam?.melt()}
     else if(pet.long>8&&acts.start('belly'))pet.stop();
    }
    if(!guest&&isHodu)habits.rest(clock,free&&clock>petEnd+1.5);
@@ -155,10 +167,12 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
    const hurry=cat.isWalking||cat.sit?.phase==='exit';
    pace=T.MathUtils.damp(pace,hurry?(guest||!wanted||Math.abs(root.x)>.45?1.57:1.14):1,6,dt);
    pet.before();acts.before();cat.update(dt*pace);acts.after(dt);pet.after(dt);mouth?.set(acts.open,acts.tongue,acts.curl);
-   pupil.update(dt,cat);model.setPupil(Math.max(.25,pupil.value,acts.hold?.85:0));
+   // 손을 붙잡고 차는 동안에는 눈동자가 커진다
+   pupil.update(dt,cat);wild=T.MathUtils.damp(wild,acts.hold?.85:0,12,dt);const iris=Math.max(pupil.value,wild);model.setPupil(Math.max(.25,iris));
+   noises?.update(dt,true);
    cat.tailWag=nap?.35:1;
    smile=T.MathUtils.damp(smile,clock<petEnd?1:nap?.35:0,5,dt);
-   expression(cat.eyeClose,pupil.value,clock,smile,cat.sit&&lying);
+   expression(cat.eyeClose,iris,clock,smile,cat.sit&&lying);
   }
   const temp=new V();
   function shadow(){
@@ -179,9 +193,12 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   /** 자세를 잡고 가만히 쉬는 중(꼬리와 숨만 움직인다)이거나 자리에 없다 */
   const calm=()=>!visible||cat.sit?.phase==='hold'&&!acts.kind;
   /** 몸이 닿은 자리의 방석을 누른다 */
-  function press(){if(visible)sole?.each(.145,(x,y,z)=>{for(const c of cushions)c.touch(x,y,z)})}
-  return {cat,acts,pet,model,root,walk,home,update,shadow,toggle,press,calm}
+  function press(){if(visible)sole?.each(.145,(x,y,z,light)=>{for(const c of cushions)c.touch(x,y,z,light)})}
+  /** 첫 장면 전에 자세만 나아가게 한다. 표정이 살갗의 모양을 바꾸므로, 천을 누르기 전에 함께 입힌다 */
+  function settle(dt:number){cat.update(dt);expression(cat.eyeClose,pupil.value,0,0,cat.sit&&lying)}
+  return {cat,acts,pet,model,root,walk,home,update,settle,shadow,toggle,press,calm}
  }
+ await stage(.89,undefined,2);
  const [own,friend]=await Promise.all([actor(false),actor(true)]);
  mine=own;
  const hand=createHand();
@@ -193,60 +210,82 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   heart.style.left=x+'px';heart.style.top=y+'px';
   heart.getAnimations().forEach(a=>a.cancel());heart.animate([{opacity:0,transform:'translate(-50%,-25%) scale(.3)'},{opacity:1,offset:.32},{opacity:0,transform:'translate(-50%,-240%) scale(1.15)'}],{duration:1050})
  }
- let rubbed=0;
- let down:{x:number,y:number,a:number,p:number}|null=null,spread=0;
+ let rubbed=0,offering=false;
+ /** 돌아보려고 누른 자리. tap 은 톡 누른 것이 될 수 있는지, slot 은 누른 순간 그 밑에 있던 물건 자리 */
+ let down:{x:number,y:number,a:number,p:number,tap:boolean,slot?:string|null}|null=null,spread=0;
  const fingers=new Map<number,{x:number,y:number}>();
  const apart=()=>{const [a,b]=[...fingers.values()];return Math.hypot(a.x-b.x,a.y-b.y)};
+ /** 누른 곳으로 광선을 쏜다. 창이 잠시 접혀 크기가 0이면 마지막으로 그린 크기로 잰다 */
+ function shoot(e:MouseEvent){mouse.set(2*e.clientX/size.x-1,1-2*e.clientY/size.y);ray.setFromCamera(mouse,cam)}
  function point(e:PointerEvent){
-   mouse.set(2*e.clientX/innerWidth-1,1-2*e.clientY/innerHeight);ray.setFromCamera(mouse,cam);
+   shoot(e);
    pointer.copy(cam.position).addScaledVector(ray.ray.direction,cam.position.distanceTo(aim)*.56);attentionEnd=clock+2.8
  }
+ /** 광선이 이 고양이에 닿는 거리. 비껴가면 Infinity. three 는 살갗을 감싸는 공을 한 번만 재 두므로, 옮겨 간 자리에서 다시 재게 한다 */
+ function aimed(a:typeof own){if(!a.cat.object.visible)return Infinity;for(const m of a.model.meshes)m.computeBoundingSphere();return ray.intersectObjects(a.model.meshes,false)[0]?.distance??Infinity}
  canvas.onpointerdown=e=>{
    canvas.setPointerCapture(e.pointerId);fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
    // 두 손가락이면 돌아보기나 쓰다듬기 대신 다가가고 물러난다
    if(fingers.size===2){spread=apart();down=null;own.pet.stop();return}
    if(fingers.size>2)return;
-   point(e);settle=false;
-   // 호두를 누르면 돌아보는 대신 쓰다듬는다
-   if(own.cat.object.visible&&own.pet.touches(ray.ray)){attentionEnd=0;own.pet.press(ray.ray);love(e.clientX,e.clientY);rubbed=clock+1.8;return}
-   own.pet.stop();down={x:e.clientX,y:e.clientY,a:azimuth,p:pitch}
+   // 자리를 고르는 동안에는 처음 자리로 돌아가던 시선을 끊지 않는다
+   point(e);if(!offering)settle=false;
+   // 호두를 누르면 돌아보는 대신 쓰다듬는다. 호두 앞에 놓인 물건을 누른 것이면 그쪽이 먼저고, 놀러 나가는 중이나 물건 놓을 자리를 고르는 동안에는 붙잡지 않는다
+   const far=own.cat.object.visible&&mode!==2&&!offering?own.pet.reach(ray.ray):Infinity;
+   if(far<Infinity&&far<(things?.reach(ray)??Infinity)){attentionEnd=0;own.pet.press(ray.ray);love(e.clientX,e.clientY);rubbed=clock+1.8;return}
+   own.pet.stop();down={x:e.clientX,y:e.clientY,a:azimuth,p:pitch,tap:true,slot:things?.pick(ray)}
  };
  canvas.onpointermove=e=>{
    const finger=fingers.get(e.pointerId);
+   // 누르고 있는 손가락이 있으면, 화면을 누르지 않은 마우스나 펜이 지나가는 것은 보지 않는다
+   if(!finger&&fingers.size)return;
    if(finger){finger.x=e.clientX;finger.y=e.clientY}
    if(fingers.size>1){
-    if(fingers.size===2){const now=apart();close.move(Math.log(Math.max(1,spread)/Math.max(1,now))*.4,mode!==2);spread=now}
+    if(fingers.size===2){const now=apart();if(!offering)close.move(Math.log(Math.max(1,spread)/Math.max(1,now))*.4,mode!==2);spread=now}
     return
    }
    if(own.pet.on&&finger){
-    mouse.set(2*e.clientX/innerWidth-1,1-2*e.clientY/innerHeight);ray.setFromCamera(mouse,cam);own.pet.drag(ray.ray);
+    shoot(e);own.pet.drag(ray.ray);
     if(clock>rubbed){rubbed=clock+1.8;love(e.clientX,e.clientY)}
     return
    }
+   // 자리를 고르는 동안에는 목록의 자리가 화면을 벗어나지 않게 시선을 두어 둔다
+   if(down&&offering)return;
    if(down){azimuth=down.a+(down.x-e.clientX)*.003;pitch=T.MathUtils.clamp(down.p+(e.clientY-down.y)*.002,.17,.57)}
    else if(!focus)point(e)
  };
- canvas.onpointercancel=e=>{fingers.delete(e.pointerId);down=null;own.pet.stop()};
+ /** 손가락 하나를 뗐다. 둘이 남으면 그 간격부터 다시 재고, 하나가 남으면 거기서부터 돌아본다. 남은 손가락이 있으면 true */
+ const lift=(id:number)=>{
+  if(!fingers.delete(id)||!fingers.size)return false;
+  if(fingers.size===2)spread=apart();else if(fingers.size===1){const [f]=fingers.values();down={...f,a:azimuth,p:pitch,tap:false}}
+  return true
+ };
+ canvas.onpointercancel=e=>{if(!fingers.has(e.pointerId)||lift(e.pointerId))return;down=null;own.pet.stop()};
  canvas.onpointerup=e=>{
-   fingers.delete(e.pointerId);
-   if(!down){own.pet.release();return}const distance=Math.hypot(e.clientX-down.x,e.clientY-down.y);down=null;
-   if(distance>6)return;
+   if(!fingers.has(e.pointerId)||lift(e.pointerId))return;
+   if(!down){own.pet.release();return}const {slot}=down,tap=down.tap&&Math.hypot(e.clientX-down.x,e.clientY-down.y)<=6;down=null;
+   if(!tap)return;
+   // 누르고 있는 사이 시선이 움직였어도 처음 누른 자리를 고른 것이다
+   if(slot){onSlot(slot);return}
+   if(offering)return;
    point(e);
-   const slot=things?.pick(ray);if(slot){onSlot(slot);return}
-   const hit=[own,friend].find(a=>a.cat.object.visible&&ray.intersectObjects(a.model.meshes,false).length);
-   if(hit){
+   const [near,hit]=[own,friend].map(a=>[aimed(a),a] as const).sort((a,b)=>a[0]-b[0])[0];
+   if(near<(things?.reach(ray)??Infinity)){
     petEnd=clock+1.1;love(e.clientX,e.clientY);
     // 발이나 꼬리 끝을 톡 눌러도 손이 와서 머리를 두 번 쓰다듬는다
-    if(hit===own){attentionEnd=0;own.pet.pat()}
+    if(hit===own&&mode!==2){attentionEnd=0;own.pet.pat()}
    }else{const thing=things?.hit(ray);if(thing)onThing(thing.id)}
  };
- canvas.onwheel=e=>{e.preventDefault();close.move(e.deltaY*.0005,mode!==2)};
+ canvas.onwheel=e=>{e.preventDefault();if(!offering)close.move(e.deltaY*.0005,mode!==2)};
  /** 방 전체를 보던 처음 자리로 천천히 돌아간다 */
  function resetCamera(){close.reset();settle=true}
  canvas.ondblclick=e=>{
   own.pet.stop();
-  mouse.set(2*e.clientX/innerWidth-1,1-2*e.clientY/innerHeight);ray.setFromCamera(mouse,cam);
-  if(!close.on&&mode!==2&&ray.intersectObjects(own.model.meshes,false).length)close.set(true);
+  shoot(e);
+  if(offering)return;
+  // 호두 앞에 놓인 물건을 두 번 누른 것은 호두를 부른 것이 아니다
+  const far=aimed(own);
+  if(!close.on&&mode!==2&&far<Infinity){if(far<(things?.reach(ray)??Infinity))close.set(true)}
   else resetCamera()
  };
  function setState(working:boolean,visit:number){
@@ -266,7 +305,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  }
  /** 장면을 그리고, 호두 곁에서는 얼굴에, 쓰다듬는 동안에는 손이 닿은 자리에 초점을 맞춘다 */
  function show(dt=0){
-  own.cat.skel.bone('head').getWorldPosition(sharp);
+  own.cat.skel.bone('head').getWorldPosition(sharp);ears?.place(touched.copy(sharp).project(cam).x,close.near);
   renderer.render(scene,cam);lens.draw(cam,touched.copy(sharp).lerp(own.pet.at,own.pet.shown),close.near,dt);hand.draw(renderer,cam)
  }
  function draw(now:number){
@@ -278,13 +317,22 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   own.shadow();friend.shadow();dust(clock);things?.tick(dt);hand.move(own.pet,cam,dt);
   // 천은 두 칸에 한 번, 모두 쉬는 동안에는 여섯 칸에 한 번만 고쳐도 눈에 띄지 않는다
   since+=dt;
-  if(soft&&++skip>=(own.calm()&&friend.calm()?6:2)){skip=0;for(const c of cushions)c.clear();own.press();friend.press();for(const c of cushions)c.update(since);since=0}
+  if(soft&&++skip>=(own.calm()&&friend.calm()?6:2)){skip=0;knead(since);since=0}
   show(dt);
  }
+ /** 두 고양이에게 눌린 만큼 방석의 모양을 고친다 */
+ function knead(dt:number){for(const c of cushions)c.clear();own.press();friend.press();for(const c of cushions)c.update(dt)}
+ await stage(.91,'햇살을 들이고 있어요');
+ // 첫 장면부터 천이 눌려 있고 꼬리가 그 위에 얹혀 있게 한다
+ if(soft)for(let i=0;i<40;i++){own.settle(step);friend.settle(step);if(i%4===0)knead(4*step)}
  function frame(now:number){
    if(!document.hidden&&now-last>=(focus&&!petting()?31:14))draw(now);
    requestAnimationFrame(frame)
  }
+ // 재질마다의 그림 프로그램을 나란히 준비해, 첫 장면에서 화면이 몇 초씩 멈추지 않게 한다
+ await stage(.95);
+ await Promise.race([renderer.compileAsync(scene,cam),new Promise(r=>setTimeout(r,8000))]);
+ await stage(1);
  draw(performance.now());requestAnimationFrame(frame);
  return {setState,resetCamera,
   /** 호두 곁으로 가거나 방 전체로 돌아온다. 호두가 놀러 나가 없으면 false */
@@ -300,8 +348,18 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   setPhoto(url:string){things?.setPhoto(url)},
   /** 산 물건을 자리에 놓는다. grown 은 새싹이 자란 정도 */
   setThings(list:{id:string,slot:string|null}[],grown:number){things?.sync(list,grown)},
-  /** 놓을 자리를 보여 준다. null 이면 거둔다 */
-  offer(slots:string[]|null,chosen=''){if(slots&&close.on)resetCamera();things?.offer(slots,chosen)},
+  /** 놓을 자리를 보여 준다. null 이면 거둔다. 목록이 처음 자리에서 보이는 곳들이므로 열 때 그 자리로 돌아간다 */
+  offer(slots:string[]|null,chosen=''){
+   // 쓰다듬는 동안에는 시선이 멈추므로, 자리를 고르기 시작하면 손을 거두고 방 전체로 돌아간다
+   if(slots&&!offering)own.pet.stop();
+   if(slots&&(close.on||!offering))resetCamera();offering=!!slots;things?.offer(slots,chosen)},
+  /** 방 전체를 보는 처음 자리에서 보이는, 물건 놓을 자리 */
+  seen(){
+   // 화면을 막 돌린 참이어도 카메라가 다 옮겨 간 자리에서 본다
+   const goal=whole(mode===1?1:0),eye=cam.clone(),p=level+(cam.aspect<1?.092:0),at=new V(goal.pan,goal.elevation,0);
+   eye.position.set(Math.sin(-.065)*Math.cos(p),Math.sin(p),Math.cos(-.065)*Math.cos(p)).multiplyScalar(goal.back).add(at);eye.lookAt(at);eye.updateMatrixWorld();
+   return things?.seen(eye)??[]
+  },
   portraits(ids:string[]){const out=things?.portraits(ids,renderer)??{};show();return out}}
 }
 

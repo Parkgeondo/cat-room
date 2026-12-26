@@ -67,7 +67,6 @@ export function rigTransform(code,id){
       }
       leg.scapAngle = lerp(leg.scapAngle, ang, damp(30, dt));`);
   edit('clamp(raw + this.headLead, -1.1, 1.1)','clamp(raw + this.headLead, -.94, .94)');
-  edit('this.yaw + rel * 0.5','this.yaw + rel * 0.62');
   edit('const fy = this.room.heightAt(cx, cz) + 0.013;', 'const fy = this.room.heightAt(cx, cz) + 0.015;');
   const begin=code.indexOf('const rb = 0.11'),end=code.indexOf('// 길 위를',begin);
   if(begin<0||end<0)throw Error('꼬리 경로 확인 필요');
