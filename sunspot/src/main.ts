@@ -1,14 +1,13 @@
 import {take} from './pack';
 import {createDesk} from './scene';
-import {Birds} from './birds';
+import {Outside} from './birds';
 import {Voice,unpack} from './voice';
 import type {Ears} from './cat/noises';
 import {Timer} from './timer';
-import {BONUS,LEAST,olds,slots,thing,wares} from './book';
+import {BONUS,type Book,LEAST,olds,slots,thing,wares} from './book';
 import {Store} from './store';
 const q=(sel:string)=>document.querySelector<HTMLElement>(sel)!;
 const paths:Record<string,string>={
- sun:'M2 18h20M6 21h12M5 15a7 7 0 1 1 14 0M12 2v2M3 6l2 2M21 6l-2 2M1 13h1M22 13h1',
  camera:'M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11H2V8Q2 7 3 7M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
  close:'M6 6l12 12M18 6 6 18',expand:'M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6',
  mute:'M10 4 5 9H2v6h3l5 5zM16 9l6 6M16 15l6-6',
@@ -25,6 +24,8 @@ const paths:Record<string,string>={
 function icon(id:string){return '<svg viewBox="0 0 24 24" fill="'+(['play','pause'].includes(id)?'currentColor':'none')+'" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="'+paths[id]+'"/></svg>'}
 document.querySelectorAll<HTMLElement>('[data-i]').forEach(i=>i.innerHTML=icon(i.dataset.i!));
 const timer=new Timer(),modes=['둘이서만','친구 맞이','놀러 보내기'];
+/** 친구 맞이와 놀러 보내기, 20초 체험을 화면에 내놓을지. 지금은 숨겨 두고, 예전에 골라 둔 방문도 그동안은 보이지 않는다 */
+const VISITS:boolean=false,visiting=()=>VISITS?timer.visit:0;
 const photoKey='sunspot:photo:v1',store=new Store(()=>localStorage,timer);
 const note:Store['note']=change=>store.note(change);
 store.open(Date.now());
@@ -37,15 +38,22 @@ function button(sel:string,label:string,image:string){
  const b=q(sel);
  b.querySelector('span')!.textContent=label;b.querySelector('i')!.innerHTML=icon(image)
 }
+/** 다른 창과 한자리를 두고 겹쳐 상자로 밀려난 물건을 알린다. 가려진 창은 다시 보일 때 알린다 */
+function moved(){
+ if(document.hidden||!store.bumped.length)return;
+ toast(store.bumped.splice(0).map(id=>thing(id)!.name).join(', ')+', 다른 창에서 고른 자리와 겹쳐 상자에 넣어 두었어요')
+}
 function update(){
- const t=timer;store.tick(Date.now());
+ const t=timer;store.tick(Date.now());moved();
+ // 방문을 숨기기 전에 시작한 체험이 저장돼 있으면 처음으로 돌린다
+ if(!VISITS&&t.kind==='demo')store.turn(()=>t.reset());
  const sec=Math.ceil(t.left/1000),text=[Math.floor(sec/60),sec%60].map(n=>String(n).padStart(2,'0')).join(':');
  if(q('#clock').textContent!==text)q('#clock').textContent=text;
  q('#bar').style.width=(100-t.left*100/t.duration)+'%';
- const state=[t.mode,t.kind,t.phase,t.visit,store.book.today(Date.now()),store.book.coins,store.book.debt,t.returned,t.kind==='demo'&&t.left<7000,store.owing].join('/');
+ const visit=visiting(),state=[t.mode,t.kind,t.phase,visit,store.book.today(Date.now()),store.book.coins,store.book.debt,store.owing].join('/');
  if(lastView===state)return;lastView=state;
  const done=t.phase==='done',ready=t.phase==='ready',paused=t.phase==='paused',demo=t.kind==='demo',rest=t.kind==='break';
- view?.setState(t.working&&!rest,t.visit);
+ view?.setState(t.working&&!rest,visit);
  q('#today').textContent='오늘 '+store.book.today(Date.now())+'분';
  q('#coins').textContent=String(store.book.coins);q('#shop').setAttribute('aria-label','코인 '+store.book.coins+'개, 가게 열기');
  arrange();
@@ -56,22 +64,20 @@ function update(){
  q('#track').hidden=!t.working;
  (q('#choose') as HTMLButtonElement).disabled=!ready||!view;
  q('#label').textContent=ready?'집중 시간':done?(demo?'체험 완료':rest?'휴식 완료':'집중 완료'):paused?'잠시 멈춤':rest?'쉬는 시간':demo?'방문 체험':'집중하는 중';
- q('#mode').hidden=!ready&&t.visit!==2;
+ q('#mode').hidden=!VISITS||!ready&&visit!==2;
  q('#mode i:last-child').toggleAttribute('hidden',!ready);
- q('#short').hidden=done&&(rest||demo);
+ q('#short').hidden=ready?!VISITS:done&&(rest||demo);
  button('#mode',ready?modes[t.mode]:'집으로 부르기',ready?'cat':'home');
  button('#go',ready?'집중 시작':done?(demo||rest?'처음으로':'5분 쉬기'):paused?'이어가기':'잠시 멈춤',done&&(demo||rest)?'back':t.phase==='active'?'pause':'play');
  button('#short',ready?'20초 체험':done?'마치기':'그만하기',ready?'spark':'close');
- const earned=store.book.earned(t.id),kept=store.book.log.find(f=>f.id===t.id)?.min??t.minutes; // 다른 창에서 먼저 그만뒀으면 그만큼만 남는다
- let msg=ready?(t.mode===0?'호두가 마음대로 돌아다녀요. 몸 어디든 문질러 쓰다듬어 보세요':t.mode===1?'가상 방문  ·  옆 방석에 친구가 찾아와요':'가상 방문  ·  잠시 친구의 방에 다녀와요'):done?(demo?'방문 체험은 집중 기록에 포함되지 않아요':rest?'다시 함께할 준비가 됐어요':kept+'분 동안 함께했어요'+(earned?'. 코인 '+earned+'개를 받았어요':'')):rest?'잠깐 자리에서 일어나 기지개를 켜 보세요':t.visit===1?'작은 친구가 놀러 왔어요':t.visit===2?'잠깐 친구네 놀러 갔어요':t.returned?'다시 내 곁으로 돌아오고 있어요':demo?(t.left<7000?(t.scenario===1?'친구가 집에 돌아갈 시간이에요':'고양이가 돌아오고 있어요'):(t.scenario===1?'곧 친구가 찾아올 거예요':'잠시 후 친구네 놀러 가요')):'';
- if(store.owing)msg='기록을 저장하지 못하고 있어요. 이 창을 닫으면 방금 한 일이 사라져요';
+ // 아래 단추 위에는 저장하지 못할 때만 글을 띄운다
+ q('#message').textContent=store.owing?'기록을 저장하지 못하고 있어요. 이 창을 닫으면 방금 한 일이 사라져요':'';
  // 자리를 고르는 동안에는 아래쪽 안내가 가려지므로 판 안에서 알린다
  document.querySelectorAll<HTMLElement>('.unsaved').forEach(p=>p.hidden=!store.owing);
- q('#message').textContent=msg;
 }
 function refresh(){lastView='';update()}
 /** 시계를 고친다. was 를 본 뒤로 다른 창에서 시계를 고쳤거나 집중이 끝났으면 아무것도 바꾸지 않는다 */
-function turn(fn:()=>void,was=store.look){
+function turn(fn:(now:number)=>void,was=store.look){
  const ok=store.turn(fn,was);if(!ok)toast('그사이 시계가 바뀌었어요');
  refresh();return ok
 }
@@ -86,29 +92,29 @@ function dialog(title:string,description:string,items:[string,string,boolean,((w
  const p=document.createElement('p');p.textContent=description;o.append(p);panel.showModal()
 }
 q('#close').onclick=()=>panel.close();
-q('#choose').onclick=()=>dialog('집중 시간','1분에 코인 1개를 받아요. 끝까지 함께하면 '+BONUS+'개를 더 받아요.',[15,25,50].map(m=>[m+'분','',timer.minutes===m,was=>turn(()=>{if(timer.phase==='ready'){timer.minutes=m;timer.reset()}},was)]));
+q('#choose').onclick=()=>dialog('집중 시간',LEAST+'분 이상 집중하면 1분에 코인 1개를 받아요. 끝까지 함께하면 '+BONUS+'개를 더 받아요.',[15,25,50].map(m=>[m+'분','',timer.minutes===m,was=>turn(()=>{if(timer.phase==='ready'){timer.minutes=m;timer.reset()}},was)]));
 q('#mode').onclick=()=>{
  if(timer.working){turn(()=>{timer.returned=true});return}
  dialog('오늘의 옆자리','이 버전은 다른 사용자와 연결하지 않고 방문을 재현해요.',modes.map((m,i)=>[m,['둘이서 조용히 쉬어요.','턱시도 고양이가 옆 방석을 찾아와요.','내 고양이가 나갔다가 끝나기 전에 돌아와요.'][i],timer.mode===i,was=>turn(()=>{timer.mode=i},was)]))
 };
-q('#go').onclick=()=>turn(()=>{
- if(timer.phase==='ready')timer.start('focus',Date.now());
- else if(timer.working)timer.toggle(Date.now());
- else if(timer.kind==='focus')timer.start('break',Date.now());
+q('#go').onclick=()=>turn(now=>{
+ if(timer.phase==='ready')timer.start('focus',now);
+ else if(timer.working)timer.toggle(now);
+ else if(timer.kind==='focus')timer.start('break',now);
  else timer.reset()
 });
 
 q('#short').onclick=()=>{
  if(timer.kind==='focus'&&timer.working){
-  dialog('집중을 마칠까요?',LEAST+'분을 넘겼으면 함께한 만큼 기록과 코인이 남아요.',[['계속하기','',true],['그만하기','',false,was=>{
-   const id=timer.id;if(!turn(()=>timer.quit(Date.now()),was))return;
+  dialog('집중을 마칠까요?',LEAST+'분 이상 함께했으면 그만큼 기록과 코인이 남아요.',[[timer.phase==='paused'?'취소':'계속하기','',true],['그만하기','',false,was=>{
+   const id=timer.id;if(!turn(now=>timer.quit(now),was))return;
    const earned=store.book.earned(id);
    if(store.owing)toast('저장하지 못해서 아직 다 그만두지 못했어요. 이 창을 닫지 말아 주세요');else if(earned)toast('함께한 만큼 코인 '+earned+'개를 받았어요')
   }]]);return
  }
- turn(()=>{if(timer.phase==='ready')timer.start('demo',Date.now());else timer.reset()})
+ turn(now=>{if(timer.phase==='ready')timer.start('demo',now);else timer.reset()})
 };
-q('#info').onclick=()=>dialog('볕자리에서 보내는 시간','호두의 몸 어디든 누른 채 문지르면 쓰다듬을 수 있어요. 배를 보이고 누웠을 때 배를 만지면 앞발로 잡고 뒷발로 차요. 집중하면 코인을 받고, 가게에서 데려온 물건을 책상에 놓을 수 있어요. 쉬는 동안에는 호두가 마음대로 돌아다녀요. 드래그로 시선을 바꿔 보세요. 휠이나 두 손가락, 위쪽의 고양이 단추로 호두에게 다가가면 호두를 따라다녀요. 20초 체험은 선택한 방문을 보여 줘요. 둘이서만 모드에서는 친구가 찾아와요. 실제 온라인 연결은 없어요. 사진은 기기에 저장됩니다.',[['카메라 원위치','',false,()=>view?.resetCamera()]]);
+q('#info').onclick=()=>dialog('볕자리에서 보내는 시간','호두의 몸 어디든 누른 채 문지르면 쓰다듬을 수 있어요. 배를 보이고 누웠을 때 배를 만지면 앞발로 잡고 뒷발로 차요. 집중하면 코인을 받고, 가게에서 데려온 물건을 책상에 놓을 수 있어요. 쉬는 동안에는 호두가 마음대로 돌아다녀요. 드래그로 시선을 바꿔 보세요. 휠이나 두 손가락, 위쪽의 고양이 단추로 호두에게 다가가면 호두를 따라다녀요. '+(VISITS?'20초 체험은 선택한 방문을 보여 줘요. 둘이서만 모드에서는 친구가 찾아와요. 실제 온라인 연결은 없어요. ':'')+'사진은 기기에 저장됩니다.',[['카메라 원위치','',false,()=>view?.resetCamera()]]);
 q('#near').onclick=()=>{if(view&&!view.approach())toast('호두가 놀러 나가 있어요')};
 q('#expand').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{toast('이 브라우저에서는 전체 화면을 지원하지 않아요')}};
 q('#photo').onclick=()=>{if(!view)return;const a=document.createElement('a');a.download='볕자리-'+Date.now()+'.jpg';a.href=view.photo();a.click();toast('지금 모습을 사진으로 담았어요');
@@ -122,7 +128,7 @@ function arrange(){const s=store.book.has('sprout');view?.setThings(store.book.o
 const date=(t:number)=>{const d=new Date(t);return (d.getMonth()+1)+'월 '+d.getDate()+'일'};
 function add<K extends keyof HTMLElementTagNameMap>(to:HTMLElement,tag:K,text='',cls=''){const o=document.createElement(tag);o.textContent=text;o.className=cls;to.append(o);return o}
 function picture(to:HTMLElement,id:string,cls=''){pictures??=view?.portraits([...wares,...olds].map(w=>w.id));const i=add(to,'img','',cls);i.alt='';i.src=pictures?.[id]??'';return i}
-function purse(o:HTMLElement){const p=add(o,'div','','purse'),i=add(p,'i');i.innerHTML=icon('coin');add(p,'b',store.book.coins+'코인');add(p,'span',store.book.debt?'먼저 쓴 '+store.book.debt+'코인을 채우는 중이에요':'1분 집중하면 1코인')}
+function purse(o:HTMLElement){const p=add(o,'div','','purse'),i=add(p,'i');i.innerHTML=icon('coin');add(p,'b',store.book.coins+'코인');add(p,'span',store.book.debt?'먼저 쓴 '+store.book.debt+'코인을 채우는 중이에요':LEAST+'분 이상 집중하면 1분에 1코인')}
 function shop(){
  page='shop';
  q('h2').textContent='호두네 가게';const o=q('#options');o.replaceChildren();purse(o);
@@ -142,9 +148,9 @@ function detail(id:string){
  main.disabled=!mine&&short>0;
  main.onclick=()=>{
   if(!mine){
-   if(!note(b=>b.buy(id,Date.now()))){detail(id);return}
    // 데려오면 빈자리에 먼저 놓아 보여 준다
-   const free=['wall','right','vase','left','leaf','mid','sill','ledge','lamp','pot','bloom','specs','note','tea','hook','hang'].map(n=>open(id).find(s=>s.id===n)).find(s=>s&&!store.book.at(s.id));if(free)note(b=>b.put(id,free.id))
+   const seen=open(id).map(s=>s.id),to=['wall','right','vase','left','leaf','mid','sill','ledge','lamp','pot','bloom','specs','note','tea','hook','hang'].filter(s=>seen.includes(s));
+   if(!note(b=>b.bring(id,to,Date.now()))){detail(id);return}
   }
   panel.close();refresh();place(id)
  };
@@ -173,7 +179,13 @@ function place(id:string){
 }
 /** 고르던 단추를 그대로 짚은 채 자리 목록을 다시 그린다 */
 function again(){const n=[...q('#spots').children].indexOf(document.activeElement!);place(store.book.has(placing)?placing:'');if(n>=0)(q('#spots').children[n] as HTMLElement)?.focus()}
-function choose(slot:string){if(!placing)return;const was=store.book.at(slot);note(b=>b.put(placing,slot));refresh();if(was&&was.id!==placing&&!store.book.has(was.id)?.slot)toast(thing(was.id)!.name+', 상자에 넣어 두었어요')}
+function choose(slot:string){
+ if(!placing)return;
+ // 고르는 사이 다른 창에서 옮겼으면 놓지 않는다. 보지 못한 물건을 말없이 치우게 되기 때문이다
+ const look=(b:Book)=>[b.at(slot)?.id,b.has(placing)?.slot].join(),seen=look(store.book),was=store.book.at(slot),done=note(b=>look(b)===seen&&b.put(placing,slot));refresh();
+ if(!done){toast('그사이 다른 창에서 자리가 바뀌었어요. 다시 골라 주세요');return}
+ if(was&&was.id!==placing&&!store.book.has(was.id)?.slot)toast(thing(was.id)!.name+', 상자에 넣어 두었어요')
+}
 q('#shop').onclick=shop;
 q('#placed').onclick=()=>place('');
 q('#keep').onclick=()=>{note(b=>b.put(placing,null));refresh();place('');toast('상자에 넣어 두었어요. 가게에서 다시 꺼낼 수 있어요')};
@@ -186,7 +198,7 @@ function tell(id:string){
 }
 /** 창가 소리와 호두의 소리. on 은 단추로 켠 뒤, muted 는 단추로 끈 뒤다. 둘 다 아니면 쓰다듬을 때 나는 소리만 난다 */
 const quietKey='sunspot:quiet:v1',loudKey='sunspot:loud:v1';
-let audio:AudioContext|undefined,master:GainNode|undefined,birds:Birds|undefined,voice:Voice|undefined,on=false,muted=false,level=60;
+let audio:AudioContext|undefined,master:GainNode|undefined,yard:Outside|undefined,voice:Voice|undefined,on=false,muted=false,level=60;
 try{muted=localStorage.getItem(quietKey)==='1';const v=Number(localStorage.getItem(loudKey)??60);if(Number.isInteger(v)&&v>0&&v<=100)level=v}catch{}
 /** 막대의 자리(0~100)를 소리 크기로. 처음 자리(60)가 1 이고, 귀에 고르게 커지도록 휘게 한다 */
 const strength=(v:number)=>(v/60)**1.5;
@@ -194,36 +206,57 @@ function wake(){
  if(!audio||!master){audio=new AudioContext();master=audio.createGain();master.gain.value=strength(level);master.connect(audio.destination);voice=new Voice(audio,master)}
  return audio
 }
-/** 소리는 화면을 한 번 누른 뒤에야 낼 수 있다. 처음 필요할 때 연다 */
+const allowed=(touched:boolean)=>!muted&&(on||touched)&&!document.hidden;
+let asking:Promise<void>|undefined,waiting:string|null=null;
+/** 소리를 그치게 한 횟수. 기다리는 사이 늘었으면 그 전에 부탁한 소리는 버린다 */
+let stilled=0;
+function still(){stilled++;voice?.stop()}
+/** 소리는 화면을 한 번 누른 뒤에야 낼 수 있다. 브라우저가 답할 때까지 한 번만 부탁해 둔다 */
+function rouse(a:AudioContext){if(a.state!=='running'&&!refused)asking??=a.resume().catch(()=>{refused=true}).finally(()=>{asking=undefined})}
+// 거절당했으면 화면을 다시 누르거나 끌 때까지 부탁하지 않는다
+let refused=false;for(const e of ['pointerdown','pointerup','keydown'])document.addEventListener(e,()=>{refused=false},true);
+/** 처음 필요할 때 연다 */
 function speak(touched:boolean){
- if(!ears.hears(touched)||!audio&&!touched)return;
- const a=wake();if(a.state!=='running')void a.resume().catch(()=>{});return voice
+ if(!allowed(touched)||!audio&&!touched)return;
+ rouse(wake());return voice
+}
+/** 막 여는 참에 난 소리는 잠깐만 기다려 본다. 늦게 열리면 버린다 */
+async function utter(...[name,touched,loud,long]:Parameters<Ears['sound']>){
+ if(!name){if(waiting==='yawn')stilled++;voice?.hush();return}
+ const v=speak(touched);if(!v)return;
+ if(!v.ready){
+  if(waiting)return;waiting=name;const t=performance.now(),was=stilled;await asking;waiting=null;
+  if(performance.now()-t>250||was!==stilled||!allowed(touched))return
+ }
+ v.play(name,loud,long)
 }
 const ears:Ears={
- hears:touched=>!muted&&(on||touched)&&!document.hidden,
- sound(name,touched,loud,long){try{if(name)speak(touched)?.play(name,loud,long);else voice?.hush()}catch{}},
+ hears:touched=>allowed(touched)&&!!voice?.ready&&voice.has('meow'),
+ sound(...what){void utter(...what).catch(()=>{})},
  purr(k){try{(k?speak(true):voice)?.purr(muted||document.hidden?0:k)}catch{}},
  place(x,near){voice?.place(x,near)}
 };
 // 손가락으로 처음 끌 때는 아직 소리를 낼 수 없으므로, 손을 뗄 때 한 번 더 깨운다. 호두가 조용해지면 다시 재운다
-document.addEventListener('pointerup',()=>{if(audio&&!muted&&(on||voice?.busy))void audio.resume().catch(()=>{})});
+// 손짓 밖에서 부탁한 것은 브라우저가 미뤄 둘 수 있으므로 손짓에서 따로 한 번 부탁하되, 답이 없는 동안 거듭하지 않는다
+let begging=false;
+document.addEventListener('pointerup',()=>{if(!audio||muted||begging||audio.state==='running')return;begging=true;audio.resume().catch(()=>{}).finally(()=>{begging=false})});
 setInterval(()=>{if(audio?.state==='running'&&!on&&!voice?.busy)void audio.suspend()},1000);
 /** 창가 소리와 호두의 소리를 켜거나 끄고 기억한다 */
 async function listen(want:boolean){
+ const was=[on,muted] as const;
+ const set=(o:boolean,m:boolean)=>{
+  on=o;muted=m;try{localStorage.setItem(quietKey,m?'1':'0')}catch{}
+  const s=on?'소리 크기':'소리 켜기',b=q('#sound');
+  b.setAttribute('aria-pressed',String(on));b.title=s;b.setAttribute('aria-label',s);q('#sound i').innerHTML=icon(on?'music':'mute');volume(on)
+ };
+ set(want,!want);if(!want||was[1])view?.hush();
  try{
- on=want;muted=!want;try{localStorage.setItem(quietKey,muted?'1':'0')}catch{}
- const s=on?'소리 크기':'소리 켜기',b=q('#sound');
- b.setAttribute('aria-pressed',String(on));b.title=s;b.setAttribute('aria-label',s);q('#sound i').innerHTML=icon(on?'music':'mute');volume(on);
+ if(!want){still();yard?.shut();await audio?.suspend();return}
  const a=wake();
- if(on&&!birds){
-  const b=a.createBuffer(1,a.sampleRate*6,a.sampleRate),samples=b.getChannelData(0);
-  let drift=0;for(let i=0;i<samples.length;i++){drift=.981*drift+.016*(Math.random()-.5);samples[i]=drift*.8}
-  const sound=a.createBufferSource();sound.buffer=b;sound.loop=true;sound.connect(master!);sound.start();
-  // 창밖에서 겨울 새가 이따금 운다
-  const flock=birds=new Birds(a,master);setInterval(()=>{if(on&&a.state==='running')flock.tick()},250)
- }
- if(on)await a.resume();else{voice?.purr(0);await a.suspend()}
- }catch{toast('소리를 재생할 수 없어요')}
+ if(!yard){yard=new Outside(a,master!);setInterval(()=>{if(on&&a.state==='running')yard!.tick()},250)}
+ await a.resume();if(on)yard.open();
+ // 켜지 못했으면 단추와 저장한 것도 누르기 전으로 되돌려, 다시 눌러 볼 수 있게 한다. 그사이 껐으면 그대로 둔다
+ }catch{if(on&&want){yard?.shut();set(...was);toast('소리를 재생할 수 없어요')}}
 }
 /** 소리 크기를 고르는 막대를 열고 닫는다 */
 function volume(open:boolean){q('#volume').hidden=!open;q('#sound').setAttribute('aria-expanded',String(open));if(open)measure(level)}
@@ -237,7 +270,8 @@ q('#hush').onclick=()=>{void listen(false);q('#sound').focus()};
 document.addEventListener('pointerdown',e=>{if(!(e.target as Element).closest?.('#volume,#sound'))volume(false)},true);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!q('#volume').hidden){volume(false);q('#sound').focus()}});
 /** 여는 화면의 막대와 글을 바꾸고, 바뀐 것이 그려질 틈을 준다. index.html 에 있는 ready 는 파일을 받는 동안에도 쓴다 */
-declare function ready(done:number,say?:string,slow?:number):void;
+declare function ready(done:number,say?:string,slow?:number):void;declare namespace ready{let begun:boolean}
+declare function failed(why:string):void;
 const stage=(done:number,say?:string,slow?:number)=>{ready(done,say,slow);return new Promise<void>(r=>setTimeout(r,30))};
 async function init(){
  // 장면을 불러오는 동안 다른 창에서 바뀐 것도 놓치지 않는다
@@ -250,8 +284,11 @@ async function init(){
  },tell,choose,stage,ears);void unpack().catch(()=>{});
  try{const old=localStorage.getItem(photoKey);if(old)view.setPhoto(old)}catch{}
  window.addEventListener('resize',()=>{if(placing)place(placing)});
- q('#loading').hidden=true;q('footer').hidden=false;
- lastView='';update();setInterval(update,250);document.addEventListener('visibilitychange',()=>{if(document.hidden)voice?.purr(0);update()});
+ // 다 열리기 전에는 뒤에 있는 단추를 누를 수 없다
+ lastView='';update();q('#loading').hidden=true;q('footer').hidden=false;for(const e of ['header','main'])q(e).inert=false;
+ window.addEventListener('pagehide',()=>store.leave(Date.now()));
+ setInterval(update,250);document.addEventListener('visibilitychange',()=>{if(document.hidden){still();view?.away();store.leave(Date.now())}update()});
 }
-init().catch(e=>{console.error(e);q('#loading').classList.add('failed');q('#loading p').textContent='3D 장면을 열 수 없어요. Chrome 또는 Edge에서 하드웨어 가속을 확인해 주세요. '+e.message});
+ready.begun=true;
+init().catch(e=>{console.error(e);failed('3D 장면을 열 수 없어요. Chrome 또는 Edge에서 하드웨어 가속을 확인해 주세요. '+e.message)});
 

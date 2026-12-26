@@ -338,6 +338,18 @@ function eyes(m:T.MeshLambertMaterial,closed:{value:number}){
  };
 }
 
+/** 앉거나 엎드린 정도 */
+type Seat={weight(kind:'sit'|'loaf'):number};
+/** 표정과 자세에 맞춰 살갗의 모양을 바꾼다. shape 는 shapeNames 의 차례대로 적은 겉모습, late 는 숨이 어긋난 정도 */
+export function mould({morphTargetDictionary:k,morphTargetInfluences:v}:T.Mesh,close:number,clock:number,smile=0,sit:Seat|null=null,shape:readonly number[]=newShape(),late=0){
+ if(!k||!v)return;
+ const ease=T.MathUtils.smoothstep,up=(kind:'sit'|'loaf',end:number)=>sit?ease(sit.weight(kind),.11,.53)*(1-ease(sit.weight(kind),end,1)):0;
+ shapeNames.forEach((n,i)=>{v[k[n]]=shape[i]});
+ v[k.Blink]=close;v[k.Smiling]=smile;v[k.Breath]=.5+.5*Math.sin(clock*Math.PI*.9+late);
+ v[k.Fold]=sit?ease(sit.weight('loaf'),.41,1):0;v[k.Seated]=sit?ease(sit.weight('sit'),.58,1):0;
+ // 앉거나 엎드리는 도중에 살이 접히지 않게 받친다
+ v[k.Support]=1-(1-up('sit',.58))*(1-up('loaf',.49));
+}
 export function animateHodu(model:ModelCat,guest=false,shape=readAppearance()){
  const closed={value:0},eyeAt=eyeCenters(model);
  for(const mesh of model.meshes){
@@ -350,18 +362,10 @@ export function animateHodu(model:ModelCat,guest=false,shape=readAppearance()){
    m.transparent=true;m.depthWrite=false;m.opacity=.66;m.side=T.DoubleSide;
   }
  }
- return (close:number,size:number,clock:number,smile=0,sit?:{weight(kind:'sit'|'loaf'):number}|null)=>{
+ return (close:number,size:number,clock:number,smile=0,sit?:Seat|null)=>{
   closed.value=close;
   model.setPupil(Math.max(.28,size+.18+.035*smile));
-  for(const mesh of model.meshes){
-   const k=mesh.morphTargetDictionary!,v=mesh.morphTargetInfluences!;
-   for(let i=0;i<shapeNames.length;i++)v[k[shapeNames[i]]]=guest?[-.3,-.3,.12,.24,-.28][i]:shape[i];
-   v[k.Blink]=close;
-   v[k.Fold]=sit?T.MathUtils.smoothstep(sit.weight('loaf'),.44,1):0;
-   v[k.Seated]=sit?T.MathUtils.smoothstep(sit.weight('sit'),.12,.97):0;
-   v[k.Smiling]=smile;
-   v[k.Breath]=.5+.5*Math.sin(clock*Math.PI*.9+(guest?2.2:0));
-  }
+  for(const mesh of model.meshes)mould(mesh,close,clock,smile,sit,guest?[-.3,-.3,.12,.24,-.28]:shape,guest?2.2:0);
  };
 }
 

@@ -285,30 +285,57 @@ function pilea(turn=TURN){
   const {to,tip,face,line}=grow(way+(turn[k]??0)*.06),stem=c.size;
   c.tube(line,t=>{const w=lerp(.00125,.0008,t);return [w,w]},6,seed,0,undefined,false);
   const first=c.I.length;coin(c,to,tip,face,r,seed);
-  // 잎자루 끝의 점을 하나하나 잎의 뒷면에 맞춘다
-  const [q,a,b,d0]=[v3(),v3(),v3(),v3()];
-  for(let i=stem+60;i<stem+66;i++){
-   const up=new T.Ray(q.fromArray(c.P,i*3).clone().addScaledVector(face,-.02),face);
-   for(let k=first;k<c.I.length;k+=3)if(up.intersectTriangle(a.fromArray(c.P,c.I[k]*3),b.fromArray(c.P,c.I[k+1]*3),d0.fromArray(c.P,c.I[k+2]*3),false,q)){q.addScaledVector(face,-.00003).toArray(c.P,i*3);break}
-  }
+  // 잎자루 끝의 점을 하나하나 잎의 뒷면에 맞춘다. 잎이 오목해 점과 점 사이의 변이 앞으로 비치면, 그만큼 두 점을 뒤로 물린다
+  const [q,a,b,d0]=[v3(),v3(),v3(),v3()],ends=[...Array(6).keys()].map(i=>v3().fromArray(c.P,(stem+60+i)*3));
+  /** 잎의 뒷면까지 남은 거리. 앞으로 나왔으면 0 보다 작다 */
+  const room=(p:V)=>{
+   const up=new T.Ray(p.clone().addScaledVector(face,-.02),face);
+   for(let k=first;k<c.I.length;k+=3)if(up.intersectTriangle(a.fromArray(c.P,c.I[k]*3),b.fromArray(c.P,c.I[k+1]*3),d0.fromArray(c.P,c.I[k+2]*3),false,q))return q.sub(p).dot(face);
+  };
+  for(const p of ends){const l=room(p);if(l!==undefined)p.addScaledVector(face,l-.00003)}
+  for(let i=0;i<6;i++)for(const f of [.25,.5,.75]){const p=ends[i],o=ends[(i+1)%6],l=room(p.clone().lerp(o,f));if(l!==undefined&&l<.00002){p.addScaledVector(face,l-.00003);o.addScaledVector(face,l-.00003)}}
+  ends.forEach((p,i)=>p.toArray(c.P,(stem+60+i)*3));
  }
  // 짧고 굵은 밑줄기
  c.tube([root.clone().add(v3(0,-.006,0)),root.clone().add(v3(.0006,.010,0)),root.clone().add(v3(0,.024,.0006))],t=>[lerp(.0030,.0018,t),lerp(.0030,.0018,t)],8,.2,0);
  return c;
 }
 
+/** 두 세모가 서로를 지나는지. 함께 쓰는 점에서 맞닿은 것은 세지 않는다 */
+const through=(()=>{const ray=new T.Ray(),way=v3(),hit=v3();return (s:V[],t:V[])=>{for(const [a,b] of [[s,t],[t,s]])for(let i=0;i<3;i++){const p=a[i],far=way.subVectors(a[(i+1)%3],p).length();if(far<1e-9)continue;ray.origin.copy(p);ray.direction.copy(way).divideScalar(far);if(ray.intersectTriangle(b[0],b[1],b[2],false,hit)){const e=hit.distanceTo(p);if(e>1e-6&&e<far-1e-6)return true}}return false}})();
 // ---- 꽃송이 ----
-/** 가늘고 긴 꽃잎 두 겹과 알갱이가 돌아 나는 꽃술. face 는 꽃이 보는 쪽 */
-function bloom(petals:Clump,heart:Clump,cup:Clump,at:V,face:V,r:number,core:number,seed:number){
+/** 서로 지나는지 견줄 겉면. 세모마다, 그리고 통째로 두른 상자를 함께 둔다 */
+interface Shell{tris:V[][];boxes:T.Box3[];box:T.Box3}
+const shell=(tris:V[][]):Shell=>{const boxes=tris.map(t=>new T.Box3().setFromPoints(t));return {tris,boxes,box:boxes.reduce((a,b)=>a.union(b),new T.Box3())}};
+const meets=(a:Shell,b:Shell)=>{
+ if(!a.box.intersectsBox(b.box))return false;
+ // 상대의 상자에 드는 세모만 남겨 하나씩 견준다
+ const near:number[]=[];for(let j=0;j<b.boxes.length;j++)if(b.boxes[j].intersectsBox(a.box))near.push(j);
+ if(near.length)for(let i=0;i<a.boxes.length;i++)if(a.boxes[i].intersectsBox(b.box))for(const j of near)if(a.boxes[i].intersectsBox(b.boxes[j])&&through(a.tris[i],b.tris[j]))return true;
+ return false};
+/** 줄 지어 놓은 점들을 이은 세모들 */
+const sheet=(rows:V[][])=>rows.slice(1).flatMap((row,j)=>row.slice(1).flatMap((_,i)=>[[rows[j][i],row[i],row[i+1]],[rows[j][i],row[i+1],rows[j][i+1]]]));
+/** 겹치는 꽃잎을 비켜 세워 보는 차례 */
+const LEANS=[0,.05,-.05,.1,-.1,.15,-.15,.21,-.21,.28,-.28,.36,-.36];
+/** 가늘고 긴 꽃잎 두 겹과 알갱이가 돌아 나는 꽃술. face 는 꽃이 보는 쪽, laid 는 비켜야 할 줄기와 잎, 먼저 놓은 꽃잎들 */
+function bloom(petals:Clump,heart:Clump,cup:Clump,at:V,face:V,r:number,core:number,seed:number,laid:Shell[]){
  const d=dice(seed),x=v3(0,1,0).cross(face).normalize(),y=v3().crossVectors(face,x),n=15;
  for(const layer of [0,1])for(let k=0;k<n;k++){
   const a=(k+layer*.5+(d()-.5)*.42)/n*Math.PI*2,o=x.clone().multiplyScalar(Math.cos(a)).addScaledVector(y,Math.sin(a)),s=v3().crossVectors(face,o),len=(r-core*.55)*(layer?.94:1.03)*(.88+.18*d()),wide=len*(.155+.035*d()),id=d();
   // 뒤쪽 겹은 조금 더 젖혀지고, 무게로 아래 꽃잎이 처진다
   const rise=(layer?.02:.16)+(d()-.5)*.13,fall=.16+.22*d()+(layer?.08:0),twist=(d()-.5)*.55;
-  petals.skin([...Array(10).keys()].map(j=>{const v=j/9;return Array.from({length:7},(_,i)=>{
-   const u=i/3-1,h=wide*(.34+.66*smooth(v,0,.55))*Math.sqrt(Math.max(0,1-Math.pow(Math.max(0,v-.72)/.285,2.4))),l=core*.55+len*(v-.035*smooth(v,.8,1)*Math.exp(-u*u*14));
-   const q=at.clone().addScaledVector(o,l).addScaledVector(s,u*h).addScaledVector(face,len*(rise*v-fall*v*v)+h*(.30*u*u+u*twist*v)-.0004*layer);
-   q.y-=len*.05*v*v;return petals.put(q,u,v,id,2)})}));
+  const shape=(more:number,slim:number)=>[...Array(10).keys()].map(j=>{const v=j/9;return Array.from({length:7},(_,i)=>{
+   const u=i/3-1,h=slim*wide*(.34+.66*smooth(v,0,.55))*Math.sqrt(Math.max(0,1-Math.pow(Math.max(0,v-.72)/.285,2.4))),l=core*.55+len*(v-.035*smooth(v,.8,1)*Math.exp(-u*u*14));
+   const q=at.clone().addScaledVector(o,l).addScaledVector(s,u*h).addScaledVector(face,len*((rise+more)*v-fall*v*v)+h*(.30*u*u+u*twist*v)-.0004*layer);
+   q.y-=len*.05*v*v;return {q,u,v}})});
+  // 먼저 난 꽃잎이나 줄기를 뚫으면 조금 더 젖히거나 세우고, 그래도 안 되면 폭을 줄인다
+  let rows=shape(0,1),done=false;
+  for(const slim of [1,.88,.76,.64,.52]){for(const more of LEANS){
+   rows=shape(more,slim);const mine=shell(sheet(rows.map(row=>row.map(p=>p.q))));
+   if(laid.some(p=>meets(p,mine)))continue;
+   laid.push(mine);done=true;break}if(done)break}
+  if(!done)throw new Error(`꽃의 ${layer?'뒤':'앞'} 겹 ${k}번째 꽃잎이 놓일 자리가 없음`);
+  petals.skin(rows.map(row=>row.map(p=>petals.put(p.q,p.u,p.v,id,2))));
  }
  // 꽃술: 바깥은 벌어진 작은 꽃, 가운데는 오므린 봉오리
  const dome=(q:number)=>core*.52*Math.sqrt(Math.max(0,1-q*q*.92)),rings=[0,.3,.6,.85,1];
@@ -327,53 +354,117 @@ function bloom(petals:Clump,heart:Clump,cup:Clump,at:V,face:V,r:number,core:numb
 // ---- 매단 화분의 고사리 ----
 /** 고사리 잎: 활처럼 휘어 늘어지는 줄기 양쪽으로 작은 잎이 빗살처럼 달린다 */
 export const FERN=1.0625;
-/** still 은 그대로 있는 잎줄기, sway 는 바람에 흔들리는 잎줄기. at 은 흙 한가운데, wide 는 화분 입구의 반지름, back 은 어느 x 에서 뒤로 더 갈 수 없는 z (벽, 창살, 커튼), under 는 어느 z 에서 더 내려갈 수 없는 y (선반), ropes 는 비켜 갈 끈, posts 는 비켜 갈 화분과 받침 */
-function fern(still:Clump,sway:Clump,at:V,wide:number,ropes:T.Line3[],posts:Post[],back:(x:number)=>number,under:(z:number)=>number=()=>-9){
+/** 창가에 건 고사리의 바람. 흔들리는 잎줄기는 at 을 지나는 앞뒤 축으로 turn 라디안까지 기운다 */
+export const SWING={at:[-.68,.98,-.37] as [number,number,number],turn:.0042};
+/** 잎이 바람에 옮겨 가는 가장 먼 거리보다 조금 넉넉한 값 (m) */
+const SWAY=.005;
+const swung=(p:V,way:number)=>{const x=p.x-SWING.at[0],y=p.y-SWING.at[1],c=Math.cos(SWING.turn*way),s=Math.sin(SWING.turn*way);return v3(SWING.at[0]+x*c-y*s,SWING.at[1]+x*s+y*c,p.z)};
+/** 고사리의 작은 잎. root 는 줄기에 붙은 자리 */
+interface Leaflet{root:V;rows:{q:V;u:number;v:number;id:number}[][];shade:number}
+/** 바람에 양 끝까지 기우는 동안 줄 지은 점들이 쓸고 지나는 자리의 겉면: 가운데와 양 끝, 그리고 모서리가 지나간 띠 */
+const sweep=(net:V[][])=>{
+ const l=net.map(r=>r.map(p=>swung(p,-1))),r=net.map(o=>o.map(p=>swung(p,1))),out=[...sheet(net),...sheet(l),...sheet(r)],band=(j:number,i:number,m:number,n:number)=>out.push([l[j][i],l[m][n],r[m][n]],[l[j][i],r[m][n],r[j][i]]);
+ net.forEach((row,j)=>row.forEach((_,i)=>{const down=j+1<net.length,side=i+1<row.length;if(down)band(j,i,j+1,i);if(side)band(j,i,j,i+1);if(down&&side)band(j,i,j+1,i+1)}));
+ return out};
+/** 두 선분 사이의 거리 */
+const apart=(p:V,p2:V,q:V,q2:V)=>{
+ const u=p2.clone().sub(p),v=q2.clone().sub(q),w=p.clone().sub(q),a=u.dot(u),b=u.dot(v),c=v.dot(v),d=u.dot(w),e=v.dot(w),D=a*c-b*b;
+ let s=D>1e-14?clamp((b*e-c*d)/D,0,1):0;const t=clamp((b*s+e)/(c||1e-12),0,1);s=clamp((b*t-d)/(a||1e-12),0,1);
+ return w.addScaledVector(u,s).addScaledVector(v,-t).length()};
+/** still 은 그대로 있는 잎줄기, sway 는 바람에 흔들리는 잎줄기. at 은 흙 한가운데, wide 는 화분 입구의 반지름, back 은 어느 x 에서 뒤로 더 갈 수 없는 z (벽, 창살, 커튼), under 는 어느 z 에서 더 내려갈 수 없는 y (선반), ropes 는 비켜 갈 끈, posts 는 비켜 갈 화분과 받침, windy 는 바람을 받는지 */
+function fern(still:Clump,sway:Clump,at:V,wide:number,ropes:T.Line3[],posts:Post[],back:(x:number)=>number,under:(z:number)=>number=()=>-9,windy=false){
  /** 화분 벽을 뚫지 않게 옆으로 민다. 안에 있던 것은 입구를 넘을 때까지 안에 둔다 */
  const clear=(p:V,more:number,free=false)=>{for(const o of posts)if(p.y>o.low-more&&p.y<o.high+more){
   const x=p.x-o.x,z=p.z-o.z,far=Math.hypot(x,z)||1e-6,r=o.r(p.y),in_=o.hollow?.(p.y)??0,to=o.hollow&&(o.ring||!free)&&far<(r+in_)/2?Math.min(far,in_-more):Math.max(far,r+more);
   p.x=o.x+x/far*to;p.z=o.z+z/far*to}};
  const hits=(p:V)=>posts.some(o=>{if(p.y<o.low-.0006||p.y>o.high+.0006)return false;const far=Math.hypot(p.x-o.x,p.z-o.z);return far<o.r(p.y)+.0008&&far>(o.hollow?.(p.y)??0)-.0008});
+ /** 먼저 뻗은 줄기들 */
+ const grown:{to:Clump,path:V[],sways:boolean,box:T.Box3,seed:number,leaves:Leaflet[]}[]=[],thick=(t:number)=>lerp(.00135,.00035,t);
  const d=dice(41),n=46,side=v3(),face=v3(),dir=v3(),up=v3(0,1,0);
  for(let k=0;k<n;k++){
   // 바깥 줄기는 묵어서 길게 늘어지고, 한가운데 다섯 가닥은 새잎이라 위로 서서 끝만 살짝 숙인다
-  const fresh=k>=n-5,age=1-k/(n-1),a=k*2.39996+(d()-.5)*.6,c=k%3===1?sway:still,seed=d(),out=v3(Math.cos(a),0,Math.sin(a)*(Math.sin(a)<0?.55:.95));
-  const long=(fresh?.235:lerp(.17,.46,Math.pow(age,.8)))*(.82+.34*d()),lift=(fresh?1.42:lerp(1.25,.62,age))+(d()-.5)*(fresh?.12:.25),from=at.clone().addScaledVector(out,wide*lerp(.12,.55,age));
+  const fresh=k>=n-5,age=1-k/(n-1),a=k*2.39996+(d()-.5)*.6,c=k%3===1?sway:still,seed=d(),out=v3();
+  // 흔들리는 줄기는 양 끝까지 기울었을 때도 끈과 화분을 비켜야 한다. 줄기 대신 끈을 반대로 기울여 본다
+  const ways=windy&&c===sway?[0,-1,1]:[0],lines=ways.flatMap(w=>w?ropes.map(l=>new T.Line3(swung(l.start,-w),swung(l.end,-w))):ropes),spare=ways.length>1?.0015:0;
+  const long=(fresh?.235:lerp(.17,.46,Math.pow(age,.8)))*(.82+.34*d()),lift=(fresh?1.42:lerp(1.25,.62,age))+(d()-.5)*(fresh?.12:.25);
   // 끝으로 갈수록 제 무게로 더 휜다
-  const path:V[]=[from],steps=30,pot=posts[0];let tilt=lift,free=false;
+  const steps=30,pot=posts[0];
+  const grow=(a:number)=>{
+  out.set(Math.cos(a),0,Math.sin(a)*(Math.sin(a)<0?.55:.95));const path:V[]=[at.clone().addScaledVector(out,wide*lerp(.12,.55,age))];let tilt=lift,free=false;
   for(let i=1;i<=steps;i++){const t=i/steps;tilt=fresh?lift-1.15*Math.pow(t,1.9):lift-(lift+lerp(.45,1.12,age))*Math.pow(t,lerp(1,.86,age));
    // 뒤가 막혀 있으면 옆으로 돌아 뻗는다
    const p=path[i-1],room=smooth(p.z-Math.max(back(p.x),back(p.x+out.x*.04))-.012,0,.075),way=out.clone();
    if(out.z<0){way.z*=room;way.x+=(out.x<0?-1:1)*-out.z*(1-room);way.setLength(out.length())}
-   const next=p.clone().addScaledVector(way,Math.cos(tilt)*long/steps).add(v3(0,Math.sin(tilt)*long/steps,0));next.z=Math.max(next.z,Math.min(p.z+.004,back(next.x)+.012));next.y=Math.max(next.y,under(next.z)+.004);clear(next,.0045,free);
+   const next=p.clone().addScaledVector(way,Math.cos(tilt)*long/steps).add(v3(0,Math.sin(tilt)*long/steps,0));next.z=Math.max(next.z,Math.min(p.z+.004,back(next.x)+.012));next.y=Math.max(next.y,under(next.z)+.004);clear(next,.0045+spare,free);
    // 끈에 가까워지면 지금 있는 쪽으로 비켜 지나간다
-   for(const l of ropes)if([.35,.7,1].some(f=>gap(l,p.clone().lerp(next,f))<.0085)){
+   for(const l of lines)if([.35,.7,1].some(f=>gap(l,p.clone().lerp(next,f))<.0085)){
     const near=l.closestPointToPoint(next,true,v3()),aside=v3(-out.z,0,out.x).normalize(),y=next.y;
     next.copy(near).addScaledVector(aside,p.clone().sub(near).dot(aside)<0?-.0095:.0095).setY(y);
    }
    // 줄기는 언제나 벽과 창살 앞, 화분 밖에 있다
    if(p.y>pot.high+.004)free=true;
    // 입구를 넘은 줄기는 테두리로 내려오기 전에 미리 바깥으로 벌어진다
-   {const h=next.y-pot.high,x=next.x-pot.x,z=next.z-pot.z,far=Math.hypot(x,z),to=pot.r(pot.high)+.0035-h*.9;if(free&&next.y<p.y&&h>0&&h<.03&&far<to){next.x=pot.x+x/far*to;next.z=pot.z+z/far*to}}
-   clear(next,.0035,free);next.z=Math.max(next.z,back(next.x)+.006);next.y=Math.max(next.y,under(next.z)+.004);
+   {const h=next.y-pot.high,x=next.x-pot.x,z=next.z-pot.z,far=Math.hypot(x,z),to=pot.r(pot.high)+.0035+spare-h*.9;if(free&&next.y<p.y&&h>0&&h<.03&&far<to){next.x=pot.x+x/far*to;next.z=pot.z+z/far*to}}
+   clear(next,.0035+spare,free);next.z=Math.max(next.z,back(next.x)+.006);next.y=Math.max(next.y,under(next.z)+.004);
    path.push(next)}
-  c.tube(path,t=>{const w=lerp(.00135,.00035,t);return [w,w]},5,seed,0,undefined,false);
-  const pairs=Math.round(lerp(20,34,age)),twist=(d()-.5)*.7;
+  return path};
+  /** 되돌아가거나 제 몸에 닿거나 한 마디만 길게 늘어난 줄기인지 */
+  const knotted=(p:V[])=>{
+   const go=p.slice(1).map((q,i)=>q.clone().sub(p[i])),far=go.map(g=>g.length());if(Math.max(...far)>long/steps*2.2||Math.min(...far)<long/steps*.3)return true;
+   for(let i=1;i<steps;i++)if(go[i].dot(go[i-1])<far[i]*far[i-1]*.5)return true;
+   for(let i=0;i<steps;i++){const l=new T.Line3(p[i],p[i+1]);for(let j=i+3;j<=steps;j++)if(gap(l,p[j])<.004)return true}
+   return false};
+  /** 먼저 뻗은 줄기를 지나는지. 한쪽만 흔들리면 가운데와 양 끝까지 기울었을 때를 모두 본다 */
+  const sways=windy&&c===sway,crossing=(p:V[])=>grown.some(o=>(sways===o.sways?[0]:[0,-1,-.5,.5,1]).some(w=>{
+   const at=w?p.map(q=>swung(q,sways?w:-w)):p,box=new T.Box3().setFromPoints(at).expandByScalar(.004);if(!box.intersectsBox(o.box))return false;
+   for(let i=0;i<steps;i++)for(let j=0;j<steps;j++){
+    const near=thick(i/steps)+thick(j/steps)+.0003;if(at[i].distanceToSquared(o.path[j])>(near+at[i].distanceTo(at[i+1])+o.path[j].distanceTo(o.path[j+1]))**2)continue;
+    if(apart(at[i],at[i+1],o.path[j],o.path[j+1])<near)return true}
+   return false}));
+  // 끈을 피하다 엉킨 줄기는 방향을 조금씩 틀어 다시 뻗는다
+  const bad=(p:V[])=>knotted(p)||crossing(p);let path=grow(a);for(let i=1;i<=30&&bad(path);i++)path=grow(a+Math.ceil(i/2)*(i%2?.04:-.04));
+  if(bad(path))throw new Error(`고사리의 ${k}번째 줄기가 엉킴`);
+  const leaves:Leaflet[]=[];grown.push({to:c,path,sways,box:new T.Box3().setFromPoints(path),seed,leaves});
+  const pairs=Math.round(lerp(20,34,age)),twist=(d()-.5)*.7,near:Shell[]=[],droop=.10+.35*d(),bend=(d()-.5)*.4;
   for(let j=0;j<pairs;j++)for(const s of [-1,1]){
    const t=.10+.90*(j+(s>0?.5:0))/pairs,q=Math.min(steps-1e-3,t*steps),i=Math.floor(q),p=path[i].clone().lerp(path[i+1],q-i);
    dir.subVectors(path[i+1],path[i]).normalize();side.crossVectors(dir,up).normalize().applyAxisAngle(dir,twist*t);face.crossVectors(side,dir).normalize();
-   const size=lerp(.021,.034,age)*Math.pow(Math.sin(Math.PI*Math.pow(clamp(t,0,1),.62)),.75)*(.9+.2*d())+.0022,half=size*.155+.0006,sag=.10+.35*d(),fold=(d()-.5)*.5;
+   const full=lerp(.021,.034,age)*Math.pow(Math.sin(Math.PI*Math.pow(clamp(t,0,1),.62)),.75)*(.94+.12*d())+.0022,sag=droop+(d()-.5)*.08,fold=bend+(d()-.5)*.1;
+   // 이웃한 잎은 비슷하게 처지고 비슷하게 기울어 서로 스치지 않는다. 그래도 닿는 잎은 줄여 보고, 안 되면 내지 않는다
+   for(const size of [full,full*.84,full*.7,full*.56]){
+   const half=size*.155+.0006;
    const along=side.clone().multiplyScalar(s).addScaledVector(dir,.30+.35*t).normalize(),across=v3().crossVectors(face,along).applyAxisAngle(along,fold);
    const place=()=>[0,.22,.62,1].map((v,m)=>{const w=half*[.62,1.08,.80,.10][m],m0=p.clone().addScaledVector(along,size*v).addScaledVector(face,size*(.10*v-sag*v*v));
     return [-1,0,1].map(u=>{const q=m0.clone().addScaledVector(across,u*w).addScaledVector(face,Math.abs(u)*w*.30);const wall=back(q.x)+.002+.002*Math.abs(u);if(m&&q.z<wall){q.z=wall;flat=true}if(m)q.y=Math.max(q.y,under(q.z)+.001+.001*Math.abs(u));return {q,u,v}})});
    let flat=false,rows=place();
    // 벽이나 창살에 닿는 작은 잎은 그대로 밀면 접혀서 스스로를 뚫는다. 벽과 나란하게 눕혀 다시 놓는다
    if(flat){along.addScaledVector(dir,.6).setZ(0).normalize();across.set(-along.y,along.x,0).multiplyScalar(s);rows=place()}
-   // 끈이나 화분이 지나는 자리의 작은 잎은 내지 않는다
-   if(rows.some((row,m)=>m&&[0,1,2].some(u=>[.2,.4,.6,.8,1].some(f=>hits(rows[m-1][u].q.clone().lerp(row[u].q,f))||u<2&&hits(row[u].q.clone().lerp(row[u+1].q,f))))))continue;
-   if(ropes.some(l=>rows.some((row,m)=>m&&[0,.2,.4,.6,.8,1].some(f=>gap(l,rows[m-1][1].q.clone().lerp(row[1].q,f))<half*1.1+.0022))))continue;
-   c.skin(rows.map(row=>row.map(o=>c.put(o.q,o.u,o.v,clamp(seed*.55+t*.40+d()*.05,0,1),FERN,lerp(1.35,2.45,smooth(t,0,.45))))));
+   // 벽에 밀려 늘어난 잎은 쓰지 않는다
+   if(rows.reduce((s,row,m)=>m?s+row[1].q.distanceTo(rows[m-1][1].q):s,0)>size*1.12)continue;
+   // 끈이나 화분이 지나는 자리도 비운다
+   if(ways.some(w=>{const at=(q:V)=>w?swung(q,w):q;return rows.some((row,m)=>m&&[0,1,2].some(u=>[.2,.4,.6,.8,1].some(f=>hits(at(rows[m-1][u].q.clone().lerp(row[u].q,f)))||u<2&&hits(at(row[u].q.clone().lerp(row[u+1].q,f))))))}))continue;
+   if(lines.some(l=>rows.some((row,m)=>m&&[0,.2,.4,.6,.8,1].some(f=>gap(l,rows[m-1][1].q.clone().lerp(row[1].q,f))<half*1.1+.0022))))continue;
+   // 같은 줄기에 먼저 난 잎과 서로 지나지 않아야 한다
+   const mine=shell(sheet(rows.map(row=>row.map(o=>o.q))));if(near.some(o=>meets(o,mine)))continue;
+   near.push(mine);
+   leaves.push({root:p,rows:rows.map(row=>row.map(o=>({...o,id:clamp(seed*.55+t*.40+d()*.05,0,1)}))),shade:lerp(1.35,2.45,smooth(t,0,.45))});break}
   }
+ }
+ // 줄기가 모두 뻗은 뒤에 작은 잎을 하나씩 놓는다. 다른 줄기나 먼저 놓은 잎을 지나는 잎은 줄기에 붙은 채로 줄여 보고, 안 되면 내지 않는다
+ const stalks=grown.map(o=>{const c=new Clump(),at=(i:number)=>v3().fromArray(c.P,c.I[i]*3);c.tube(o.path,t=>{const w=thick(t);return [w,w]},5,0,0,undefined,false);return shell(Array.from({length:c.I.length/3},(_,i)=>[at(i*3),at(i*3+1),at(i*3+2)]))});
+ const placed=grown.map(()=>({box:new T.Box3(),list:[] as Shell[]}));
+ grown.forEach((o,k)=>{o.leaves=o.leaves.filter(leaf=>{
+  for(const size of [1,.8,.62,.46]){
+   const net=leaf.rows.map(row=>row.map(s=>size<1?s.q.clone().sub(leaf.root).multiplyScalar(size).add(leaf.root):s.q)),mine=shell(sheet(net));
+   // 한쪽만 흔들리면 양 끝까지 기우는 동안 쓸고 지나는 자리를 모두 본다. 가까이에 무엇이 있을 때만 셈한다
+   let wide:Shell|undefined;const reach=mine.box.clone().expandByScalar(windy?SWAY:0);
+   const hit=(s:Shell,sways:boolean)=>s.box.intersectsBox(reach)&&meets(sways===o.sways?mine:wide??=shell(sweep(net)),s);
+   if(grown.some((other,j)=>j!==k&&hit(stalks[j],other.sways)||placed[j].box.intersectsBox(reach)&&placed[j].list.some(s=>hit(s,other.sways))))continue;
+   leaf.rows.forEach((row,j)=>row.forEach((s,i)=>s.q=net[j][i]));placed[k].box.union(mine.box);placed[k].list.push(mine);return true}
+  return false})});
+ for(const {to:c,path,seed,leaves} of grown){
+  c.tube(path,t=>{const w=thick(t);return [w,w]},5,seed,0,undefined,false);
+  for(const {rows,shade} of leaves)c.skin(rows.map(row=>row.map(o=>c.put(o.q,o.u,o.v,o.id,FERN,shade))));
  }
 }
 
@@ -471,6 +562,11 @@ export function refresh(room:T.Object3D,env:T.Texture,cushions=makeCushions()){
  // 꽃송이: 꽃술마다 가까운 꽃잎을 모아 같은 자리, 같은 크기, 같은 쪽으로 새로 만든다
  const hearts=parts.filter(p=>p.kind==='Full_Vertex'&&PETAL.has(p.short)).flatMap(p=>p.pieces.filter(q=>q.at.length===84).map(q=>({p,q}))),leaves=parts.filter(p=>p.kind==='Full_Vertex'&&PETAL.has(p.short)).flatMap(p=>p.pieces.filter(q=>q.at.length===45).map(q=>({p,q})));
  const made=new Map<string,{petal:Clump;light:Baked;color:T.Color}>(),pollen=new Map<string,{heart:Clump;light:Baked;color:T.Color}>(),sepal=new Clump(),green=new Baked(),olive=colorOf('Olive');
+ // 꽃병에 꽂힌 줄기와 잎. 꽃잎은 이것도 비켜 놓는다
+ const stems=parts.filter(p=>p.kind==='Full_Vertex'&&p.short in GREEN).flatMap(p=>p.pieces.filter(q=>inside(q,.15,.50,.0,.45,-.52,-.28)).map(q=>{
+  const own=new Set(q.at),P=p.mesh.geometry.attributes.position,I=p.mesh.geometry.index!.array,tris:V[][]=[];
+  for(let i=0;i<I.length;i+=3)if(own.has(I[i]))tris.push([0,1,2].map(j=>v3().fromBufferAttribute(P,I[i+j])));
+  return shell(tris)}));
  hearts.forEach(({p,q},k)=>{
   const mine=leaves.map(l=>({...l,d:l.q.mid.distanceTo(q.mid)})).sort((a,b)=>a.d-b.d).slice(0,11),short=mine[0].p.short;
   const tips=mine.map(l=>v3().fromBufferAttribute(l.p.mesh.geometry.attributes.position,l.q.at[42]));
@@ -480,7 +576,7 @@ export function refresh(room:T.Object3D,env:T.Texture,cushions=makeCushions()){
   const r=tips.reduce((s,t)=>s+t.distanceTo(q.mid),0)/tips.length,core=q.box.getSize(v3()).length()/2*.74;
   if(!made.has(short))made.set(short,{petal:new Clump(),light:new Baked(),color:mine[0].p.color.clone()});
   if(!pollen.has(p.short))pollen.set(p.short,{heart:new Clump(),light:new Baked(),color:p.color.clone()});
-  bloom(made.get(short)!.petal,pollen.get(p.short)!.heart,sepal,q.mid.clone(),face,r,core,k*97+5);
+  bloom(made.get(short)!.petal,pollen.get(p.short)!.heart,sepal,q.mid.clone(),face,r,core,k*97+5,stems);
  });
  for(const [short,m] of made)take('꽃잎',leaves.filter(l=>l.p.short===short).length,(k,s,q)=>k==='Full_Vertex'&&s===short&&q.at.length===45,m.light,true,2);
  for(const [short,m] of pollen)take('꽃술',hearts.filter(h=>h.p.short===short).length,(k,s,q)=>k==='Full_Vertex'&&s===short&&q.at.length===84,m.light,true,2);
@@ -505,7 +601,7 @@ export function refresh(room:T.Object3D,env:T.Texture,cushions=makeCushions()){
   if(ropes.length!==3)throw new Error('화분의 끈을 찾지 못함: '+ropes.length);
   const rim=q.box.max.y,posts:Post[]=[{x:q.mid.x,z:q.mid.z,low:q.box.min.y,high:rim,r:h=>OUTER(h-rim),hollow:h=>INNER(h-rim)}];
   if(id){const o=neighbor();ropes.push(...o.ropes);posts.push(...o.posts)}
-  fern(still,sway,v3(q.mid.x,y+.002,q.mid.z),w,ropes,posts,id?x=>q.mid.z+lerp(-.165,.006,smooth(x-q.mid.x,.07,.165)):()=>-.6445,id?undefined:z=>z<-.482?.8505:-9);
+  fern(still,sway,v3(q.mid.x,y+.002,q.mid.z),w,ropes,posts,id?x=>q.mid.z+lerp(-.165,.006,smooth(x-q.mid.x,.07,.165)):()=>-.6445,id?undefined:z=>z<-.482?.8505:-9,!!id);
   place('Full_Vertex',still.done(shoots,fern0),'Fern',fern0,null,id);
   place(id?'Full_Hanging':'Full_Vertex',sway.done(shoots,fern0),'Fern',fern0,null,id);
   place('Full_Vertex',soil.done(dim,mud,v3(0,1,0)),'Clay',mud,null,id);

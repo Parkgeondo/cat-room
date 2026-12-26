@@ -3,7 +3,7 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
 import {G,SUN_DIR} from '../../src/gfx/soft';
-import {refresh} from './props';
+import {refresh,SWING} from './props';
 import {makeCushions} from '../../src/world/cushion';
 import {softShadow} from '../../src/world/desk';
 import {Things} from '../../src/world/things';
@@ -309,7 +309,7 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
  let pivot:T.Group|null=null;
  if(hanging&&hanging.parent){
   pivot=new T.Group();
-  pivot.position.set(-.68,.98,-.37);
+  pivot.position.set(...SWING.at);
   hanging.parent.add(pivot);
   pivot.updateMatrixWorld(true);
   pivot.attach(hanging);
@@ -458,7 +458,7 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
 
  return (t:number)=>{
   motes.position.set(.02*Math.sin(t*.4),.04*Math.cos(t*.23),.015*Math.sin(t*.24));
-  if(pivot)pivot.rotation.z=Math.sin(t*.82)*.0042;
+  if(pivot)pivot.rotation.z=Math.sin(t*.82)*SWING.turn;
   const cup=things.moved('cup');
   for(let i=0;i<steam.length;i++){
    const f=(t*.24+i/6)%1;

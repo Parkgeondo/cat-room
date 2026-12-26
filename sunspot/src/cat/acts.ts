@@ -1,3 +1,5 @@
+import {beds} from '../world/room';
+import {beyond} from '../world/cushion';
 import * as T from 'three';
 import type {Cat} from './cat';
 import type {ModelCat} from './modelCat';
@@ -8,6 +10,10 @@ import {UP,basisQuat,clamp01,forwardFromYaw,lerp,rightFromYaw,smoothstep} from '
 export type Act='yawn'|'lick'|'belly';
 type Turn=[number,number,number];
 const V=T.Vector3,Q=T.Quaternion;
+/** 몸통 마디 하나의 가운데(at)와 쪽마다의 굵기(r). back 은 서 있을 때의 방향을 되돌리는 회전이다 */
+type Trunk={bone:T.Bone,at:T.Vector3,back:T.Quaternion,r:number[]};
+/** 배에서 등까지를 나눈 수 */
+const ROUND=6;
 
 /**
  * 드러누운 자세. 쉬는 자세에서 관절마다 더 도는 각(rad)이다. 배가 왼쪽을 볼 때의 값이고 반대쪽은 거울처럼 뒤집는다.
@@ -38,6 +44,8 @@ const REACH:Record<string,Turn>={
  thigh_L:[-.95,0,-.25],shin_L:[.80,0,0],foot_L:[-.35,0,0],toes_L:[.2,0,0],
  thigh_R:[-.67,0,.25],shin_R:[.60,0,0],foot_R:[-.10,0,0],toes_R:[.2,0,0],
 };
+/** 드러누운 꼬리가 높은 데서 내려올 때의 가장 가파른 기울기 (내려간 높이 / 마디 길이) */
+const SLOPE=.7;
 const TAIL=Array.from({length:10},(_,i)=>'tail_'+String(i+1).padStart(2,'0'));
 /** 힘을 뺀 다리의 마디. [무게에 처지는 정도, 몸을 따라오는 빠르기(rad/s), 정한 자세에서 가장 많이 벗어나는 각(rad)] */
 const LIMP:Record<string,Turn>={
@@ -84,7 +92,7 @@ export class Acts{
  /** 다리마다 다음에 자리를 옮길 때와, 옮겨 갈 자리와, 지금 자리. 마디 셋의 굽힘과 옆으로 벌림(rad)이다 */
  private stir=LEGS.map(()=>({at:0,to:[0,0,0,0],now:[0,0,0,0]}));
  /** 다리가 파고들지 않게 몸통을 대신하는 공. 뼈에 매단 자리와 반지름이다 */
- private trunk:{bone:T.Bone,at:T.Vector3,r:number}[]=[];
+ private trunk:Trunk[]=[];
  /** 다리 마디 끝 쪽의 굵기 */
  private girth=new Map<string,number>();
  /** 꼬리 마디마다 뼈에서 살갗까지의 거리 */
@@ -128,7 +136,7 @@ export class Acts{
  private sample(mesh:T.SkinnedMesh){
   const {position:p,skinIndex:j,skinWeight:w}=mesh.geometry.attributes,step=Math.max(1,Math.round(p.count/900));
   this.bones=mesh.skeleton.bones;this.inverse=mesh.skeleton.boneInverses;this.mats=this.bones.map(()=>new T.Matrix4());
-  const round=new Map<string,T.Vector3[]>(['neck_02','neck_01','chest','spine_03','spine_02','spine_01'].map(n=>[n,[]]));
+  const around:T.Vector3[]=[],round=new Map<string,T.Vector3[]>(['neck_02','neck_01','chest','spine_03','spine_02','spine_01'].map(n=>[n,[]]));
   for(let i=0;i<p.count;i+=step){
    const b=[0,1,2,3].map(c=>j.getComponent(i,c)),k=[0,1,2,3].map(c=>w.getComponent(i,c));
    // 꼬리는 몸을 받치지 않는다. 굵기만 재 두고 꼬리는 따로 눕힌다
@@ -136,7 +144,7 @@ export class Acts{
    const at=new V(p.getX(i),p.getY(i),p.getZ(i));
    // 팔꿈치와 무릎 아래도 몸을 받치지 않는다. 다리는 몸이 자리를 잡은 뒤 따로 늘어뜨린다
    const main=this.bones[b[k.indexOf(Math.max(...k))]].name;
-   round.get(main)?.push(at);
+   round.get(main)?.push(at);if(/^(neck|chest|spine|scapula|pelvis)/.test(main))around.push(at);
    if(/^(forearm|hand|fingers|shin|foot|toes)_/.test(main)){
     const {restHead,restTail}=this.cat.skel,h=restHead.get(main)!,way=restTail.get(main)!.clone().sub(h),far=way.length(),d=at.clone().sub(h),u=d.dot(way)/far/far;
     if(u>.6)this.girth.set(main,Math.max(this.girth.get(main)??0,d.cross(way).length()/far));
@@ -149,16 +157,24 @@ export class Acts{
    this.thick[n]=Math.max(this.thick[n],at.sub(h).cross(way).length());
   }
   for(const [n,l] of round)if(l.length>5){
-   // 살갗의 가운데에서 배와 옆구리까지의 거리
-   const at=l.reduce((a,q)=>a.add(q),new V()).divideScalar(l.length).setX(0),far=l.filter(q=>q.y<at.y).map(q=>Math.hypot(q.x,q.y-at.y)).sort((a,b)=>a-b);
-   const {restHead,restWorldQ}=this.cat.skel;
-   this.trunk.push({bone:this.cat.skel.bone(n),at:at.sub(restHead.get(n)!).applyQuaternion(restWorldQ.get(n)!.clone().invert()),r:far[far.length>>1]??0});
+   // 몸통 마디마다 살갗의 가운데와, 거기서 배(0)부터 등(π)까지 여섯 쪽의 살갗까지 거리. 가슴 아래는 어깨에 매인 살갗이므로 뼈가 아니라 앞뒤 자리로 고른다
+   const at=l.reduce((a,q)=>a.add(q),new V()).divideScalar(l.length).setX(0),far:number[][]=[...Array(ROUND+1)].map(()=>[]);
+   for(const q of around)if(Math.abs(q.z-at.z)<.024)far[Math.round(Math.atan2(Math.abs(q.x),at.y-q.y)/Math.PI*ROUND)].push(Math.hypot(q.x,q.y-at.y));
+   const r=far.map(d=>d.sort((a,b)=>a-b)[Math.floor(d.length*.8)]??0),known=r.filter(Boolean);r.forEach((d,i)=>{if(!d)r[i]=r[i-1]||known[0]});
+   const {restHead,restWorldQ}=this.cat.skel,back=restWorldQ.get(n)!.clone().invert();
+   this.trunk.push({bone:this.cat.skel.bone(n),at:at.sub(restHead.get(n)!).applyQuaternion(back),back,r});
   }
   // 관절에서는 이웃한 두 마디 가운데 굵은 쪽을 따른다
   this.thick=this.thick.map((d,i)=>Math.max(d,this.thick[i+1]??0));
  }
  /** 자세를 바꾸거나 걸으면 안 되는 동안 */
  get busy(){return this.kind==='lick'||this.kind==='belly'}
+ /** 울다가 소리가 끊겼다. 벌리던 입을 그 자리에서부터 다문다 */
+ quiet(){
+  const u=this.cry/.92;if(u<0||u>=.52)return;
+  // 지금 벌린 만큼과 같은, 다무는 쪽의 때로 건너뛴다
+  const k=1-smoothstep(u/.26);this.cry=.92*(.52+.48*(.5-Math.sin(Math.asin(1-2*k)/3)));
+ }
  /** 야옹한다. 다른 것을 하거나 걷는 중이면 false */
  meow(){
   if(this.kind||this.cry>=0||this.cat.isWalking||this.cat.jump)return false;
@@ -424,7 +440,7 @@ export class Acts{
    setBoneWorldPos(pelvis,hp);c.skel.root.updateMatrixWorld(true);
    this.drape(own,smoothstep(lie*2),fwd.clone().negate());
   }
-  LEGS.forEach((leg,i)=>this.hang(leg,tips[i],at(LATE[s>0?leg[0]:other(leg[0])])[0],dt,right));
+  LEGS.forEach((leg,i)=>this.hang(leg,tips[i],at(LATE[s>0?leg[0]:other(leg[0])]),dt,right));
   if(grip)this.wrestle(grip,dt);
   this.eyes=(1-grip)*Math.min(.96,.25*lie+.3*calm*(.5+.5*Math.sin(T0*.5))+.6*this.rock);
   return false;
@@ -473,7 +489,14 @@ export class Acts{
   LEGS.forEach((leg,i)=>{
    const w=leg[0].endsWith('_L')?1:-1;
    // 손목은 손의 양옆 위쪽에 걸고, 발은 안쪽으로 말아 쥔다
-   if(i<2)return limb(leg,hand.clone().add(sum(.030*w,.010+.004*jolt,.020)),sum(.8*w,.35,-.5),sum(-.62*w,.25,-.55),sum(-.75*w,-.45,-.35));
+   if(i<2){limb(leg,hand.clone().add(sum(.030*w,.010+.004*jolt,.020)),sum(.8*w,.35,-.5),sum(-.62*w,.25,-.55),sum(-.75*w,-.45,-.35));
+    // 끌어안은 앞발도 가슴에 파묻히지 않고 그 위에 얹힌다
+    for(const j of [1,2,3]){
+     const b=k.bone(leg[j]),from=b.getWorldPosition(new V()),to=this.tip(leg[j],leg[j+1],new V()).sub(from),far=to.length(),was=to.divideScalar(far).clone();
+     this.clear(leg[j],from,to,far,g);setBoneWorldQuat(b,new Q().setFromUnitVectors(was,to).multiply(b.getWorldQuaternion(_r)));b.updateMatrixWorld(true);
+    }
+    return;
+   }
    // 무릎을 오므려 발바닥을 손에 대고 있다가, 손을 훑으며 꼬리 쪽으로 힘껏 뻗는다.
    // 막 붙잡은 손은 엉덩이에 붙어 있을 수 있으므로, 손이 끌려와 안길 자리를 겨눈다
    const push=this.kick[w>0?0:1],goal=near.clone().add(sum(.020*w,-.004,-.100)).lerp(k.bone(leg[0]).getWorldPosition(new V()).add(sum(.022*w,.150,-.062)),push);
@@ -491,9 +514,9 @@ export class Acts{
  }
  /**
   * 다리에서 힘을 뺀다. 마디마다 무게로 처지고, 몸이 구르면 한 박자 늦게 따라와 출렁이다 멎고, 바닥에 닿으면 얹힌다.
-  * own 은 덧씌우기 전 자세의 마디 끝 높이, k 는 힘을 뺀 정도다. k 가 0이면 자세를 바꾸지 않는다
+  * own 은 덧씌우기 전 자세의 마디 끝 높이, k 는 힘을 뺀 정도, back 은 배를 보인 정도다. k 가 0이면 자세를 바꾸지 않는다
   */
- private hang(leg:string[],own:number[],k:number,dt:number,right:T.Vector3){
+ private hang(leg:string[],own:number[],[k,back]:number[],dt:number,right:T.Vector3){
   const from=new V(),to=new V(),way=new V(),goal=new V(),turn=new Q(),last=right.clone().multiplyScalar(this.side);
   leg.forEach((n,i)=>{
    const b=this.cat.skel.bone(n),[heavy,quick,most]=LIMP[n.slice(0,-2)],rest=this.ground+(this.girth.get(n)??.012)-.002,floor=lerp(Math.min(own[i],rest),rest,smoothstep(k*2));
@@ -514,11 +537,8 @@ export class Acts{
    for(let q=0;q<4;q++){const h=dt/4;m.v.addScaledVector(_v.copy(goal).sub(m.d),quick*quick*h).multiplyScalar(Math.exp(-.95*quick*h)).clampLength(0,7);m.d.addScaledVector(m.v,h).normalize()}
    near(m.d);
    goal.copy(way).lerp(m.d,k).normalize();
-   // 가슴이나 배에 닿으면 파묻히지 않고 그 위에 얹힌다
-   if(i)for(const {bone,at,r} of this.trunk){
-    const c=bone.localToWorld(_w.copy(at)),d=_v.copy(goal).multiplyScalar(far).add(from).sub(c),gap=d.length(),deep=r+.8*(this.girth.get(n)??.012)-gap;
-    if(deep>0&&gap>1e-4)goal.multiplyScalar(far).addScaledVector(d,deep/gap*k).normalize();
-   }
+   // 가슴이나 배에 닿으면 파묻히지 않고 그 위에 얹힌다. 일어날 때는 앞발을 가슴 밑에 접으므로, 배를 보인 동안에만 그렇게 한다
+   if(i)this.clear(n,from,goal,far,k*smoothstep(back));
    if(i===1){
     // 팔꿈치와 무릎은 원래 굽는 쪽으로 늘 조금 굽어 있다
     const up=this.cat.skel.bone(leg[0]),bent=_v.set(0,1,0).applyQuaternion(this.cat.skel.restLocalQ.get(n)!).setY(0).normalize().applyQuaternion(up.getWorldQuaternion(_r)),n0=goal.dot(bent),n1=(n0+.30+Math.sqrt((n0-.30)**2+.01))/2;
@@ -530,6 +550,27 @@ export class Acts{
    last.copy(goal).setY(0);if(last.lengthSq()>1e-4)last.normalize();else last.copy(right).multiplyScalar(this.side);
   });
  }
+ /** 마디 끝이 몸통의 살갗에 파묻히지 않게 뻗는 쪽(way)을 바깥으로 돌린다. 몸통은 마디의 가운데를 잇는 줄을 따라 쪽마다 굵기가 다른 통으로 본다. k 는 돌리는 정도다 */
+ private clear(n:string,from:T.Vector3,way:T.Vector3,far:number,k:number){
+  const g=.9*(this.girth.get(n)??.012),mid=this.trunk.map(o=>o.bone.localToWorld(o.at.clone())),c=new V(),d=new V(),best=new V();
+  /** 몸통 마디 o 에서 d 쪽 살갗까지의 거리 */
+  const wide=(o:Trunk)=>{const e=_w.copy(d).applyQuaternion(o.bone.getWorldQuaternion(_q).invert()).applyQuaternion(_r.copy(o.back).invert()),x=Math.atan2(Math.abs(e.x),-e.y)/Math.PI*ROUND,i=Math.min(ROUND-1,Math.floor(x));return lerp(o.r[i],o.r[i+1],x-i)};
+  for(let turn=0;turn<3;turn++){
+   let near=Infinity,deep=0;
+   for(let i=0;i+1<mid.length;i++){
+    const a=mid[i],b=mid[i+1];c.copy(b).sub(a);const u=clamp01(d.copy(way).multiplyScalar(far).add(from).sub(a).dot(c)/c.lengthSq());d.addScaledVector(c,-u);
+    const gap=d.length();if(gap<near){near=gap;best.copy(d);deep=lerp(wide(this.trunk[i]),wide(this.trunk[i+1]),u)+g-gap}
+   }
+   if(deep<=0||near<1e-4)return;
+   way.multiplyScalar(far).addScaledVector(best,deep/near*k).normalize();
+  }
+ }
+ /** 꼬리가 얹힐 높이. 방석 밖에서는 가장자리에서 10cm 에 걸쳐 바닥으로 내려간다. 천을 깐 방석은 둥근 모서리를 따른다. 모서리에서 한 번에 떨어지거나 모서리를 파고들지 않는다 */
+ private bed(x:number,z:number){
+  const {cloth,room}=this.cat;let h=cloth?.(x,z)??0;
+  room.solids.forEach(({min,max},i)=>h=Math.max(h,max.y*(1-smoothstep((cloth?beyond(beds[i],x,z):Math.hypot(Math.max(min.x-x,0,x-max.x),Math.max(min.z-z,0,z-max.z)))/.10))));
+  return h;
+ }
  /** 꼬리 마디가 이어지는 자리들 (tail_02 … tail_10 의 시작과 꼬리 끝) */
  private tailJoint(i:number,out:T.Vector3){
   const k=this.cat.skel,b=k.bone(TAIL[Math.min(i,9)]);
@@ -538,20 +579,20 @@ export class Acts{
   return out;
  }
  /**
-  * 꼬리가 방석을 파고들지 않게, 뿌리부터 마디마다 다음 관절을 바닥 위로 올려 눕힌다.
+  * 꼬리가 방석을 파고들거나 엉덩이를 따라 들리지 않게, 뿌리부터 마디마다 다음 관절을 바닥에 맞춰 눕힌다. 높이 있는 뿌리에서는 늘어지듯 비스듬히 내려온다.
   * own 은 덧씌우기 전 자세의 관절 높이다. 그 자세에서 이미 낮던 만큼은 눕는 동안에만 올리므로 앞뒤로 저절로 이어진다
   */
  private drape(own:number[],k:number,back:T.Vector3){
   const from=new V(),end=new V(),way=new V(),flat=new V(),last=back.clone(),turn=new Q();
   for(let i=0;i<10;i++){
-   const b=this.cat.skel.bone(TAIL[i]),to=this.tailJoint(i+1,end),puff=this.cat.cloth?Math.max(0,this.cat.cloth(to.x,to.z)-this.ground):0,rest=this.ground+puff+this.thick[i]-.002,floor=lerp(Math.min(own[i],rest),rest,k);
+   const b=this.cat.skel.bone(TAIL[i]),to=this.tailJoint(i+1,end),rest=this.bed(to.x,to.z)+this.thick[i]-.002,floor=lerp(Math.min(own[i],rest),rest,k);
    b.getWorldPosition(from);
-   const need=floor-to.y,far=way.copy(to).sub(from).length();
+   const far=way.copy(to).sub(from).length(),low=Math.max(floor,from.y-SLOPE*far),need=to.y<floor?floor-to.y:Math.min(0,low-to.y)*k,goal=to.y+need;
    way.divideScalar(far);flat.copy(way).setY(0);
-   if(need>0){
+   if(Math.abs(need)>1e-6){
     // 곧장 아래를 향한 마디는 어느 쪽으로 눕힐지 정해지지 않으므로 앞 마디가 뻗은 쪽을 따른다
-    flat.addScaledVector(last,(1-smoothstep(flat.length()/.5))*Math.min(1,need/.01)).normalize();
-    const rise=Math.max(-1,Math.min(1,(floor-from.y)/far));
+    flat.addScaledVector(last,(1-smoothstep(flat.length()/.9))*Math.min(1,Math.abs(need)/.03)).normalize();
+    const rise=Math.max(-1,Math.min(1,(goal-from.y)/far));
     to.copy(flat).multiplyScalar(Math.sqrt(1-rise*rise)).setY(rise);
     turn.setFromUnitVectors(way,to).multiply(b.getWorldQuaternion(_r));
     setBoneWorldQuat(b,turn);b.updateMatrixWorld(true);

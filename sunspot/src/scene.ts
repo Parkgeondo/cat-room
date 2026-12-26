@@ -35,7 +35,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  const cushions=(scene.userData.cushions??[]) as Cushion[],soft=cushions.length>0;
  const things=scene.userData.things as Things|undefined;
  const room=new Room(),nav=new NavGrid(room);clearAisle(nav);
- let clock=0,focus=false,mode=0,petEnd=0,attentionEnd=0;
+ let clock=0,focus=false,mode=0,attentionEnd=0;
  /** 마지막으로 그린 화면 크기 */
  const size=new T.Vector2(1,1);
  let azimuth=0,pitch=.285,pan=-.02,zoomOut=0,elevation=.3,wasNear=false,settle=false;
@@ -119,7 +119,8 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   cat.attention=cam.position.clone().setY(.38);
   for(let i=0;i<100;i++)cat.update(step);
   if(!guest){cat.sitDown('sit');if(isHodu||model.meshes.some(m=>m.name==='Apricot'))cat.tailRestSide=-1;for(let i=0;i<170;i++)cat.update(step)}
-  let smile=0,wild=0;
+  // petEnd 는 쓰다듬은 기분이 남아 있는 때까지다. 고양이마다 따로 둔다
+  let smile=0,wild=0,petEnd=0;
   const habits=new Habits(cat,acts),mouth=isHodu?new Mouth(model,cat.skel):null,lying={weight:(k:'sit'|'loaf')=>(cat.sit?.weight(k)??0)*(1-acts.roll)};
   function update(dt:number,other:T.Vector3){
    if(!visible){noises?.update(dt,false);return}
@@ -190,13 +191,13 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
    cat.legs.forEach((l,i)=>{l.chain.d.getWorldPosition(temp);const y=room.heightAt(temp.x,temp.z);
     paws[i].visible=!soft||y<.03;paws[i].material.opacity=.62*Math.max(0,1-(temp.y-y)*9);paws[i].position.set(temp.x,y+.008,temp.z)})
   }
-  /** 자세를 잡고 가만히 쉬는 중(꼬리와 숨만 움직인다)이거나 자리에 없다 */
-  const calm=()=>!visible||cat.sit?.phase==='hold'&&!acts.kind;
+  /** 자세를 잡고 가만히 쉬는 중(꼬리와 숨만 움직인다)이거나 자리에 없다. 쓰다듬는 동안에는 몸이 기울므로 쉬는 것이 아니다 */
+  const calm=()=>!visible||cat.sit?.phase==='hold'&&!acts.kind&&!pet.busy;
   /** 몸이 닿은 자리의 방석을 누른다 */
   function press(){if(visible)sole?.each(.145,(x,y,z,light)=>{for(const c of cushions)c.touch(x,y,z,light)})}
   /** 첫 장면 전에 자세만 나아가게 한다. 표정이 살갗의 모양을 바꾸므로, 천을 누르기 전에 함께 입힌다 */
   function settle(dt:number){cat.update(dt);expression(cat.eyeClose,pupil.value,0,0,cat.sit&&lying)}
-  return {cat,acts,pet,model,root,walk,home,update,settle,shadow,toggle,press,calm}
+  return {cat,acts,pet,noises,praise(){petEnd=clock+1.1},model,root,walk,home,update,settle,shadow,toggle,press,calm}
  }
  await stage(.89,undefined,2);
  const [own,friend]=await Promise.all([actor(false),actor(true)]);
@@ -211,8 +212,16 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   heart.getAnimations().forEach(a=>a.cancel());heart.animate([{opacity:0,transform:'translate(-50%,-25%) scale(.3)'},{opacity:1,offset:.32},{opacity:0,transform:'translate(-50%,-240%) scale(1.15)'}],{duration:1050})
  }
  let rubbed=0,offering=false;
- /** 돌아보려고 누른 자리. tap 은 톡 누른 것이 될 수 있는지, slot 은 누른 순간 그 밑에 있던 물건 자리 */
- let down:{x:number,y:number,a:number,p:number,tap:boolean,slot?:string|null}|null=null,spread=0;
+ type Target={cat:typeof own}|{thing:string}|null;
+ /** 지금 광선이 가장 먼저 닿는 고양이나 물건 */
+ function target():Target{
+  const [near,cat]=[own,friend].map(a=>[aimed(a),a] as const).sort((a,b)=>a[0]-b[0])[0];
+  if(near<(things?.reach(ray)??Infinity))return {cat};const thing=things?.hit(ray);return thing?{thing:thing.id}:null
+ }
+ /** 돌아보려고 누른 자리. tap 은 톡 누른 것이 될 수 있는지, slot 은 누른 순간 그 밑에 있던 물건 자리, on 은 그 밑에 있던 고양이나 물건 */
+ let down:{x:number,y:number,a:number,p:number,tap:boolean,slot?:string|null,on?:Target}|null=null,spread=0;
+ /** 호두를 누른 자리. 6px 넘게 끌었으면 tap 이 false 다 */
+ let rub={x:0,y:0,tap:true};
  const fingers=new Map<number,{x:number,y:number}>();
  const apart=()=>{const [a,b]=[...fingers.values()];return Math.hypot(a.x-b.x,a.y-b.y)};
  /** 누른 곳으로 광선을 쏜다. 창이 잠시 접혀 크기가 0이면 마지막으로 그린 크기로 잰다 */
@@ -232,8 +241,8 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
    point(e);if(!offering)settle=false;
    // 호두를 누르면 돌아보는 대신 쓰다듬는다. 호두 앞에 놓인 물건을 누른 것이면 그쪽이 먼저고, 놀러 나가는 중이나 물건 놓을 자리를 고르는 동안에는 붙잡지 않는다
    const far=own.cat.object.visible&&mode!==2&&!offering?own.pet.reach(ray.ray):Infinity;
-   if(far<Infinity&&far<(things?.reach(ray)??Infinity)){attentionEnd=0;own.pet.press(ray.ray);love(e.clientX,e.clientY);rubbed=clock+1.8;return}
-   own.pet.stop();down={x:e.clientX,y:e.clientY,a:azimuth,p:pitch,tap:true,slot:things?.pick(ray)}
+   if(far<Infinity&&far<(things?.reach(ray)??Infinity)){attentionEnd=0;own.pet.press(ray.ray);rub={x:e.clientX,y:e.clientY,tap:true};love(e.clientX,e.clientY);rubbed=clock+1.8;return}
+   own.pet.stop();down={x:e.clientX,y:e.clientY,a:azimuth,p:pitch,tap:true,slot:things?.pick(ray),on:offering?null:target()}
  };
  canvas.onpointermove=e=>{
    const finger=fingers.get(e.pointerId);
@@ -245,10 +254,13 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
     return
    }
    if(own.pet.on&&finger){
+    if(Math.hypot(e.clientX-rub.x,e.clientY-rub.y)>6)rub.tap=false;
     shoot(e);own.pet.drag(ray.ray);
     if(clock>rubbed){rubbed=clock+1.8;love(e.clientX,e.clientY)}
     return
    }
+   // 한 번이라도 끌었으면, 처음 자리로 돌아와 떼어도 톡 누른 것이 아니다
+   if(down&&Math.hypot(e.clientX-down.x,e.clientY-down.y)>6)down.tap=false;
    // 자리를 고르는 동안에는 목록의 자리가 화면을 벗어나지 않게 시선을 두어 둔다
    if(down&&offering)return;
    if(down){azimuth=down.a+(down.x-e.clientX)*.003;pitch=T.MathUtils.clamp(down.p+(e.clientY-down.y)*.002,.17,.57)}
@@ -260,21 +272,21 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   if(fingers.size===2)spread=apart();else if(fingers.size===1){const [f]=fingers.values();down={...f,a:azimuth,p:pitch,tap:false}}
   return true
  };
- canvas.onpointercancel=e=>{if(!fingers.has(e.pointerId)||lift(e.pointerId))return;down=null;own.pet.stop()};
+ // 손가락을 놓친 것도 뗀 것으로 친다. 제대로 뗐을 때는 이미 빠져 있어 아무 일도 없다
+ canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(!fingers.has(e.pointerId)||lift(e.pointerId))return;down=null;own.pet.stop()};
  canvas.onpointerup=e=>{
    if(!fingers.has(e.pointerId)||lift(e.pointerId))return;
-   if(!down){own.pet.release();return}const {slot}=down,tap=down.tap&&Math.hypot(e.clientX-down.x,e.clientY-down.y)<=6;down=null;
+   if(!down){own.pet.release(rub.tap&&Math.hypot(e.clientX-rub.x,e.clientY-rub.y)<=6);return}const {slot,on}=down,tap=down.tap&&Math.hypot(e.clientX-down.x,e.clientY-down.y)<=6;down=null;
    if(!tap)return;
-   // 누르고 있는 사이 시선이 움직였어도 처음 누른 자리를 고른 것이다
+   // 누르고 있는 사이 시선이 움직였어도 처음 누른 자리나 물건을 고른 것이다
    if(slot){onSlot(slot);return}
    if(offering)return;
-   point(e);
-   const [near,hit]=[own,friend].map(a=>[aimed(a),a] as const).sort((a,b)=>a[0]-b[0])[0];
-   if(near<(things?.reach(ray)??Infinity)){
-    petEnd=clock+1.1;love(e.clientX,e.clientY);
-    // 발이나 꼬리 끝을 톡 눌러도 손이 와서 머리를 두 번 쓰다듬는다
-    if(hit===own&&mode!==2){attentionEnd=0;own.pet.pat()}
-   }else{const thing=things?.hit(ray);if(thing)onThing(thing.id)}
+   point(e);if(!on)return;
+   if('thing' in on){things?.tap(on.thing);onThing(on.thing);return}
+   if(!on.cat.cat.object.visible)return;
+   on.cat.praise();love(e.clientX,e.clientY);
+   // 발이나 꼬리 끝을 톡 눌러도 손이 와서 머리를 두 번 쓰다듬는다
+   if(on.cat===own&&mode!==2){attentionEnd=0;own.pet.pat()}
  };
  canvas.onwheel=e=>{e.preventDefault();if(!offering)close.move(e.deltaY*.0005,mode!==2)};
  /** 방 전체를 보던 처음 자리로 천천히 돌아간다 */
@@ -335,6 +347,10 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  await stage(1);
  draw(performance.now());requestAnimationFrame(frame);
  return {setState,resetCamera,
+  /** 소리를 끌 때 부른다 */
+  hush(){own.noises?.hush()},
+  /** 화면을 떠날 때 부른다. 누르고 있던 손가락을 모두 뗀 것으로 친다. 뗀 것을 듣지 못하면 다음 손가락이 둘째 손가락이 된다 */
+  away(){fingers.clear();down=null;own.pet.stop();own.noises?.hush()},
   /** 호두 곁으로 가거나 방 전체로 돌아온다. 호두가 놀러 나가 없으면 false */
   approach(){own.pet.stop();if(mode===2)return false;if(close.on)resetCamera();else close.set(true);return true},
   photo(){show();return canvas.toDataURL('image/jpeg',.95)},
@@ -352,6 +368,8 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   offer(slots:string[]|null,chosen=''){
    // 쓰다듬는 동안에는 시선이 멈추므로, 자리를 고르기 시작하면 손을 거두고 방 전체로 돌아간다
    if(slots&&!offering)own.pet.stop();
+   // 누르고 있던 손가락은 앞의 화면에서 누른 것이므로, 떼어도 새로 고르는 물건을 옮기거나 호두를 만지지 않는다
+   down=null;fingers.clear();spread=0;
    if(slots&&(close.on||!offering))resetCamera();offering=!!slots;things?.offer(slots,chosen)},
   /** 방 전체를 보는 처음 자리에서 보이는, 물건 놓을 자리 */
   seen(){

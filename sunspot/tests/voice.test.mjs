@@ -55,4 +55,65 @@ test('야옹할 때만 입을 벌렸다 다물고, 소리를 껐거나 눈을 �
  r.mouth.forEach((m,i)=>{const t=(i+1)/60;if(m>.01)assert.ok(at.some(a=>t>=a-.05&&t<a+1),t)});
  for(const a of at){const m=r.mouth.slice(Math.round(a*60)-1,Math.round(a*60)+62);assert.ok(Math.max(...m)>.35&&m.at(-1)===0);for(let i=1;i<m.length;i++)assert.ok(Math.abs(m[i]-m[i-1])<.06)}
  for(const quiet of ['mute','nap']){const q=app.noises(quiet);assert.equal(cries(q).length,0,quiet);assert.ok(q.mouth.every(m=>m===0),quiet)}
+ for(const seed of [1,2,3]){const q=app.noises('doze',seed);assert.ok(q.on);assert.equal(cries(q).length,0,'눈을 감은 채 울음 '+seed)}
+});
+test('손을 잠깐씩 뗐다가 다시 만져도 야옹은 12초 안에 되풀이되지 않는다',()=>{
+ let all=0;for(const seed of [1,2,3,4,5,6]){const at=cries(app.noises('dab',seed));all+=at.length;for(let i=1;i<at.length;i++)assert.ok(at[i]-at[i-1]>=11.9,seed+' '+at)}
+ assert.ok(all>=12,all)
+});
+test('야옹한 뒤 잠깐 만지고 두면 평소처럼 45초 넘게 있다가 울고, 소리를 끄면 남은 골골송도 다시 나지 않는다',()=>{
+ for(const seed of [1,2,3,4]){const {out,from}=app.noises('touch',seed);assert.ok(out.length&&out[0].t-from>=44.9,seed+' '+(out[0]?.t-from))}
+ const {joy,hum}=app.noises('hush');assert.ok(joy>.3&&hum.length>200&&hum.every(k=>k===0),joy)
+});
+/** 소리 장치의 흉내. 무엇을 틀고 그쳤는지만 적는다 */
+function deck(state='running'){
+ const param=()=>({value:0,setTargetAtTime(v){this.value=v},cancelScheduledValues(){}}),node=o=>Object.assign(o,{to:null,connect(n){this.to=n;return n},disconnect(){this.to=null}}),played=[];
+ const ctx={state,currentTime:0,destination:node({}),createGain:()=>node({gain:param()}),createStereoPanner:()=>node({pan:param()}),
+  createBuffer:(_,n,rate)=>({duration:n/rate,copyToChannel(){}}),createBufferSource(){const s=node({playbackRate:param(),on:false,start(){this.on=true;played.push(this)},stop(){this.on=false}});return s}};
+ return {ctx,played,going:()=>played.filter(s=>s.on&&s.to)};
+}
+test('소리를 낼 수 없을 때의 소리는 쌓이지 않고, 그치라고 하면 골골송까지 바로 그치며, 다시 켜면 새로 난다',async()=>{
+ const had=['document','OfflineAudioContext'].map(k=>[k,globalThis[k]]);
+ globalThis.document={getElementById:()=>({textContent:JSON.stringify({purr:['AAAA'],meow:['AAAA','AAAA']}),remove(){}})};
+ globalThis.OfflineAudioContext=class{async decodeAudioData(){return {duration:4,sampleRate:RATE,getChannelData:()=>new Float32Array(RATE*4)}}createBuffer(_,n,rate){return {duration:n/rate,copyToChannel(){}}}};
+ try{await app.unpack()}finally{for(const [k,v] of had)if(v===undefined)delete globalThis[k];else globalThis[k]=v}
+ const {ctx,played,going}=deck('suspended'),v=new app.Voice(ctx,ctx.destination,dice(5));
+ assert.ok(!v.ready&&v.has('meow')&&!v.has('trill'));
+ for(let i=0;i<20;i++){v.play('meow');v.play('wood');v.purr(.5)}assert.equal(played.length,0);assert.ok(!v.busy);
+ ctx.state='running';assert.ok(v.ready);assert.equal(played.length,0);
+ v.purr(.5);v.play('meow');v.play('kick');assert.equal(going().length,3);assert.ok(v.busy&&played[0].loop);
+ v.stop();assert.equal(going().length,0);assert.ok(!v.busy);assert.ok(played.every(s=>!s.on));
+ v.purr(.5);v.purr(.75);assert.equal(going().length,1);
+ v.play('meow');const s=played.at(-1);s.on=false;s.onended();v.stop();assert.equal(going().length,0)
+});
+test('쓰다듬는 도중에 소리를 끄거나 화면을 떠났으면 새로 만질 때까지 골골거리지 않고, 새소리의 울림도 남지 않는다',()=>{
+ for(const seed of [1,2,3]){const r=app.noises('gone',seed);assert.ok(r.on&&r.quiet.length>400&&r.quiet.every(k=>k===0),String(seed));assert.ok(r.out.every(o=>!o.touched));assert.ok(r.later>=11.9,r.later);assert.ok(r.hum.some(k=>k>0))}
+ const param=()=>({value:0,setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}}),node=o=>Object.assign(o,{to:new Set(),connect(n){this.to.add(n);return n},disconnect(){this.to.clear()}}),halls=[],tones=[];
+ const ctx={sampleRate:8000,currentTime:0,destination:node({}),createBiquadFilter:()=>node({frequency:param(),Q:param()}),createGain:()=>node({gain:param()}),createStereoPanner:()=>node({pan:param()}),createBuffer:(_,n)=>{const d=new Float32Array(n);return {getChannelData:()=>d}},
+  createConvolver(){const e=node({buffer:null});halls.push(e);return e},createOscillator(){const o=node({frequency:param(),start(){},stop(){}});tones.push(o);return o}};
+ const b=new app.Birds(ctx,ctx.destination,dice(3)),reach=(n,seen=new Set())=>{if(seen.has(n))return seen;seen.add(n);for(const m of n.to)reach(m,seen);return seen};
+ b.sing('박새',0);assert.ok(reach(tones[0]).has(halls[0])&&reach(halls[0]).has(ctx.destination));b.stop();assert.ok(!reach(halls[0]).has(ctx.destination));assert.ok(tones.every(o=>!o.to.size));
+ const n=tones.length;b.sing('박새',1);const now=halls.at(-1);assert.ok(now!==halls[0]&&now.buffer===halls[0].buffer&&now.buffer);assert.ok(reach(tones[n]).has(now)&&reach(now).has(ctx.destination)&&!reach(tones[n]).has(halls[0]))
+});
+test('붙잡힌 채 소리를 껐다 켜면 그 손길로는 다시 소리 나지 않고, 못 낸 야옹은 첫 쓰다듬기에 겹치지 않으며, 울던 입은 부드럽게 다문다',()=>{
+ for(const seed of [1,2,3]){
+  {const r=app.noises('held',seed);assert.ok(r.on);assert.deepEqual(r.still.filter(o=>o.name==='grab'||o.name==='kick'),[]);assert.ok(r.out.some(o=>o.name==='grab')&&r.out.some(o=>o.name==='kick'&&o.touched))}
+  {const r=app.noises('idle',seed);assert.equal(r.out[0].name,'trill');assert.ok(r.out.every(o=>o.name!=='meow'||o.t>=3.9),JSON.stringify(r.out))}
+  {const {mouth:m}=app.noises('shut',seed);assert.ok(m[0]>.05,m[0]);for(let i=1;i<m.length;i++)assert.ok(m[i]<=m[i-1]+.002&&m[i-1]-m[i]<.06,seed+' '+i);assert.ok(m.slice(30).every(v=>v===0))}
+ }
+});
+test('창가 소리는 켠 동안에만 이어지고, 다른 소리로 장치가 깨어나도 새어 나오지 않는다',()=>{
+ const param=()=>({value:0}),node=o=>Object.assign(o,{to:new Set(),connect(n){this.to.add(n);return n},disconnect(){this.to.clear()}}),made=[];
+ const ctx={state:'suspended',sampleRate:800,currentTime:0,createBiquadFilter:()=>node({frequency:param(),Q:param()}),createGain:()=>node({gain:param()}),createConvolver:()=>node({}),createBuffer:(_,n)=>{const d=new Float32Array(n);return {getChannelData:()=>d}},createBufferSource(){const s=node({start(){}});made.push(s);return s}};
+ const to=node({}),heard=()=>{const seen=new Set(),go=n=>{if(!seen.has(n)){seen.add(n);n.to.forEach(go)}};go(made[0]);return seen.has(to)},o=new app.Outside(ctx,to);
+ assert.ok(!heard());ctx.state='running';assert.ok(!heard());o.open();o.open();assert.ok(heard());o.shut();assert.ok(!heard());o.shut();o.open();assert.ok(heard());assert.equal(made.length,1)
+});
+test('소리를 좌우로 나누지 못하는 브라우저에서도 새소리와 호두의 소리가 난다',()=>{
+ const {ctx,going}=deck();delete ctx.createStereoPanner;const v=new app.Voice(ctx,ctx.destination,dice(5));v.place(.5,1);v.play('kick');assert.equal(going().length,1);
+ const param=()=>({value:0,setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}}),node=o=>Object.assign(o,{to:new Set(),connect(n){this.to.add(n);return n},disconnect(){this.to.clear()}}),tones=[];
+ const old={sampleRate:8000,currentTime:0,destination:node({}),createBiquadFilter:()=>node({frequency:param(),Q:param()}),createGain:()=>node({gain:param()}),createBuffer:(_,n)=>{const d=new Float32Array(n);return {getChannelData:()=>d}},createConvolver:()=>node({buffer:null}),createOscillator(){const o=node({frequency:param(),start(){},stop(){}});tones.push(o);return o}};
+ const b=new app.Birds(old,old.destination,dice(3)),seen=new Set(),go=n=>{if(!seen.has(n)){seen.add(n);n.to.forEach(go)}};b.sing('참새',0);go(tones[0]);assert.ok(seen.has(old.destination))
+});
+test('소리를 거절당하면 다시 누를 때까지 거듭 부탁하지 않는다',()=>{
+ const code=readFileSync('src/main.ts','utf8');assert.match(code,/a\.state!=='running'&&!refused\)asking\?\?=a\.resume\(\)\.catch\(\(\)=>\{refused=true\}\)/);assert.match(code,/for\(const e of \['pointerdown','pointerup','keydown'\]\)document\.addEventListener\(e,\(\)=>\{refused=false\},true\)/)
 });

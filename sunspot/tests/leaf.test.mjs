@@ -101,17 +101,20 @@ test('켤 때마다 같은 모양이고, 점의 순서가 바뀌면 알린다',(
 });
 /** 실제 방(room.glb)에 새로 빚은 물건을 끼운 결과. 그림을 그리는 칠판은 흉내만 낸다 */
 async function furnish(){
- const entry=root+'studio/miniature/entry-for-test.ts',build=await rolldown({input:entry,plugins:[{name:'entry',resolveId:id=>id===entry?id:null,load:id=>id===entry?"export * as T from 'three';export {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';export {refresh} from './props';export {SPOTS,BOARD,cords} from '../../src/world/things';export {olds,slots,Book} from '../../src/book';":null}]});
+ const entry=root+'studio/miniature/entry-for-test.ts',build=await rolldown({input:entry,plugins:[{name:'entry',resolveId:id=>id===entry?id:null,load:id=>id===entry?"export * as T from 'three';export {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';export {refresh,SWING} from './props';export {SPOTS,BOARD,cords,Things} from '../../src/world/things';export {olds,slots,Book,wares} from '../../src/book';":null}]});
  const code=(await build.generate({format:'esm'})).output[0].code;await build.close();
  const board=()=>new Proxy({},{get:(t,k)=>t[k]??(k==='createImageData'||k==='getImageData'?(...a)=>({data:new Uint8ClampedArray(a.at(-1)*a.at(-2)*4)}):()=>({addColorStop(){}}))}),had=['document','self'].map(k=>[k,globalThis[k]]);
  globalThis.document={createElement:()=>({getContext:board})};globalThis.self=globalThis;
  try{
-  const {T,GLTFLoader,refresh,SPOTS,BOARD,cords,slots,Book}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64')),glb=readFileSync(root+'studio/miniature/room.glb');
+  const {T,GLTFLoader,refresh,SWING,SPOTS,BOARD,cords,slots,Book,Things,wares}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64')),glb=readFileSync(root+'studio/miniature/room.glb');
   const room=(await new GLTFLoader().parseAsync(glb.buffer.slice(glb.byteOffset,glb.byteOffset+glb.length),'')).scene;room.updateMatrixWorld(true);
   const before=new Set(),gone=new Set(),after=new Set();
   room.traverse(o=>{if(o.isMesh&&!before.has(o.material)){before.add(o.material);o.material.addEventListener('dispose',()=>gone.add(o.material))}});
   const made=refresh(room,new T.Texture());room.traverse(o=>{if(o.isMesh)after.add(o.material)});
-  return {T,room,made,before,gone,after,SPOTS,BOARD,cords,slots,Book};
+  const flat=()=>[0,1,2,3,4,5].map(()=>new T.Vector3(1,1,1)),scene=new T.Scene(),sold=new Things(scene,{around:flat,sun:()=>0,bright:flat()},()=>new T.Mesh(),{},new T.Texture());
+  /** 산 물건 하나를 자리에 놓고 그 겉면을 use 에 준다 */
+  const put=(id,slot,grown,use)=>{globalThis.document={createElement:()=>({getContext:board})};try{sold.sync([],0);sold.sync([{id,slot}],grown);scene.updateMatrixWorld(true);use(scene.getObjectByName('thing:'+id))}finally{delete globalThis.document}};
+  return {T,room,made,before,gone,after,SWING,SPOTS,BOARD,cords,slots,Book,wares,put};
  }finally{for(const [k,v] of had)if(v===undefined)delete globalThis[k];else globalThis[k]=v}
 }
 test('새로 빚은 물건은 겉면이 밖을 보고, 필레아의 잎자루는 밑줄기에 붙어 있다',async()=>{
@@ -128,8 +131,8 @@ test('새로 빚은 물건은 겉면이 밖을 보고, 필레아의 잎자루는
  // 구운 빛은 여섯 쪽 모두 유효한 값이다
  for(const c of made.around(new T.Vector3(0,.1,0)))assert.ok(c.toArray().every(v=>v>0&&v<4));
 });
-test('동글잎은 서로, 고사리의 작은 잎은 스스로 뚫지 않고, 화분은 물받침에 앉아 있다',async()=>{
- const {T,room,made}=await furnish(),mine=m=>{for(let p=m;p;p=p.parent)if(p.name.startsWith('thing:'))return true;return false};
+test('동글잎은 서로, 고사리의 작은 잎은 다른 잎과 줄기, 스스로를 뚫지 않고, 줄기는 엉키지 않고, 화분은 물받침에 앉아 있다',async()=>{
+ const {T,room,made,SWING}=await furnish(),mine=m=>{for(let p=m;p;p=p.parent)if(p.name.startsWith('thing:'))return true;return false};
  const d=new T.Vector3(),ray=new T.Ray(),hit=new T.Vector3();
  /** 두 세모가 서로를 지나는 길이. 함께 쓰는 점에서 맞닿은 것은 세지 않는다 */
  const across=(s,t)=>{const at=[];for(const [a,b] of [[s,t],[t,s]])for(let i=0;i<3;i++){const p=a[i],q=a[(i+1)%3],far=d.subVectors(q,p).length();if(far<1e-9)continue;ray.origin.copy(p);ray.direction.copy(d).divideScalar(far);if(ray.intersectTriangle(b[0],b[1],b[2],false,hit)){const e=hit.distanceTo(p);if(e>1e-6&&e<far-1e-6)at.push(hit.clone())}}
@@ -149,14 +152,63 @@ test('동글잎은 서로, 고사리의 작은 잎은 스스로 뚫지 않고, �
   const L=m.geometry.attributes.leaf,own=new Int32Array(L.count).fill(-1);for(let i=0;i<L.count;)if(L.getW(i)===0)i+=155;else{own.fill(i,i,i+12);i+=12}
   for(const [k,l] of split(m,i=>own[i]<0?null:own[i])){count++;for(let a=0;a<l.length;a++)for(let b=a+1;b<l.length;b++)assert.ok(across(l[a],l[b])<1e-5,`작은 잎 ${k}이 스스로 ${(across(l[a],l[b])*1e3).toFixed(2)}mm 뚫음`)}
  }
- assert.ok(count>4500,'작은 잎 '+count);
+ assert.ok(count>4300,'작은 잎 '+count);
+ // 같은 줄기의 잎끼리도 지나지 않고, 벽에 밀려 길게 늘어난 잎이 없다. 줄기는 되돌아가거나 제 몸에 닿지 않는다
+ let stems=0;for(const m of [...all(made.olds.fern.group,/Fern/),...all(room,/Fern/)]){
+  const {position:P,leaf:L}=m.geometry.attributes,at=i=>new T.Vector3().fromBufferAttribute(P,i),frond=[];
+  for(let i=0;i<P.count;)if(L.getW(i)===0){frond.push({line:Array.from({length:31},(_,k)=>[0,1,2,3,4].reduce((c,j)=>c.addScaledVector(at(i+k*5+j),.2),new T.Vector3())),leaves:[]});i+=155}else{
+   const v=Array.from({length:12},(_,k)=>at(i+k)),t=[];for(let r=0;r<3;r++)for(let c=0;c<2;c++){const a=r*3+c;t.push([v[a],v[a+3],v[a+4]],[v[a],v[a+4],v[a+1]])}
+   t.box=new T.Box3().setFromPoints(v);const long=[1,4,7].reduce((s,k)=>s+v[k].distanceTo(v[k+3]),0);assert.ok(long<.043,`길이 ${long*1e3}mm 인 작은 잎`);frond.at(-1).leaves.push(t);i+=12}
+  for(const {line,leaves} of frond){stems++;
+   for(let a=0;a<leaves.length;a++)for(let b=a+1;b<leaves.length;b++)if(leaves[a].box.intersectsBox(leaves[b].box))for(const s of leaves[a])for(const t of leaves[b])assert.ok(across(s,t)<1e-5,`${stems}번째 줄기의 ${a}째와 ${b}째 잎이 ${(across(s,t)*1e3).toFixed(2)}mm 겹침`);
+   const go=line.slice(1).map((p,i)=>p.clone().sub(line[i])),far=go.map(g=>g.length()),mid=[...far].sort((a,b)=>a-b)[15];assert.ok(Math.max(...far)<mid*2.5&&Math.min(...far)>mid*.25,`${stems}번째 줄기의 마디 ${Math.min(...far)/mid}~${Math.max(...far)/mid}`);
+   for(let i=1;i<30;i++)assert.ok(go[i].dot(go[i-1])>far[i]*far[i-1]*.45,`${stems}번째 줄기가 ${i}째 마디에서 꺾임`);
+   for(let i=0;i<30;i++){const l=new T.Line3(line[i],line[i+1]);for(let j=i+3;j<=30;j++)assert.ok(l.closestPointToPoint(line[j],true,hit).distanceTo(line[j])>.0035,`${stems}번째 줄기의 ${i}째와 ${j}째 마디가 닿음`)}
+  }
+ }
+ assert.equal(stems,92);
+ // 줄기끼리도 지나지 않는다. 창가에서는 바람에 양 끝까지 기울었을 때도 본다
+ const cross=(A,B)=>{if(!A.box.intersectsBox(B.box))return 0;let most=0;for(const s of A)if(s.box.intersectsBox(B.box))for(const t of B)if(s.box.intersectsBox(t.box))most=Math.max(most,across(s,t));return most},boxed=l=>{for(const t of l)t.box=new T.Box3().setFromPoints(t);l.box=new T.Box3().setFromPoints(l.flat());return l};
+ for(const from of [made.olds.fern.group,room]){const list=[];
+  for(const m of all(from,/Fern/)){let sway=false;for(let p=m;p;p=p.parent)sway||=p.name==='Full_Hanging';const L=m.geometry.attributes.leaf,own=new Int32Array(L.count).fill(-1);for(let i=0;i<L.count;)if(L.getW(i)===0){own.fill(i,i,i+155);i+=155}else i+=12;
+   for(const l of split(m,i=>own[i]<0?null:own[i]).values())list.push({sway:sway&&from!==room,at:(sway&&from!==room?[-1,-.5,0,.5,1]:[0]).map(w=>boxed(l.map(t=>t.map(p=>p.clone().sub(d.set(...SWING.at)).applyAxisAngle(new T.Vector3(0,0,1),SWING.turn*w).add(d.set(...SWING.at))))))})}
+  assert.equal(list.length,46);if(from!==room)assert.ok(list.some(o=>o.sway)&&list.some(o=>!o.sway));
+  for(let a=0;a<46;a++)for(let b=a+1;b<46;b++){const A=list[a],B=list[b];for(const s of A.at)for(const t of B.at){if(A.sway&&B.sway&&A.at.indexOf(s)!==B.at.indexOf(t))continue;assert.ok(cross(s,t)<1e-6,`${a}째와 ${b}째 줄기가 서로 지남`)}}}
+ // 작은 잎은 다른 줄기도, 다른 줄기의 잎도 지나지 않는다. 한쪽만 흔들리면 기우는 도중까지 본다
+ const ways=[-1,-.77,-.5,-.23,0,.23,.5,.77,1];
+ for(const from of [made.olds.fern.group,room]){const list=[];let stem=-1;
+  for(const m of all(from,/Fern/)){let sway=false;for(let p=m;p;p=p.parent)sway||=p.name==='Full_Hanging'&&from!==room;const L=m.geometry.attributes.leaf,own=[],mine=[];
+   for(let i=0;i<L.count;){const line=L.getW(i)===0;if(line)stem++;own.push({line,stem,sway});for(const n=i+(line?155:12);i<n;i++)mine[i]=own.length-1}
+   for(const [k,l] of split(m,i=>mine[i]))list.push(Object.assign(own[k],{at:(sway?ways:[0]).map(w=>boxed(w?l.map(t=>t.map(p=>p.clone().sub(d.set(...SWING.at)).applyAxisAngle(new T.Vector3(0,0,1),SWING.turn*w).add(d.set(...SWING.at)))):l))}))}
+  assert.ok(list.length>2000&&stem===45,list.length+' '+stem);
+  for(let a=0;a<list.length;a++)for(let b=a+1;b<list.length;b++){const A=list[a],B=list[b];if(A.stem===B.stem||A.line&&B.line)continue;
+   if(A.sway===B.sway){assert.ok(cross(A.at[0],B.at[0])<1e-6,`${A.stem}째와 ${B.stem}째 줄기의 잎이 서로 지남`);continue}
+   for(const s of A.at)for(const t of B.at)assert.ok(cross(s,t)<1e-6,`바람에 ${A.stem}째와 ${B.stem}째 줄기의 잎이 서로 지남`)}}
+ // 꽃잎은 저마다 70점이고, 같은 꽃은 물론 옆의 꽃, 꽃병에 꽂힌 줄기와 잎과도 서로 지나지 않는다
+ const petals=[];made.olds.vase.group.traverse(m=>{if(m.isMesh&&m.geometry.attributes.leaf?.getW(0)===2)for(const l of split(m,i=>Math.floor(i/70)).values())petals.push(boxed(l))});assert.equal(petals.length,210);
+ for(let a=0;a<210;a++)for(let b=a+1;b<210;b++)assert.ok(cross(petals[a],petals[b])<1e-6,`${a}째와 ${b}째 꽃잎이 서로 지남`);
+ {const green=[];made.olds.vase.group.traverse(m=>{if(m.isMesh&&!m.geometry.attributes.leaf&&!/Celadon/.test(m.material.name))green.push(boxed([...split(m,()=>0).values()][0]))});assert.equal(green.length,4);
+  petals.forEach((p,a)=>{for(const g of green)assert.ok(cross(p,g)<1e-6,`${a}째 꽃잎이 줄기나 잎을 지남`)})}
  // 화분 바닥의 한가운데에서 아래로 내린 곳에 물받침의 윗면이 있다
  const clay=[...split(all(made.olds.pilea.group,/Clay/)[0],()=>0).values()][0],down=[];for(const x of [.004,.012,.022])for(const q of [0,2,4]){
   ray.origin.set(-.483+Math.cos(q)*x,.1106+.03,-.522+Math.sin(q)*x);ray.direction.set(0,-1,0);const y=clay.map(t=>ray.intersectTriangle(...t,false,hit)?hit.y-.1106:null).filter(y=>y!==null&&y>.002).sort((a,b)=>b-a);down.push(y);
   assert.ok(y.length>=2&&y[0]-y.at(-1)<1e-5,'화분과 물받침 사이 '+y)}
 });
+test('산 물건은 어느 자리에 놓아도, 새싹이 얼마나 자라도 커튼을 뚫지 않는다',async()=>{
+ const {T,room,slots,Book,wares,put}=await furnish(),G=.003,book=new Book(),a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3();
+ /** 앞에서 본 칸마다 가장 앞(way 1)이나 뒤(way -1)의 z 를 채운다 */
+ const fill=(m,into,way)=>{const P=m.geometry.attributes.position,I=m.geometry.index,n=I?I.count:P.count,at=(v,i)=>v.fromBufferAttribute(P,I?I.getX(i):i).applyMatrix4(m.matrixWorld);
+  for(let i=0;i<n;i+=3){at(a,i);at(b,i+1);at(c,i+2);if(Math.min(a.y,b.y,c.y)>.42||Math.max(a.x,b.x,c.x)<-.6)continue;const k=Math.ceil(Math.max(a.distanceTo(b),a.distanceTo(c),b.distanceTo(c))/G*1.5)||1;
+   for(let u=0;u<=k;u++)for(let w=0;u+w<=k;w++){const s=u/k,t=w/k,r=1-s-t,key=Math.round((a.x*r+b.x*s+c.x*t)/G)+'/'+Math.round((a.y*r+b.y*s+c.y*t)/G),z=a.z*r+b.z*s+c.z*t;if(!into.has(key)||way*(z-into.get(key))>0)into.set(key,z)}}};
+ const cloth=new Map();room.traverse(m=>{if(m.isMesh&&/LinenDrape/.test(m.material.name))fill(m,cloth,1)});assert.ok(cloth.size>5000);let least=9,cells=0;
+ for(const w of wares)for(const s of slots.filter(s=>!s.wall&&!s.hang&&book.fits(w.id,s.id)))for(const grown of w.id==='sprout'?[0,17/28,.75,24/28,1]:[0])put(w.id,s.id,grown,o=>{
+  const back=new Map();o.traverse(m=>{if(m.isMesh&&!m.isPoints)fill(m,back,-1)});
+  for(const [k,z] of back)if(cloth.has(k)){cells++;const gap=z-cloth.get(k);least=Math.min(least,gap);assert.ok(gap>.002,`${w.id} ${s.id} ${grown} 커튼 속 ${(gap*1e3).toFixed(1)}mm ${k}`)}
+ });
+ assert.ok(cells>500,cells+' '+least);if(process.env.SHOW)console.log(cells,least);
+});
 test('화분과 꽃병, 안경은 어느 자리에 놓아도 벽과 커튼, 창틀, 옆의 물건을 뚫지 않고, 잎자루와 찻잔 손잡이는 제자리에 붙어 있다',async()=>{
- const {T,room,made,SPOTS,BOARD,cords,slots,Book}=await furnish(),v=new T.Vector3(),mine=m=>{for(let p=m;p;p=p.parent)if(p.name.startsWith('thing:'))return true;return false};
+ const {T,room,made,SWING,SPOTS,BOARD,cords,slots,Book}=await furnish(),v=new T.Vector3(),mine=m=>{for(let p=m;p;p=p.parent)if(p.name.startsWith('thing:'))return true;return false};
  const points=(group,test,all=true)=>{const out=[];group.traverse(m=>{if(!m.isMesh||!test.test(m.material.name)||!all&&mine(m))return;const P=m.geometry.attributes.position;for(let i=0;i<P.count;i++)out.push(v.fromBufferAttribute(P,i).applyMatrix4(m.matrixWorld).clone())});return out};
  const wall=Math.max(...points(room,/Plaster/,false).map(p=>p.z).filter(z=>z<-.6)),front=new Map(),key=(x,y)=>Math.round(x/.012)+'/'+Math.round(y/.05);
  for(const p of points(room,/LinenDrape/,false)){const k=key(p.x,p.y);front.set(k,Math.max(front.get(k)??-9,p.z))}
@@ -204,12 +256,17 @@ test('화분과 꽃병, 안경은 어느 자리에 놓아도 벽과 커튼, 창�
  const g=made.olds.pilea.group,mesh=[];g.traverse(o=>{if(o.isMesh&&/Fern/.test(o.material.name))mesh.push(o)});const {position:P}=mesh[0].geometry.attributes,I=mesh[0].geometry.index,tri=new T.Triangle(),n=new T.Vector3(),q=new T.Vector3();
  for(let k=0;k<34;k++){
   const at=k*253,face=[];for(let i=0;i<I.count;i+=3)if(I.getX(i)>=at+66&&I.getX(i)<at+253)face.push([0,1,2].map(j=>I.getX(i+j)));
-  for(let e=30;e<66;e++){q.fromBufferAttribute(P,at+e);let least=9,over=0;for(const [a,b,d] of face){tri.a.fromBufferAttribute(P,a);tri.b.fromBufferAttribute(P,b);tri.c.fromBufferAttribute(P,d);tri.closestPointToPoint(q,v);const far=v.distanceTo(q);if(far<least){least=far;tri.getNormal(n);over=q.clone().sub(v).dot(n)}}if(e>=60)assert.ok(least<.0002,`${k}째 잎자루 끝이 잎에서 ${least*1e3}mm`);assert.ok(least>.004||over<1e-5,`${k}째 잎 앞면으로 ${over*1e3}mm`)}
+  // 끝의 점뿐 아니라 점을 둥글게 잇는 여섯 변도 잎의 뒤에 있다
+  for(let e=30;e<84;e++){const f=(e-66)%3;if(e<66)q.fromBufferAttribute(P,at+e);else q.fromBufferAttribute(P,at+60+Math.floor((e-66)/3)).lerp(v.fromBufferAttribute(P,at+60+(Math.floor((e-66)/3)+1)%6),(f+1)/4);let least=9,over=0;for(const [a,b,d] of face){tri.a.fromBufferAttribute(P,a);tri.b.fromBufferAttribute(P,b);tri.c.fromBufferAttribute(P,d);tri.closestPointToPoint(q,v);const far=v.distanceTo(q);if(far<least){least=far;tri.getNormal(n);over=q.clone().sub(v).dot(n)}}if(e>=60)assert.ok(least<.0002,`${k}째 잎자루 끝이 잎에서 ${least*1e3}mm`);assert.ok(least>.004||over<1e-6,`${k}째 잎 앞면으로 ${over*1e3}mm`)}
  }
  // 화분을 건 끈 세 가닥은 잎과 줄기를 지나지 않는다
  const cut=(from,test,a,b,thick)=>{
   const way=b.clone().sub(a),long=way.length(),ray=new T.Ray(a,way.normalize()),A=new T.Vector3(),B=new T.Vector3(),C=new T.Vector3(),on=new T.Vector3(),near=(p,q)=>ray.distanceSqToSegment(p,q,on)<thick*thick&&on.distanceTo(a)<long+thick;let n=0;
   from.traverse(m=>{if(!m.isMesh||!test.test(m.material.name))return;const P=m.geometry.attributes.position,I=m.geometry.index;for(let i=0;i<I.count;i+=3){A.fromBufferAttribute(P,I.getX(i));B.fromBufferAttribute(P,I.getX(i+1));C.fromBufferAttribute(P,I.getX(i+2));if(near(A,B)||near(B,C)||near(C,A)||ray.intersectTriangle(A,B,C,false,on)&&on.distanceTo(a)<long)n++}});return n};
+ // 바람에 양 끝까지 기운 잎은, 거꾸로 기울인 끈과 견준다
+ const windy=made.olds.fern.group.getObjectByName('Full_Hanging'),still=(from,a,b,thick,why)=>{assert.equal(cut(from,/Fern/,a,b,thick),0,why);
+  if(from===made.olds.fern.group)for(const way of [-1,-.5,.5,1]){const lean=p=>p.clone().sub(v.set(...SWING.at)).applyAxisAngle(new T.Vector3(0,0,1),-SWING.turn*way).add(v.set(...SWING.at));assert.equal(cut(windy,/Fern/,lean(a),lean(b),thick),0,why+' 흔들릴 때 '+way)}};
+ assert.ok(windy.children.length>0);
  const base=new T.Vector3(...SPOTS.pot.at),spot=(p,by)=>new T.Vector3(...p).add(by),ring=y=>Array.from({length:49},(_,i)=>[Math.cos(i/24*Math.PI)*(BOARD.r-.0034),y,Math.sin(i/24*Math.PI)*(BOARD.r-.0034)]);
  for(const [a,b] of cords())assert.equal(cut(made.olds.pilea.group,/Fern/,spot(a,base),spot(b,base),.0013),0,'필레아와 끈');
  {const l=ring(BOARD.ring);for(let i=0;i<48;i++)assert.equal(cut(made.olds.pilea.group,/Fern/,spot(l[i],base),spot(l[i+1],base),.0024),0,'필레아와 나무 테')}
@@ -217,14 +274,14 @@ test('화분과 꽃병, 안경은 어느 자리에 놓아도 벽과 커튼, 창�
   // 끈 조각의 아래쪽 여섯 점과 그 위의 여섯 점
   const cord=points(from,/Birch/,from!==room).filter(p=>Math.hypot(p.x-x,p.z-z)<.09&&p.y>(from===room?.9:.62)&&p.y<1.4).sort((a,b)=>a.y-b.y),low=cord.filter(p=>p.y<cord[0].y+.02),high=cord.filter(p=>p.y>cord[0].y+.3),mean=l=>l.reduce((a,b)=>a.add(b),new T.Vector3()).divideScalar(l.length);
   assert.equal(low.length,18);assert.equal(high.length,18);const end=mean(high);
-  for(let k=0;k<3;k++){const q=low[0],mine=low.filter(p=>p.distanceTo(q)<.02);assert.equal(mine.length,6);low.splice(0,low.length,...low.filter(p=>!mine.includes(p)));assert.equal(cut(from,/Fern/,mean(mine),end,.0015),0,'고사리와 끈 '+x)}
+  for(let k=0;k<3;k++){const q=low[0],mine=low.filter(p=>p.distanceTo(q)<.02);assert.equal(mine.length,6);low.splice(0,low.length,...low.filter(p=>!mine.includes(p)));still(from,mean(mine),end,.0015,'고사리와 끈 '+x)}
  }
  // 옆 고리의 받침 끈: 고사리가 제자리에 있을 때와 옆 고리로 옮겼을 때. 받침은 자리의 방향으로 돌아가 있을 수 있다
  for(const [slot,dx] of [['hook',0],['hang',SPOTS.hang.at[0]-SPOTS.hook.at[0]]]){
   const {at,face}=SPOTS[slot],c=new T.Vector3(at[0]+dx,at[1],at[2]),top=c.clone().add(new T.Vector3(0,BOARD.top,0));
-  for(const turn of [0,face])for(const [a,b] of cords(turn))assert.equal(cut(made.olds.fern.group,/Fern/,spot(a,c),spot(b,c),.0014),0,'고사리와 옆 받침 끈 '+slot);
-  {const l=ring(BOARD.ring);for(let i=0;i<48;i++)assert.equal(cut(made.olds.fern.group,/Fern/,spot(l[i],c),spot(l[i+1],c),.0024),0,'고사리와 옆 나무 테 '+slot)}
-  assert.equal(cut(made.olds.fern.group,/Fern/,top,c.clone().add(new T.Vector3(0,1.2,0)),.0018),0);
+  for(const turn of [0,face])for(const [a,b] of cords(turn))still(made.olds.fern.group,spot(a,c),spot(b,c),.0014,'고사리와 옆 받침 끈 '+slot);
+  {const l=ring(BOARD.ring);for(let i=0;i<48;i++)still(made.olds.fern.group,spot(l[i],c),spot(l[i+1],c),.0024,'고사리와 옆 나무 테 '+slot)}
+  still(made.olds.fern.group,top,c.clone().add(new T.Vector3(0,1.2,0)),.0018,'고사리와 옆 고리의 줄 '+slot);
  }
  // 고사리의 작은 잎은 모두 줄기에서 나고, 줄기와 잎은 화분을 뚫지 않는다. 줄기는 한 마디에 다섯 점, 31마디다
  for(const [from,x,z,rim] of [[made.olds.fern.group,-.857,-.396,.654],[room,1.164,-.536,.970]]){
@@ -233,10 +290,10 @@ test('화분과 꽃병, 안경은 어느 자리에 놓아도 벽과 커튼, 창�
   const box=new T.Box3().setFromPoints(shell.flat()),ray=new T.Ray(),hit=new T.Vector3();
   from.traverse(m=>{
    if(!m.isMesh||!/Fern/.test(m.material.name)||from===room&&mine(m))return;
-   const {position:P,leaf:L}=m.geometry.attributes,I=m.geometry.index,at=i=>new T.Vector3().fromBufferAttribute(P,i),lines=[],base=[];
+   const {position:P,leaf:L}=m.geometry.attributes,I=m.geometry.index,sway=(p,way)=>way?p.sub(v.set(...SWING.at)).applyAxisAngle(new T.Vector3(0,0,1),SWING.turn*way).add(v.set(...SWING.at)):p,at=(i,way=0)=>sway(new T.Vector3().fromBufferAttribute(P,i),way),lines=[],base=[];let hangs=false;for(let p=m;p;p=p.parent)hangs||=p.name==='Full_Hanging';
    for(let i=0;i<P.count;){if(L.getW(i)===0){const ring=[];for(let k=0;k<31;k++){const c=new T.Vector3();for(let j=0;j<5;j++)c.addScaledVector(at(i+k*5+j),.2);ring.push(c)}for(let k=0;k<30;k++)lines.push(new T.Line3(ring[k],ring[k+1]));i+=155}else{assert.ok(Math.abs(L.getW(i)-1.0625)<1e-6);base.push(at(i+1));i+=12}}
    for(const p of base){let least=9;for(const l of lines)least=Math.min(least,l.closestPointToPoint(p,true,hit).distanceTo(p));assert.ok(least<1e-5,`${x} 줄기에서 ${least*1e3}mm 떨어진 잎`);count++}
-   for(let i=0;i<I.count;i+=3)for(let j=0;j<3;j++){const a=at(I.getX(i+j)),b=at(I.getX(i+(j+1)%3)),far=a.distanceTo(b);if(far<1e-7||!box.intersectsBox(new T.Box3().setFromPoints([a,b])))continue;ray.set(a,b.sub(a).divideScalar(far));for(const t of shell)if(ray.intersectTriangle(...t,false,hit)&&hit.distanceTo(a)<far)assert.fail(`${x} 화분을 뚫음 ${hit.toArray().map(q=>q.toFixed(4))} 종류 ${L.getW(I.getX(i))}`)}
+   for(const way of hangs?[-1,0,1]:[0])for(let i=0;i<I.count;i+=3)for(let j=0;j<3;j++){const a=at(I.getX(i+j),way),b=at(I.getX(i+(j+1)%3),way),far=a.distanceTo(b);if(far<1e-7||!box.intersectsBox(new T.Box3().setFromPoints([a,b])))continue;ray.set(a,b.sub(a).divideScalar(far));for(const t of shell)if(ray.intersectTriangle(...t,false,hit)&&hit.distanceTo(a)<far)assert.fail(`${x} 화분을 뚫음 ${hit.toArray().map(q=>q.toFixed(4))} 종류 ${L.getW(I.getX(i))}`)}
   });
   assert.ok(count>1800,'잎 '+count);
  }

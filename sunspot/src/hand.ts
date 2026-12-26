@@ -54,7 +54,7 @@ export function createHand(){
   mesh.frustumCulled=false;mesh.renderOrder=order;group.add(mesh);return mesh;
  };
  // 안쪽을 먼저 그려 깊이만 남기면, 넓힌 뒷면은 손의 테두리와 손가락 사이에서만 보인다
- const inner=part('#fff4df',.10,0,50);
+ const inner=part('#fff4df',1,0,50);(inner.material as T.Material).colorWrite=false;
  inner.onBeforeRender=r=>r.clearDepth();
  part('#fff6e6',1,1,51);part('#5d3315',.34,1.75,52);
  const scene=new T.Scene();scene.add(group);

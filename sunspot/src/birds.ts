@@ -4,6 +4,8 @@
 export type Note={at:number;long:number;pitch:number[];loud:number};
 export type Bird='박새'|'참새'|'오목눈이';
 type Dice=()=>number;
+/** 소리를 왼쪽과 오른쪽으로 나누는 마디. 그것을 모르는 예전 브라우저에서는 그냥 지나 보내는 마디를 써서 가운데서 들린다 */
+export const panner=(ctx:BaseAudioContext):StereoPannerNode|GainNode=>ctx.createStereoPanner?.()??ctx.createGain();
 
 /** 새마다 부르는 노래. 같은 새도 부를 때마다 조금씩 다르다 */
 export const songs:Record<Bird,(dice:Dice)=>Note[]>={
@@ -41,8 +43,10 @@ const LEVEL=.030;
 
 /** 창밖 어딘가에서 들려오는 새들 */
 export class Birds{
- private out:GainNode;private echo:ConvolverNode;
+ private out:GainNode;private echo:ConvolverNode;private wet:GainNode;
  private next:number;private last:Bird|null=null;
+ /** 미리 걸어 둔 음들 */
+ private live=new Set<OscillatorNode>();
  constructor(private ctx:BaseAudioContext,to:AudioNode=ctx.destination,private dice:Dice=Math.random){
   // 유리창을 지나며 날카로운 소리가 깎인다
   const pane=ctx.createBiquadFilter();pane.type='lowpass';pane.frequency.value=6800;pane.Q.value=.4;
@@ -50,9 +54,15 @@ export class Birds{
   // 눈 덮인 들판에서 옅게 돌아오는 울림
   const n=Math.round(ctx.sampleRate*.9),tail=ctx.createBuffer(2,n,ctx.sampleRate);
   for(let c=0;c<2;c++){const d=tail.getChannelData(c);for(let i=0;i<n;i++)d[i]=(dice()*2-1)*Math.exp(-i/n*6.5)*Math.min(1,i/(ctx.sampleRate*.012))}
-  this.echo=ctx.createConvolver();this.echo.buffer=tail;
-  const wet=ctx.createGain();wet.gain.value=.34;this.echo.connect(wet).connect(this.out);
+  this.wet=ctx.createGain();this.wet.gain.value=.34;this.wet.connect(this.out);
+  this.echo=this.field(tail);
   this.next=ctx.currentTime+1.2;
+ }
+ private field(tail:AudioBuffer|null){const e=this.ctx.createConvolver();e.buffer=tail;e.connect(this.wet);return e}
+ /** 걸어 둔 노래를 버린다. 소리를 끄면 장치의 시계가 멈추므로, 버리지 않으면 다시 켤 때 부르다 만 데부터 이어진다. 울림도 안에 남은 소리를 이어 내므로 새것으로 바꾼다 */
+ stop(){
+  for(const o of this.live){o.onended=null;try{o.stop()}catch{}o.disconnect()}
+  this.live.clear();this.echo.disconnect();this.echo=this.field(this.echo.buffer);this.next=this.ctx.currentTime+1.2;
  }
  /** 자주 불러 준다. 소리를 끈 동안에는 시계도 멈추므로 새들도 기다린다 */
  tick(ahead=.6){
@@ -63,9 +73,9 @@ export class Birds{
  }
  /** 한 번 운다. 노래의 길이(초)를 돌려준다 */
  sing(bird:Bird,at:number){
-  const {ctx,dice}=this,notes=songs[bird](dice),far=.35+dice()*.65,side=ctx.createStereoPanner(),near=ctx.createGain();
+  const {ctx,dice}=this,notes=songs[bird](dice),far=.35+dice()*.65,side=panner(ctx),near=ctx.createGain();
   // 창은 왼쪽에 있다
-  side.pan.value=-.75+dice()*.95;near.gain.value=far;
+  if('pan' in side)side.pan.value=-.75+dice()*.95;near.gain.value=far;
   near.connect(side);side.connect(this.out);side.connect(this.echo);
   let end=0;
   for(const {at:t,long,pitch,loud} of notes){
@@ -75,10 +85,24 @@ export class Birds{
    for(const [times,much] of [[1,1],[2,.07]]){
     const o=ctx.createOscillator(),g=ctx.createGain();g.gain.value=much;
     o.frequency.setValueAtTime(pitch[0]*times,from);pitch.forEach((f,k)=>{if(k)o.frequency.exponentialRampToValueAtTime(f*times,from+long*k/(pitch.length-1))});
-    o.connect(g).connect(env);o.start(from);o.stop(from+long+.01);
+    o.connect(g).connect(env);o.start(from);o.stop(from+long+.01);this.live.add(o);o.onended=()=>{this.live.delete(o)};
    }
    end=Math.max(end,t+long);
   }
   return end;
  }
+}
+
+/** 창가 소리. 옅은 바람에 새소리가 얹힌다. 문(gate)을 연 동안에만 들리므로, 장치가 다른 소리 때문에 깨어나도 혼자 새어 나오지 않는다 */
+export class Outside{
+ private gate:GainNode;private birds:Birds;
+ constructor(ctx:BaseAudioContext,private to:AudioNode){
+  const b=ctx.createBuffer(1,ctx.sampleRate*6,ctx.sampleRate),samples=b.getChannelData(0);
+  let drift=0;for(let i=0;i<samples.length;i++){drift=.981*drift+.016*(Math.random()-.5);samples[i]=drift*.8}
+  this.gate=ctx.createGain();this.birds=new Birds(ctx,this.gate);
+  const wind=ctx.createBufferSource();wind.buffer=b;wind.loop=true;wind.connect(this.gate);wind.start();
+ }
+ open(){this.gate.connect(this.to)}
+ shut(){this.gate.disconnect();this.birds.stop()}
+ tick(){this.birds.tick()}
 }

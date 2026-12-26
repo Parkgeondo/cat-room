@@ -1,6 +1,8 @@
 // 호두가 내는 소리. 목과 혀로 내는 소리는 studio/miniature/cat.json 에 담은 것(일레븐랩스로 만들었다. 이 앱에서만 쓰고 소리만 따로 나누지 않는다)을 틀고,
 // 발과 천이 닿는 소리는 여기서 파형을 셈해 만든다.
 
+import {panner} from './birds';
+
 type Dice=()=>number;
 /** 셈하는 촘촘함(Hz) */
 export const RATE=32000;
@@ -92,27 +94,38 @@ export async function unpack(){
 
 /** 호두의 소리를 튼다. 소리를 처음 켤 때 만든다 */
 export class Voice{
- private out:GainNode;private side:StereoPannerNode;
+ private out:GainNode;private side:StereoPannerNode|GainNode;
  private made=new Map<keyof typeof MADE,AudioBuffer[]>();
  private hum:{gain:GainNode,speed:AudioParam}|null=null;
+ /** 지금 나고 있는 소리 마디 */
+ private live=new Set<AudioBufferSourceNode>();
  private want=0;private until=0;private spot=[0,-1];private gasp:GainNode|null=null;private last?:AudioBuffer;
  constructor(private ctx:BaseAudioContext,to:AudioNode=ctx.destination,private dice:Dice=Math.random){
-  this.side=ctx.createStereoPanner();this.out=ctx.createGain();this.out.connect(this.side).connect(to);
+  this.side=panner(ctx);this.out=ctx.createGain();this.out.connect(this.side).connect(to);
+ }
+ /** 소리를 낼 수 있는지. 브라우저가 아직 허락하지 않았으면 false */
+ get ready(){return this.ctx.state==='running'}
+ /** 파일로 넣어 둔 소리를 다 풀어 놓았는지 */
+ has(sound:Kept){return !!kept.get(sound)?.length}
+ /** 나고 있던 소리를 모두 바로 그친다 */
+ stop(){
+  for(const s of this.live){s.onended=null;try{s.stop()}catch{}s.disconnect()}
+  this.live.clear();this.hum?.gain.disconnect();this.hum=this.gasp=null;this.want=this.until=0;
  }
  /** 아직 소리가 나고 있는지 */
  get busy(){return this.want>0||this.ctx.currentTime<this.until}
  /** 호두가 화면 어디에 얼마나 가까이 있는지. x 는 -1~1, near 는 0~1 */
  place(x:number,near:number){
   const {spot}=this,t=this.ctx.currentTime;if(Math.abs(x-spot[0])<.05&&Math.abs(near-spot[1])<.05)return;this.spot=[x,near];
-  this.side.pan.setTargetAtTime(max(-.6,min(.6,x*.6)),t,.15);this.out.gain.setTargetAtTime(.75+.45*near,t,.2);
+  if('pan' in this.side)this.side.pan.setTargetAtTime(max(-.6,min(.6,x*.6)),t,.15);this.out.gain.setTargetAtTime(.75+.45*near,t,.2);
  }
  /** 골골거리는 정도 (0~1). 천천히 커지고, 손을 떼도 한동안 남았다가 잦아든다 */
  purr(k:number){
-  const t=this.ctx.currentTime;if(k===this.want)return;
+  const t=this.ctx.currentTime;if(k===this.want||k&&!this.ready)return;
   if(!this.hum){
    const b=kept.get('purr')?.[0];if(!k||!b)return;
    const s=this.ctx.createBufferSource(),gain=this.ctx.createGain();s.buffer=b;s.loop=true;gain.gain.value=0;
-   s.connect(gain).connect(this.out);s.start(0,this.dice()*b.duration);this.hum={gain,speed:s.playbackRate};
+   s.connect(gain).connect(this.out);s.start(0,this.dice()*b.duration);this.live.add(s);this.hum={gain,speed:s.playbackRate};
   }
   const {gain,speed}=this.hum,slow=k>this.want?.7:1.6;gain.gain.cancelScheduledValues(t);gain.gain.setTargetAtTime(k*LOUD.purr,t,slow);
   // 좋아할수록 조금 빨라진다
@@ -126,11 +139,12 @@ export class Voice{
   if(all.length>=3)return all[floor(dice()*3)];
   const x=MADE[name](dice),b=ctx.createBuffer(1,x.length,RATE);b.copyToChannel(x as Float32Array<ArrayBuffer>,0);all.push(b);return b;
  }
- /** 한 번 낸다. long 은 하품의 길이(초) */
+ /** 한 번 낸다. 낼 수 없을 때의 소리는 쌓아 두지 않고 버린다. long 은 하품의 길이(초) */
  play(sound:Sound,loud=1,long?:number){
+  if(!this.ready)return;
   const {ctx,dice}=this,b=this.pick(sound);if(!b)return;
   const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=b;s.playbackRate.value=long?b.duration/long:sound==='meow'?.97+.06*dice():.95+.1*dice();if(sound==='yawn')this.gasp=g;g.gain.value=LOUD[sound]*loud*(.85+.3*dice());
-  s.connect(g).connect(this.out);s.start();this.until=max(this.until,ctx.currentTime+b.duration*1.2);
+  s.connect(g).connect(this.out);this.live.add(s);s.onended=()=>{this.live.delete(s);g.disconnect()};s.start();this.until=max(this.until,ctx.currentTime+b.duration*1.2);
  }
  /** 하던 하품을 그만뒀다 */
  hush(){this.gasp?.gain.setTargetAtTime(0,this.ctx.currentTime,.09);this.gasp=null}

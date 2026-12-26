@@ -2692,6 +2692,8 @@ export class Cat {
         }
       }
     }
+    // 방석 위에서 돌 때 바깥쪽 뒷발이 방석 앞으로 나가 거기 놓인 물건을 스치지 않게 한다
+    if (!leg.front && Math.abs(x) < 0.42 && g.z < this.room.edge) z = Math.min(z, this.room.edge);
     // 디딜 수 있는 곳인지: 거들 밑 지면, 짝 발(같은 거들의 반대쪽 발)과 높이 차가 다리로 감당할 만해야 한다
     const gx = g.x + gv.x * tAhead;
     const gz = g.z + gv.z * tAhead;
@@ -3881,7 +3883,8 @@ export class Cat {
       const near = this.room.heightAt(p.x + dx, p.z + dz);
       if (near > h && near - p.y < 0.05) h = near;
     }
-    return h > 0.03 && this.cloth ? Math.max(h, this.cloth(p.x, p.z)) : h;
+    // 천은 두 칸에 한 번 고쳐지므로, 막 부푸는 천에 묻히지 않게 조금 띄운다
+    return h > 0.03 && this.cloth ? Math.max(h, this.cloth(p.x, p.z) + 0.0015) : h;
   }
 
   /** 바닥에 닿은 꼬리가 한 마디에서 꺾이지 않게, 휨을 이웃 마디로 나눠 완만한 곡선으로 만든다 */

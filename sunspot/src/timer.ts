@@ -1,5 +1,7 @@
 export type Phase='ready'|'active'|'paused'|'done';
 export type Kind='focus'|'demo'|'break';
+/** 52비트의 고른 난수 */
+const ticket=()=>{const [a,b]=crypto.getRandomValues(new Uint32Array(2));return a%2**20*2**32+b||1};
 export class Timer {
  phase:Phase='ready';
  kind:Kind='focus';
@@ -7,7 +9,7 @@ export class Timer {
  get scenario(){return this.kind==='demo'?(this.mode||1):this.mode}
  returned=false;
  minutes=25;
- /** 이번 집중의 번호 */
+ /** 이번 집중의 번호. 시작한 때와 상관없이 고르게 뽑아, 시각을 되돌리거나 두 창에서 같은 순간에 시작해도 겹치지 않는다 */
  id=0;
  /** 집중이 끝나거나 그만둘 때 부른다: 번호, 집중한 시간(ms), 정한 분, 끝난 때 */
  onFocus?:(id:number,ms:number,goal:number,end:number)=>void;
@@ -21,12 +23,12 @@ export class Timer {
   return frac>=.2&&frac<(this.kind==='demo'?.71:.78)?this.scenario:0
  }
  reset(){this.kind='focus';this.phase='ready';this.left=this.duration;this.returned=false}
- start(k:Kind,now:number){this.kind=k;this.id=now;this.returned=false;this.left=this.duration;this.end=now+this.left;this.phase='active'}
+ start(k:Kind,now:number,id=ticket()){this.kind=k;this.id=id;this.returned=false;this.left=this.duration;this.end=now+this.left;this.phase='active'}
  update(now:number){
   let changed=false;
   if(this.phase==='active'){
-   // 컴퓨터의 시각이 뒤로 갔으면 남은 만큼만 센다
-   if(this.end-now>this.duration+1000)this.end=now+this.left;
+   // 남은 시간은 늘지 않는다. 늘었으면 컴퓨터의 시각이 뒤로 간 것이므로, 마지막으로 센 만큼에서 이어 센다
+   if(this.end-now>this.left)this.end=now+this.left;
    this.left=Math.min(this.duration,Math.max(0,this.end-now));
    if(!this.left){
     this.phase='done';

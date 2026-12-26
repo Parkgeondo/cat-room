@@ -7,9 +7,11 @@ interface Solid {min:THREE.Vector3;max:THREE.Vector3}
 export class Room {
  /** 돌 때 가슴이 넘지 않을 앞쪽 선. 앞발은 이보다 15cm쯤 앞을 딛는데, 그 앞에는 찻잔과 노트가 놓인다 */
  readonly front = .2;
+ /** 뒷발을 디딜 수 있는 가장 앞쪽. 방석 앞 끝(z .277)의 조금 안쪽이다 */
+ readonly edge = .25;
  readonly bounds = {minX:-1.7,maxX:1.7,minZ:-.59,maxZ:.78};
  // 맞닿은 두 방석의 둥근 봉제선은 발보다 좁다. 이 틈을 연속된 지지면으로 취급한다.
- private readonly solids:Solid[]=beds.map(({x,z,w,d,h})=>({min:new THREE.Vector3(x-w/2-.005,0,z-d/2),max:new THREE.Vector3(x+w/2+.005,h,z+d/2)}));
+ readonly solids:Solid[]=beds.map(({x,z,w,d,h})=>({min:new THREE.Vector3(x-w/2-.005,0,z-d/2),max:new THREE.Vector3(x+w/2+.005,h,z+d/2)}));
   heightAt(x: number, z: number): number {
     const b = this.bounds;
     if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) return 3;

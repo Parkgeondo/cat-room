@@ -8,6 +8,8 @@ import {beds} from './room';
 const TOP=.0650,CROWN=.0110,SEAM=.031;
 /** 모서리의 둥근 정도. 클수록 네모나다 */
 const SQUARE=4.6;
+/** 옆선이 방석의 자리보다 안으로 들어온 거리 (m) */
+const SEW=.006;
 const AROUND=208,RINGS=36,UNDER=7;
 /** 눌림을 셈하는 칸의 크기 (m) */
 const CELL=.0105;
@@ -45,7 +47,7 @@ export class Cushion{
  private dent0!:Float32Array;private dark0!:Float32Array;private moved!:Uint8Array;private cell!:Uint16Array;private part!:Float32Array;
 
  constructor(readonly spot:{x:number;z:number;w:number;d:number},private seed:number){
-  this.a=spot.w/2-.006;this.b=spot.d/2-.006;
+  this.a=spot.w/2-SEW;this.b=spot.d/2-SEW;
   this.nx=Math.ceil(spot.w/CELL)+3;this.nz=Math.ceil(spot.d/CELL)+3;
   const n=this.nx*this.nz;
   this.rest=new Float32Array(n);this.low=new Float32Array(n);this.dent=new Float32Array(n);this.dark=new Float32Array(n);this.wide=new Float32Array(n);this.veil=new Float32Array(n);this.far=new Float32Array(n);this.dent0=new Float32Array(n);this.dark0=new Float32Array(n);this.moved=new Uint8Array(n);
@@ -208,6 +210,17 @@ export class Cushion{
   const u=x/CELL+(this.nx-1)/2,v=z/CELL+(this.nz-1)/2,a=Math.floor(u),b=Math.floor(v),k=b*this.nx+a,D=this.dent,f=u-a,g=v-b;
   return this.height(x,z)-((D[k]*(1-f)+D[k+1]*f)*(1-g)+(D[k+this.nx]*(1-f)+D[k+this.nx+1]*f)*g)*smooth(1-r,0,.075);
  }
+}
+
+/** 방석의 옆선에서 바깥으로 떨어진 거리 (m). 방석 위면 0. 모서리가 둥근 실제 모양을 따른다 */
+export function beyond({x,z,w,d}:{x:number;z:number;w:number;d:number},px:number,pz:number){
+ const a=w/2-SEW,b=d/2-SEW,X=Math.abs(px-x),Z=Math.abs(pz-z);let u=X,v=Z;
+ // 옆선 쪽으로 몇 번 다가가면 가장 가까운 자리에 닿는다
+ for(let n=0;n<3;n++){
+  const r=((u/a)**SQUARE+(v/b)**SQUARE)**(1/SQUARE);if(r<=1)break;
+  const gu=(u/a/r)**(SQUARE-1)/a,gv=(v/b/r)**(SQUARE-1)/b,k=(r-1)/(gu*gu+gv*gv);u-=gu*k;v-=gv*k;
+ }
+ return Math.hypot(X-u,Z-v);
 }
 
 /** 두 방석 */

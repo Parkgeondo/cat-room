@@ -25,8 +25,10 @@ test('방석은 딛는 높이보다 도톰하고, 제자리 안에 있으며, �
  }
 });
 test('앉거나 엎드리면 방석이 살갗에 닿은 만큼 눌리고, 떠나면 다시 부푼다',()=>{
- const glb=new Uint8Array(readFileSync(root+'studio/linden/cat.glb'));
+ const raw=readFileSync(root+'studio/linden/cat.glb'),glb=new Uint8Array(raw);
  for(const pose of ['sit','loaf']){
+  // 바이트를 Buffer 로 넘겨도 같은 결과가 나온다
+  assert.deepEqual(app.squash(raw,pose),app.squash(glb,pose));
   const r=app.squash(glb,pose),at=pose+' '+JSON.stringify(r);
   assert.ok(r.finite&&r.points>800,at);
   assert.ok(r.pressed>10&&r.most<45,at);
@@ -34,7 +36,7 @@ test('앉거나 엎드리면 방석이 살갗에 닿은 만큼 눌리고, 떠나
   assert.ok(r.shake<.6,at);
   assert.ok(r.left>.9&&r.mark<.6,at);
   // 꼬리는 천을 누르지 않고 그 위에 얹힌다
-  assert.ok(r.tails>100&&r.laid>10&&r.under<4.5&&r.brush<4.5,at);assert.ok(r.dip<1,at);assert.ok(r.tremble<.2,at);
+  assert.ok(r.tails>100&&r.laid>10&&r.under<3&&r.brush<4,at);assert.ok(r.dip<1,at);assert.ok(r.tremble<.2,at);
   // 엉덩이가 내려오고 올라가는 동안에는 천에서 떨어져 있다
   assert.ok(r.clear>25,at);
  }

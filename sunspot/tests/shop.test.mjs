@@ -7,7 +7,7 @@ const code=(await build.generate({format:'esm'})).output[0].code;
 await build.close();
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const {outing,Timer,Book,wares,olds,slots,SPOTS,Things,BOARD,cords,three,BONUS,LEAST}=await import('data:text/javascript;base64,'+Buffer.from(code+'\n//# sourceURL=shop-simulation.js').toString('base64'));
+const {outing,seeded,Timer,Book,wares,olds,slots,SPOTS,Things,BOARD,cords,three,BONUS,LEAST}=await import('data:text/javascript;base64,'+Buffer.from(code+'\n//# sourceURL=shop-simulation.js').toString('base64'));
 const MIN=60000,noon=new Date(2026,11,15,12,0).getTime();
 /** n 코인이 든 장부 */
 const rich=n=>{const b=new Book();b.add(1,(n-BONUS)*MIN,n-BONUS,noon);assert.equal(b.coins,n);return b};
@@ -91,7 +91,7 @@ test('놓을 자리는 서로, 방석, 호두가 드나드는 길과 겹치지 �
  }
 });
 test('돌아다니다가 나가고 들어오는 호두가 놓인 물건을 밟지 않고, 덮은 노트는 방석에 걸치지 않는다',()=>{
- const T=three,trace=[1,3,4,12,14,15,22].flatMap(seed=>outing(seed,4)),path=['tea','specs','note','leaf','left','mid'],least=(list,f)=>list.reduce((n,t)=>Math.min(n,f(t)),9);
+ const T=three,trace=[1,3,4,12,14,19,22,29,43].flatMap(seed=>outing(seed,4)),path=['tea','specs','note','leaf','left','mid'],least=(list,f)=>list.reduce((n,t)=>Math.min(n,f(t)),9);
  // 덮은 노트는 책 옆에는 놓을 수 없다. 책과 벽, 꽃병 자리 사이가 노트보다 좁다
  assert.deepEqual(slots.filter(s=>new Book().fits('note',s.id)).map(s=>s.id),['tea','specs','note']);
  // 방석 뒤 오른쪽 자리에는 이음매에서 제자리로 돌 때 드물게 엉덩이가 스친다. 물건을 옮길 수 있기 전부터 있던 걸음이라 여기서 따지지 않는다
@@ -190,10 +190,10 @@ test('끝까지 센 뒤에 온 짧은 기록이 남고, 처음 상태와 합쳐�
  const p=new Book(),q=new Book();p.put('vase','sill',noon);q.put('pilea','sill',noon+1);p.join(q);q.join(p);p.put('vase','ledge',noon+2);q.put('pilea','pot',noon+3);p.join(q);assert.equal(p.has('vase').slot,'ledge');
 });
 test('말이 안 되는 집중 줄은 버리고 나머지를 살린다',()=>{
- const good={id:noon,goal:25,rev:noon,by:1,phase:'closed',end:noon+7*MIN,left:18*MIN},read=r=>Book.read(JSON.stringify({log:[],owned:[],runs:[r,{...good,id:noon+1}]}));
- for(const bad of [{phase:'active',end:0,left:25*MIN},{phase:'active',left:0},{phase:'paused',left:0},{left:26*MIN},{left:null},{goal:0},{rev:-1},{by:'1'},{phase:'done'}]){const b=read({...good,...bad});b.settle(-1,noon+90*MIN);assert.equal(b.coins,7,JSON.stringify(bad));assert.equal(b.log.length,1)}
- // 표시가 이상하면 표시만 버린다
- for(const odd of [{full:'x'},{until:-3},{until:'9'}]){const b=read({...good,phase:'paused',rev:noon+7*MIN,...odd});assert.equal(b.coins,7);b.settle(-1,noon+90*MIN);assert.equal(b.coins,14,JSON.stringify(odd))}
+ const b=new Book(),run=id=>({id,goal:25,rev:noon,by:1,phase:'active',end:noon+25*MIN,left:25*MIN,had:25*MIN});b.track(run(1),run(2));b.settle(-1,noon+7*MIN);const text=JSON.stringify(b);assert.equal(b.coins,14);
+ // 확인 숫자가 맞지 않는 줄은 함께 적은 사본에서 되살린다
+ for(const bad of [{phase:'closed'},{phase:['active']},{left:0},{left:26*MIN},{left:null},{goal:0},{rev:-1},{by:'1'},{had:undefined},{until:'9'},{until:undefined},{rest:-1},{at:{}},{past:3},{past:[null]},{sum:undefined}]){
+  const raw=JSON.parse(text);Object.assign(raw.runs[0],bad);const r=Book.read(JSON.stringify(raw));r.settle(-1,noon+90*MIN);assert.equal(r.coins,14,JSON.stringify(bad));assert.equal(r.log.length,2)}
 });
 test('기록이 아주 많아도 바로 읽는다',()=>{
  const text=JSON.stringify({log:Array.from({length:35000},(_,i)=>({id:i+1,end:noon,min:25,goal:25,coins:30})),owned:[]}),t=performance.now(),b=Book.read(text);
@@ -211,6 +211,74 @@ test('넣어 둔 원래 물건은 앱을 다시 열어도 보이지 않고, 겹�
   things.sync(list('tea',null),0);assert.ok(!olds.pilea.group.visible);
   // 찻잔 바로 앞으로 화분을 옮기고 앞에서 본다. 먼저 놓인 것이 아니라 가까운 것이 눌린다
   things.sync(list('tea','pot'),0);olds.pilea.group.position.set(0,0,0);olds.pilea.group.children[0].geometry=new T.BoxGeometry(.1,.1,.1).translate(SPOTS.tea.at[0],SPOTS.tea.at[1],SPOTS.tea.at[2]+.2);scene.updateMatrixWorld(true);
-  const ray=new T.Raycaster(new T.Vector3(SPOTS.tea.at[0],SPOTS.tea.at[1],3),new T.Vector3(0,0,-1));assert.ok(Math.abs(things.reach(ray)-(3-SPOTS.tea.at[2]-.25))<1e-6);assert.equal(things.hit(ray).id,'pilea');ray.ray.origin.x+=5;assert.equal(things.reach(ray),Infinity);
+  const ray=new T.Raycaster(new T.Vector3(SPOTS.tea.at[0],SPOTS.tea.at[1],3),new T.Vector3(0,0,-1));assert.ok(Math.abs(things.reach(ray)-(3-SPOTS.tea.at[2]-.25))<1e-6);assert.equal(things.hit(ray).id,'pilea');
+  // 누른 순간에는 무엇을 눌렀는지만 알고, 톡 누른 것이 확실해진 뒤에 따로 알린다
+  let shaken=0;for(const o of things.put.values())if(o.id==='pilea')o.thing.tap=()=>shaken++;things.hit(ray);things.reach(ray);assert.equal(shaken,0);things.tap('cup');assert.equal(shaken,0);things.tap('pilea');assert.equal(shaken,1);
+  ray.ray.origin.x+=5;assert.equal(things.reach(ray),Infinity);
+  // 벽에 건 액자는 벽(room.glb 에서 z -.6455)에 붙는다
+  things.sync([{id:'frame',slot:'wall'}],0);scene.updateMatrixWorld(true);const back=new T.Box3().setFromObject(scene.getObjectByName('thing:frame')).min.z+.6455;assert.ok(back>0&&back<.002,'벽과의 틈 '+back);
+  // 벽보다 앞으로 나온 세로 나무살(x .114~.126, .362~.374)이 액자를 뚫지 않는다
+  {const f=new T.Box3().setFromObject(scene.getObjectByName('thing:frame'));for(const [a,b] of [[.114,.126],[.362,.374]])assert.ok(f.max.x<a-.004||f.min.x>b+.004,'나무살과 겹침 '+f.min.x+' '+f.max.x)}
  }finally{globalThis.document=past}
+});
+test('다른 일에 내준 집중은 실제로 한 만큼만 세고, 정한 시간이 다른 줄은 섞지 않는다',()=>{
+ const run=(o={})=>({id:noon,goal:25,rev:noon,by:1,phase:'active',end:noon+25*MIN,left:25*MIN,had:25*MIN,...o}),book=(...l)=>{const b=new Book();b.track(...l);return b},seen={saw:noon,who:1};
+ const odd=[run({until:noon+7*MIN,rest:18*MIN,at:noon+7*MIN,...seen}),run({goal:15,end:noon+15*MIN,left:15*MIN,had:15*MIN}),run({goal:15,rev:noon+MIN,phase:'paused',end:noon+15*MIN,left:14*MIN}),run({goal:15,end:noon+15*MIN,left:15*MIN,had:15*MIN,until:noon+6*MIN,rest:9*MIN,at:noon+6*MIN,...seen})];
+ const orders=[[0,1,2,3],[3,2,1,0],[1,3,0,2],[2,0,3,1]].map(o=>book(...o.map(i=>odd[i])));for(const b of orders){assert.ok(b.same(orders[0]));const r=Book.read(JSON.stringify(b));assert.ok(r.same(b));assert.equal(r.coins,b.coins);for(const x of b.toJSON().runs)assert.ok((x.rest??0)<=x.goal*MIN)}
+ // 예전 판의 창에서 7분에 그만둔 기록이 있으면, 같은 집중을 하는 중이던 줄도 거기서 끝난다. 다 채운 기록은 줄을 따른다
+ for(const min of [7,25]){const old=Book.read(JSON.stringify({log:[{id:noon,end:noon+min*MIN,min,goal:25,coins:min===7?7:30}],owned:[]})),b=book(run());for(const [x,y] of [[old,b],[b,old]]){const m=Book.read(JSON.stringify(x));m.join(y);m.settle(-1,noon+26*MIN);assert.equal(m.coins,min===7?7:30);assert.equal(m.log.length,1);assert.ok(Book.read(JSON.stringify(m)).same(m))}}
+});
+test('앞서 한 일을 모두 남겨, 멈추고 이은 것이 언제 전해져도 넘어간 때까지 한 만큼으로 같다',()=>{
+ const run=(o={})=>({id:noon,goal:25,rev:noon,by:1,phase:'active',end:noon+25*MIN,left:25*MIN,had:25*MIN,...o}),book=(...l)=>{const b=new Book();b.track(...l);return b};
+ const paused=run({rev:noon+2*MIN,phase:'paused',end:noon+25*MIN,left:23*MIN}),on=run({rev:noon+7*MIN,end:noon+30*MIN,left:23*MIN,had:23*MIN}),
+  both=(a,b,min,what)=>{for(const [x,y] of [[a,b],[b,a]]){const m=Book.read(JSON.stringify(x));m.join(y);m.join(x);assert.deepEqual(m.log.map(f=>f.min),[min],what);const again=Book.read(JSON.stringify(m));assert.ok(again.same(m));assert.deepEqual(again.log,m.log)}};
+ // 2분에 멈춘 것까지만 아는 창이 9분에 넘어갔고, 7분에 이은 창은 그 뒤로도 세고 있었거나 끝까지 셌다
+ for(const saw of [[run()],[run(),paused]])for(const more of [9,13,14,30]){const a=book(...saw);a.settle(-1,noon+9*MIN);const b=book(run(),paused,on);b.sync(noon,on.end,(30-more)*MIN);both(a,b,4)}
+ // 넘어간 것이 다 채운 뒤였으면 채운 것이고, 다시 잇기 전이었으면 멈춘 데까지다
+ {const a=book(run(),paused);a.settle(-1,noon+31*MIN);both(a,book(run(),paused,on),25)}
+ {const a=book(run(),paused);a.settle(-1,noon+5*MIN);both(a,book(run(),paused,on),2)}
+ // 2분에 멈추고 7분에 이은 것을 모르는 창이 25분에 쉬기로 넘어갔다. 그 소식이 언제 와도 20분이다
+ for(const news of [25,27,30]){const b=book(run());b.settle(-1,noon+25*MIN);assert.equal(b.coins,30);const a=book(run(),paused,on);a.sync(noon,on.end,(30-news)*MIN);both(b,a,20)}
+ // 9분에 넘어간 것을 모르는 창이 12분에 멈추거나 그만둬도, 9분까지 한 4분이다
+ for(const quit of [false,true])for(const saw of [[run()],[run(),paused]]){const b=book(...saw);b.settle(-1,noon+9*MIN);const a=book(run(),paused,on);if(quit)a.settle(-1,noon+12*MIN);else a.track(run({rev:noon+12*MIN,phase:'paused',end:noon+30*MIN,left:18*MIN}));both(b,a,4)}
+ // 멈춘 채 날을 넘긴 집중은, 넘어간 뒤에 이은 것이 뒤늦게 와도 멈춘 날의 기록이다
+ {const eve=new Date(2026,11,15,23,30).getTime(),go={id:7,goal:25,rev:eve,by:1,phase:'active',end:eve+25*MIN,left:25*MIN,had:25*MIN},hold={...go,rev:eve+7*MIN,phase:'paused',end:eve+25*MIN,left:18*MIN,had:undefined},on={...go,rev:eve+36*MIN,end:eve+54*MIN,left:18*MIN,had:18*MIN};
+  for(const saw of [[go],[go,hold]]){const a=book(...saw);a.settle(-1,eve+(saw.length>1?35:10)*MIN);both(a,book(go,hold,on),7);a.join(book(go,hold,on));assert.equal(a.today(eve),7);assert.equal(a.today(eve+35*MIN),0)}}
+ // 20분에 그만둔 뒤 시각을 10분 되돌렸다. 그것을 모르는 창은 시각으로 15분에 다 채우고 넘어갔다. 멈췄거나, 멈췄다 이은 것도 같다
+ for(const [news,min] of [[[],20],[[run({rev:noon+20*MIN,phase:'paused',end:noon+25*MIN,left:5*MIN})],20],[[run({rev:noon+20*MIN,phase:'paused',end:noon+25*MIN,left:5*MIN}),run({rev:noon+22*MIN,end:noon+17*MIN,left:5*MIN,had:5*MIN})],23]]){
+  const b=book(run());b.sync(noon,noon+15*MIN,25*MIN);b.settle(-1,noon+15*MIN);assert.equal(b.coins,30);const a=book(run(),...news);if(!news.length)a.settle(-1,noon+20*MIN);both(a,b,min,news.length)}
+ // 아무렇게나 멈추고 잇는 창과, 그 소식을 조금만 아는 채 다른 일로 넘어간 창을 견준다. 시각을 아무 때나 되돌려도 실제로 한 시간과 같아야 한다
+ for(let seed=0;seed<900;seed++){
+  const dice=seeded(seed),news=[],gap=()=>Math.ceil(dice()*9*MIN),stop=Math.ceil(dice()*45*MIN),turn=dice()<.6?Math.ceil(dice()*40*MIN):Infinity,back=Math.ceil(dice()*60*MIN),wall=real=>noon+real-(real>=turn?back:0);let at=0,left=25*MIN,done=0;
+  const go=()=>news.push(run({rev:noon+at,end:wall(at)+left,left,had:left}));go();
+  for(let k=0;k<5;k++){
+   const from=at,span=Math.min(left,gap());at+=span;done+=Math.max(0,Math.min(at,stop)-from);left-=span;if(!left)break;
+   news.push(run({rev:noon+at,phase:'paused',end:wall(at)+left,left,had:undefined}));at+=gap();if(k<4)go();
+  }
+  // 넘어가기 전에 전해진 소식까지만 안다. 하는 중에 시각을 되돌렸으면 끝날 때도 당겨 두었다
+  const known=news.filter(r=>r.rev<=noon+stop),some=known.slice(0,1+Math.floor(dice()*known.length)),b=book(...some),last=some.at(-1),shift=turn>last.rev-noon&&turn<=stop?back:0;b.sync(noon,last.end-shift,last.left);b.settle(-1,wall(stop));const min=Math.floor(done/MIN+1e-6);
+  for(let k=0;k<3;k++){const m=Book.read(JSON.stringify(b));for(const r of news.map(r=>[dice(),r]).sort((a,b)=>a[0]-b[0]))m.join(book(r[1]));assert.deepEqual(m.log.map(f=>f.min),[min],'난수 '+seed)}
+ }
+ // 저장된 줄의 어느 값이 깨져도 이미 받은 코인은 그대로고, 예전 줄을 가진 창과 합쳐도 되살아나지 않는다
+ const quit=book(run());quit.settle(-1,noon+7*MIN);const late=book(run());late.settle(-1,noon+9*MIN);late.join(book(run(),paused,on));const whole=book(run());whole.sync(noon,noon+25*MIN,0);whole.settle(-1,noon+25*MIN);const fresh=book(run());fresh.sync(noon,noon+25*MIN,0);
+ for(const [b,coins] of [[quit,7],[late,0],[whole,30],[fresh,30]]){
+  b.carry(40,noon);const text=JSON.stringify(b),spots=[['log'],['kept'],['runs']];for(const list of ['log','kept','runs'])JSON.parse(text)[list].forEach((o,i)=>{spots.push([list,i]);for(const k in o)spots.push([list,i,k])});
+  for(const spot of spots)for(const bad of [undefined,null,0,1,'x',noon,noon+77,[],{toString:null},'글']){
+   const raw=JSON.parse(text),key=spot.at(-1),at=spot.slice(0,-1).reduce((o,k)=>o[k],raw),was=at[key];at[key]=bad==='글'?typeof was==='number'?String(was):[was]:bad;if(at[key]===was)continue;const r=Book.read(JSON.stringify(raw)),what=spot.join('.')+' '+JSON.stringify(at[key]);assert.equal(r.coins,coins+40,what);assert.equal(r.log.length,2,what);
+   if(b===fresh&&r.same(b))continue;
+   for(const old of [book(run()),book(run({left:16*MIN})),...r.same(b)?[]:[book(run(),paused)]]){if(b===fresh&&spot[0]!=='runs')continue;const m=Book.read(JSON.stringify(r));m.join(old);m.settle(-1,noon+26*MIN);assert.equal(m.coins,coins+40,what)}
+  }
+ }
+});
+test('자리를 두고 다투다 밀린 물건은, 그 뒤에 다른 창에서 옮긴 자리를 지킨다',()=>{
+ for(const back of [true,false]){
+  const a=new Book(),b=new Book();a.put('vase','tea',noon+1);b.put('pilea','tea',noon+2);a.join(b);b.join(a);assert.equal(a.at('tea').id,'pilea');
+  a.put('vase','ledge',noon+3);b.put('glasses','tea',noon+4);if(back)b.put('glasses',null,noon+5);const c=Book.read(JSON.stringify(b));a.join(b);c.join(a);assert.ok(c.same(a));assert.equal(a.at('ledge')?.id,'vase')
+ }
+});
+test('데려온 물건은 그 순간 비어 있는 자리에만 놓인다',()=>{
+ const b=rich(200),free=['right','vase','left'];b.put('pilea','right',noon);assert.ok(b.bring('walnut',free,noon+1));assert.equal(b.at('right').id,'pilea');assert.equal(b.at('vase').id,'walnut');
+ assert.ok(!b.bring('walnut',free,noon+2));assert.ok(!b.bring('globe',free,noon+2));assert.ok(!b.has('globe'));
+ // 맞는 빈자리가 없으면 넣어 둔다
+ assert.ok(b.bring('yarn',['right','vase','wall'],noon+3));assert.equal(b.has('yarn').slot,null);assert.equal(b.at('vase').id,'walnut')
 });

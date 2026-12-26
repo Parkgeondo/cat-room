@@ -20,12 +20,13 @@ function noise(x:number,y:number,z:number){
 
 /** 놓을 자리: 바닥의 자리와 앞을 보는 방향(rad). 벽이면 걸 곳 */
 export const SPOTS:Record<string,{at:Rgb,face:number,wall?:boolean,hang?:boolean}>={
- leaf:{at:[-.41,0,-.395],face:-.10},left:{at:[-.27,0,-.41],face:-.06},mid:{at:[-.13,0,-.395],face:.04},right:{at:[.01,0,-.41],face:-.04},vase:{at:[.15,0,-.395],face:.08},
+ leaf:{at:[-.41,0,-.395],face:-.10},left:{at:[-.27,0,-.385],face:-.06},mid:{at:[-.13,0,-.380],face:.04},right:{at:[.01,0,-.41],face:-.04},vase:{at:[.15,0,-.395],face:.08},
  bloom:{at:[.335,0,-.40],face:-.08},lamp:{at:[.90,0,-.40],face:-.35},
  sill:{at:[-.82,.1106,-.515],face:.25},ledge:{at:[-.642,.1106,-.535],face:.12},pot:{at:[-.483,.1106,-.525],face:.05},
  hang:{at:[-.76,.34,-.355],face:.2,hang:true},hook:{at:[-.50,.34,-.355],face:.05,hang:true},
  tea:{at:[-.598,0,.138],face:.35},specs:{at:[-.365,0,.430],face:.15},note:{at:[.045,0,.475],face:-.05},
- wall:{at:[.13,.335,-.60],face:0,wall:true},
+ // 벽의 세로 나무살(x .114~.126, 벽보다 9.5mm 앞) 왼쪽의 빈 벽
+ wall:{at:[.035,.335,-.6415],face:0,wall:true},
 };
 /** 덮은 노트는 네모나고 길다. 방석과 이웃한 자리에 걸치지 않고 발에도 밟히지 않게, 놓는 방향과 앞뒤(z), 옆(x)으로 비키는 거리 */
 const LAID:Record<string,[number,number,number]>={tea:[.03,.036,-.040],specs:[.10,.012,0]};
@@ -450,7 +451,9 @@ export class Things{
  /** 가리킨 물건까지의 거리. 없으면 Infinity */
  reach(ray:T.Raycaster){return this.front(ray)?.far??Infinity}
  /** 누른 물건 */
- hit(ray:T.Raycaster){const best=this.front(ray);best?.thing.tap?.();return best&&{id:best.id,far:best.far}}
+ hit(ray:T.Raycaster){const best=this.front(ray);return best&&{id:best.id,far:best.far}}
+ /** 톡 누른 물건이 저마다 하는 일. 유리 구슬에는 눈이 날린다 */
+ tap(id:string){for(const o of this.put.values())if(o.id===id)o.thing.tap?.()}
  /** 눌린 자리 테 */
  pick(ray:T.Raycaster){
   let best='',near=.075;

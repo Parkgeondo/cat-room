@@ -10,7 +10,7 @@ export function pickSpot(from:{x:number,z:number},yaw:number){
   const bx=u-dx/far*.27,bz=v-dz/far*.27;
   if(far<.2||Math.abs(u-.238)<.07||bx<-.4||bx>.66||Math.abs(bz)>.17)continue;
   // 방석 왼쪽 자리를 코앞에 두고 서면 거기 놓인 물건을 비켜 나갈 수 없다
-  if(dx<0&&Math.hypot(u-tx,v-tz)<BERTH+.06)continue;
+  if(dx<0&&Math.hypot(u-tx,v-tz)<BERTH+.16)continue;
   const a=Math.atan2(dx,dz)-yaw,turn=Math.abs(Math.atan2(Math.sin(a),Math.cos(a)));
   const score=Math.random()+.5*Math.min(1,far/.4)-.35*Math.max(0,turn-1.2);
   if(score>best){best=score;x=u;z=v}

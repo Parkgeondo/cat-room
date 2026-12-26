@@ -62,6 +62,13 @@ test('방석 어디에 누워도 몸이 튀거나 뜨지 않고, 꼬리가 방�
   if(stop<0||stop>3)assert.ok(r.bury>-.004,`앞발이 가슴에 파묻힘 ${at}`);
  }
 });
+test('솜이 든 방석에서도 꼬리는 천 위에 얹혀, 떠 있거나 파고들지 않고 가장자리에서 튀지 않는다',()=>{
+ const glb=new Uint8Array(readFileSync(root+'studio/linden/cat.glb'));
+ for(const [x,z,yaw,seed,side,tail,kick] of [[.15,.018,1.43,1,1,1,false],[-.13,.018,.5,2,1,1,true],[.3,.05,1.95,28,1,1,true],[-.13,.018,1.95,4,1,1,true],[0,-.05,3.4,21,-1,-1,false],[-.028,-.091,3.637,28,1,1,false]]){
+  const r=app.settle(glb,x,z,yaw,{seed,side,tail,soft:true,kick}),at=`${x} ${z} ${yaw}: ${JSON.stringify(r)}`;
+  assert.ok(r&&r.pressed>300,`방석이 눌리지 않음 ${at}`);assert.ok(r.tailLow>-.005,`꼬리가 잠김 ${at}`);assert.ok(r.tailHigh<.045,`꼬리가 뜸 ${at}`);assert.ok(r.tip<.030,`꼬리 끝이 튐 ${at}`);
+ }
+});
 test('누운 다리는 몸에 굳은 채 붙어 있지 않고, 무게로 처지고 몸보다 늦게 따라온다',()=>{
  for(const [seed,side] of [[1,1],[2,-1],[3,1]]){
   const r=app.limp(seed,side),at=JSON.stringify(r);
