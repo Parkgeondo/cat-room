@@ -43,7 +43,7 @@ before(async()=>{
  }
 });
 /** 새 모양에서 잎(1)이나 꽃잎(2)마다 첫 점의 차례 */
-const starts=g=>{const l=g.attributes.leaf,out=[];for(let i=0;i<l.count;i++)if((l.getW(i)===1||l.getW(i)===2)&&l.getX(i)===-1&&l.getY(i)===0)out.push(i);return out};
+const starts=g=>{const l=g.attributes.leaf,out=[];for(let i=0;i<l.count;i++)if((l.getW(i)===1||l.getW(i)===1.0625||l.getW(i)===2)&&l.getX(i)===-1&&l.getY(i)===0)out.push(i);return out};
 const EACH=9*17,LEAVES=261;
 
 test('덩굴, 화분, 꽃의 잎을 모두 찾고, 줄기와 꽃술, 액자 그림을 구별한다',()=>{

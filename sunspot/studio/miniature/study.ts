@@ -2,6 +2,11 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
 import {G,SUN_DIR} from '../../src/gfx/soft';
+import {refresh} from './props';
+import {makeCushions} from '../../src/world/cushion';
+import {softShadow} from '../../src/world/desk';
+import {Things} from '../../src/world/things';
+import {windowGlass} from './glass';
 import {GREEN,PETAL,drawVeins,growLeaves,leafMaterial} from './leaf';
 
 // 조정용 상수
@@ -29,7 +34,7 @@ const ROUGH:Record<string,number>={
  Oak:.46,Oak2:.46,Oak3:.46,Walnut:.42,Birch:.5,
  LinenSage:.86,LinenApricot:.86,Seafoam:.86,Peach:.86,
  Plaster:.9,Celadon:.24,Porcelain:.3,Enamel:.22,
- Brass:.24,Clay:.72,Coffee:.06,Paper:.88,Toast:.68,Glow:.5,
+ Brass:.24,Clay:.72,Coffee:.13,Horn:.22,Pad:.25,Paper:.88,Toast:.68,Glow:.5,
 };
 const WOOD=new Set(['Oak','Oak2','Oak3','Walnut','Birch']);
 // uv1이 없는 Lit_Vertex 목재의 타일 오프셋
@@ -163,6 +168,10 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
  const veins=drawVeins(renderer);
  const room=gltf.scene;
  scene.add(room);
+ const cushions=makeCushions();
+ const around=refresh(room,envMap,cushions);
+ scene.userData.cushions=cushions;
+ scene.userData.things=new Things(scene,{env:envMap,gate:SUN_GATE_GLSL,lights:LIGHTS_BEGIN,sunDir:G.uSunDir,around:p=>around(p).map(c=>c.multiplyScalar(LIGHT_RANGE))},softShadow);
  room.updateMatrixWorld(true);
 
  type Tile={map:T.Texture;normal:T.Texture;w?:number;h?:number;off?:[number,number]};
@@ -182,15 +191,15 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
  room.traverse(obj=>{
   if(!(obj instanceof T.Mesh))return;
   const kind=kindOf(obj);
-  if(!kind)return;
+  if(!kind||obj.material instanceof T.MeshPhysicalMaterial&&obj.material.transparent)return;
   const src=(Array.isArray(obj.material)?obj.material[0]:obj.material) as T.MeshStandardMaterial;
   oldMats.add(src);
   const short=src.name.startsWith('Atelier_')?src.name.slice(8):src.name;
-  const key=`${kind}:${short}`;
+  const key=`${kind}:${short}${src.map?src.map.uuid:''}${obj.geometry.hasAttribute('leaf')?':new':''}`;
   const isLit=kind==='Lit_Map'||kind==='Lit_Vertex';
   const tile=isLit?pickTile(short):null;
   // 덩굴, 화분, 꽃의 잎과 꽃잎
-  const leaf=!isLit&&kind!=='Full_Map'&&(short in GREEN||PETAL.has(short));
+  const leaf=!isLit&&kind!=='Full_Map'&&(short in GREEN||PETAL.has(short)||obj.geometry.hasAttribute('leaf'));
 
   let mat=matCache.get(key);
   if(!mat){
@@ -205,8 +214,9 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
      roughness,
      metalness:short==='Brass'?1:0,
      side:T.DoubleSide,
-     ...(roughness<.4||WOOD.has(short)?{envMap,envMapIntensity:short==='Coffee'?.3:WOOD.has(short)?WOOD_REFLECT:REFLECT}:{}),
+     ...(roughness<.4||WOOD.has(short)?{envMap,envMapIntensity:short==='Coffee'?.7:WOOD.has(short)?WOOD_REFLECT:REFLECT}:{}),
      ...(tile?{map:tile.map,normalMap:tile.normal}:{}),
+     ...(!tile&&src.map?{map:src.map}:{}),
      ...(isMap?{lightMap}:{vertexColors:true}),
      ...(short==='Glow'?{emissive:src.color.clone(),emissiveIntensity:2}:{}),
     };
@@ -229,7 +239,7 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
      f=swap(f,'#include <lights_fragment_maps>',mapsChunk);
      shader.fragmentShader=f;
     };
-    std.customProgramCacheKey=()=>`mini-${isMap?'map':'vtx'}${cc?'-cc':''}${tile?'-grain':''}`;
+    std.customProgramCacheKey=()=>`mini-${isMap?'map':'vtx'}${cc?'-cc':''}${tile?'-grain':src.map?'-paint':''}`;
     mat=std;
    }else if(leaf){
     mat=leafMaterial(short,src.color,LIGHT_RANGE,SUN_GATE_GLSL,LIGHTS_BEGIN,envMap,veins);
@@ -274,7 +284,7 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
    obj.geometry.setAttribute('uv1',new T.BufferAttribute(uv1,2));
   }
 
-  if(leaf)obj.geometry=growLeaves(obj.geometry,PETAL.has(short));
+  if(leaf&&!obj.geometry.hasAttribute('leaf'))obj.geometry=growLeaves(obj.geometry,PETAL.has(short));
   obj.material=mat;
   obj.castShadow=kind!=='Full_Hanging'&&short!=='Glow';
   obj.receiveShadow=isLit||leaf;
@@ -370,6 +380,8 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
   scene.add(o);
   return o;
  });
+
+ scene.add(windowGlass());
 
  // 창 구멍에서 해의 반대 방향으로 뻗는 빛줄기 4장
  const shaftTex=canvasTex(256,c=>{

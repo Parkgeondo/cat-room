@@ -56,6 +56,18 @@ test('방석 어디에 누워도 몸이 튀거나 뜨지 않고, 꼬리가 방�
   if(stop<0||stop>3)assert.ok(r.laid>5&&r.low>-.014&&r.high<.006,`몸이 뜨거나 잠김 ${at}`);
   // 꼬리는 눕고 일어나는 도중까지 모두 잰다
   assert.ok(r.checks>20&&r.tailLow>-.005,`꼬리가 잠김 ${at}`);
+  // 다리는 힘을 빼도 무릎과 팔꿈치가 거꾸로 꺾이지 않고 방석에 얹힌다
+  assert.ok(r.bend>8,`관절이 거꾸로 꺾임 ${at}`);
+  assert.ok(r.legLow>-.010,`다리가 잠김 ${at}`);
+  if(stop<0||stop>3)assert.ok(r.bury>-.004,`앞발이 가슴에 파묻힘 ${at}`);
+ }
+});
+test('누운 다리는 몸에 굳은 채 붙어 있지 않고, 무게로 처지고 몸보다 늦게 따라온다',()=>{
+ for(const [seed,side] of [[1,1],[2,-1],[3,1]]){
+  const r=app.limp(seed,side),at=JSON.stringify(r);
+  assert.ok(r.sag.every(v=>v>.10),`처지지 않음 ${at}`);
+  assert.ok(r.began.every(v=>v>=0),`움직이지 않는 다리가 있음 ${at}`);
+  assert.ok(r.apart>.08,`네 다리가 한꺼번에 움직임 ${at}`);
  }
 });
 test('입을 벌려도 윗입술은 턱을 따라 내려가지 않는다',()=>{

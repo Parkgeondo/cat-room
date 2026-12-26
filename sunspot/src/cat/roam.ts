@@ -43,6 +43,8 @@ export class Roam{
   this.trek=free&&this.cat.isWalking?this.trek+dt:0;
   if(this.trek>6){this.trek=0;this.rest='sit';this.home()}
  }
+ /** 쓰다듬는 손에 녹아 식빵 자세로 엎드린다 */
+ melt(){this.rest='loaf'}
  /** 하던 버릇이 막 끝났으면 잠깐은 더 머문다 */
  stay(clock:number,least:number){if(this.leave!==Infinity)this.leave=Math.max(this.leave,clock+least)}
  /** 걷지 않을 때 매 칸 부른다. still 은 멈춘 뒤 흐른 때, petted 는 쓰다듬는 중. 자세를 바꾸기 시작하면 true */

@@ -53,6 +53,7 @@ if(output.length!==1)throw Error('스크립트 묶음 오류');
 
 const assetTags=[
  `<script id="atelier" type="application/octet-stream">${b64('studio/miniature/room.glb')}</script>`,
+ `<script id="asset-hand" type="application/octet-stream">${b64('studio/miniature/hand.bin')}</script>`,
  ...ASSETS.map(name=>{
   const ext=name==='env'?'.hdr':'.webp';
   const mime=name==='env'?'application/octet-stream':'image/webp';

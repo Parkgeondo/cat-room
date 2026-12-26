@@ -33,7 +33,7 @@ function pieces(index:ArrayLike<number>,count:number){
  return {find,size,last};
 }
 
-/** 각진 잎을 매끈하게 다시 나누고, 잎마다 자리(가로 -1~1, 세로 0~1), 난수, 종류(-1 식물이 아닌 것, 0 줄기, 1 잎, 2 꽃잎, 3 꽃술)를 단다 */
+/** 각진 잎을 매끈하게 다시 나누고, 잎마다 자리(가로 -1~1, 세로 0~1), 난수, 종류(-1 식물이 아닌 것, 0 줄기, 1 잎, 1.0625 고사리의 작은 잎, 1.25 둥근 잎, 2 꽃잎, 3 꽃술, 4 흙 화분, 5 흙)를 단다. */
 export function growLeaves(old:T.BufferGeometry,petal:boolean){
  const pos=old.attributes.position,col=old.attributes.color,nor=old.attributes.normal,index=old.index!.array;
  const {find,size,last}=pieces(index,pos.count);
@@ -165,12 +165,12 @@ void main(){
 
 /** 구운 빛 위에 잎맥, 얼룩, 윤기, 비쳐 드는 햇빛을 더하는 재질 */
 export function leafMaterial(short:string,baked:T.Color,range:number,gate:string,lights:string,env:T.Texture,veins:T.Texture){
- const petal=PETAL.has(short),tone=GREEN[short];
+ const petal=PETAL.has(short),tone=GREEN[short],earth=short==='Clay';
  const mat=new T.MeshStandardMaterial({
   color:0xffffff,vertexColors:true,side:T.DoubleSide,
-  roughness:petal?.75:.54,metalness:0,envMap:env,envMapIntensity:petal?.2:.30,
+  roughness:earth?.95:petal?.75:.54,metalness:0,envMap:env,envMapIntensity:petal?.2:.30,
  });
- const face=petal?baked.clone():new T.Color().setRGB(tone[0],tone[1],tone[2]);
+ const face=petal||earth?baked.clone():new T.Color().setRGB(tone[0],tone[1],tone[2]);
  mat.onBeforeCompile=shader=>{
   shader.uniforms.uSunDir=G.uSunDir;
   shader.uniforms.uVein={value:veins};
@@ -189,7 +189,36 @@ export function leafMaterial(short:string,baked:T.Color,range:number,gate:string
    float rnd = vLeaf.z, isLeaf = step( .5, vLeaf.w ) * step( vLeaf.w, 1.5 ), isPetal = step( 1.5, vLeaf.w ) * step( vLeaf.w, 2.5 );
    float cloud = noise2( vLeaf.xy * vec2( 2.2, 4.5 ) + rnd * 57. ) * .65 + noise2( vLeaf.xy * vec2( 6., 13. ) + rnd * 91. ) * .35;
    vec2 dent = vec2( 0. ), cell = vec2( ( floor( rnd * ${KINDS_OF_VEIN}. ) + clamp( vLeaf.x * .5 + .5, .008, .992 ) ) / ${KINDS_OF_VEIN}., vLeaf.y );
-   if ( isLeaf > .5 ) {
+   if ( vLeaf.w > 3.5 && vLeaf.w < 4.5 ) {
+    // 구운 흙: 물때와 소금기가 허옇게 배고, 잔 알갱이가 보인다
+    vec3 q = vLocal * 60.;
+    float stain = noise2( q.xy + q.z ) * .6 + noise2( q.xy * 2.7 - q.z * 2. + 4. ) * .4, grit = noise2( vec2( atan( vLocal.z + .522, vLocal.x + .483 ) * 46., vLocal.y * 1100. ) );
+    float salt = smoothstep( .50, .78, stain + .22 * smoothstep( .150, .118, vLocal.y ) );
+    tone = uBaked * ( .72 + .34 * stain + .26 * grit );
+    tone = mix( tone, vec3( .56, .40, .29 ), salt * .42 );
+    tone = mix( tone, tone * vec3( .62, .60, .60 ), smoothstep( .58, .30, stain ) * .35 );
+   } else if ( vLeaf.w > 4.5 ) {
+    // 화분 흙: 짙은 부엽토에 마른 조각이 섞인다
+    float bit = noise2( vLocal.xz * 900. ), lump = noise2( vLocal.xz * 330. + 7. );
+    tone = mix( vec3( .030, .017, .010 ), vec3( .105, .062, .034 ), lump * .7 + bit * .3 ) * ( .55 + .8 * bit );
+    tone = mix( tone, vec3( .30, .21, .13 ), smoothstep( .84, .92, noise2( vLocal.zx * 620. + 3. ) ) * .8 );
+   } else if ( vLeaf.w > 1.1 && vLeaf.w < 1.5 ) {
+    // 둥근 잎: 잎자루가 붙은 연한 점에서 맥이 사방으로 뻗는다
+    float h = 2. * vLeaf.y - 1.;
+    vec2 p = vec2( vLeaf.x * sqrt( max( 0., 1. - h * h ) ), h + .22 );
+    float r = length( p ), ray = abs( fract( atan( p.x, p.y ) / 6.2832 * 9. + .5 ) - .5 ) / 9. * 6.2832 * r;
+    vein.x = ( 1. - smoothstep( .008, .035, ray ) ) * ( 1. - smoothstep( .35, .95, r ) ) * .55;
+    float dot0 = 1. - smoothstep( .035, .085, r );
+    tone *= mix( vec3( .62, .78, .72 ), vec3( 1.30, 1.22, .90 ), rnd ) * ( .74 + .52 * cloud );
+    tone = mix( tone, tone * vec3( 1.6, 1.4, 1.2 ) + vec3( .02, .03, .01 ), max( vein.x * .6, dot0 ) );
+    tone *= 1. + .25 * smoothstep( .90, 1., max( abs( vLeaf.x ), abs( h ) ) );
+   } else if ( vLeaf.w > 1.03 && vLeaf.w < 1.1 ) {
+    // 고사리: 가운데 맥이 옅고, 줄기 끝의 어린잎일수록 밝은 연두다
+    vein.x = ( 1. - smoothstep( .05, .22, abs( vLeaf.x ) ) ) * ( 1. - .7 * vLeaf.y );
+    tone *= mix( vec3( .50, .62, .52 ), vec3( 1.65, 1.62, 1.05 ), rnd ) * ( .84 + .32 * cloud );
+    tone = mix( tone, tone * vec3( 1.5, 1.35, 1.1 ), vein.x * .55 );
+    tone *= 1. - .18 * smoothstep( .55, 1., abs( vLeaf.x ) );
+   } else if ( isLeaf > .5 ) {
     vec4 tex = texture2D( uVein, cell );
     vein = tex.rg;
     dent = vec2( texture2D( uVein, cell + vec2( .0016, 0. ) ).b, texture2D( uVein, cell + vec2( 0., .003 ) ).b ) - tex.b;
@@ -221,7 +250,12 @@ export function leafMaterial(short:string,baked:T.Color,range:number,gate:string
   `);
   f=swap(f,'#include <normal_fragment_maps>',/* glsl */`#include <normal_fragment_maps>
    vec3 smoothN = normal;
-   if ( vLeaf.w > .5 && vLeaf.w < 1.5 ) {
+   if ( vLeaf.w > 3.5 ) {
+    // 흙의 우둘투둘한 면
+    float k = vLeaf.w > 4.5 ? 520. : 240.;
+    vec3 e = vec3( noise2( vLocal.xy * k + vLocal.z * k ), noise2( vLocal.yz * k + 5. ), noise2( vLocal.zx * k + 9. ) ) - .5;
+    normal = normalize( normal + ( viewMatrix * vec4( e, 0. ) ).xyz * ( vLeaf.w > 4.5 ? 1.1 : .30 ) );
+   } else if ( vLeaf.w > .5 && vLeaf.w < 1.03 ) {
     // 잎의 가로와 세로 방향을 구해, 그림에서 읽은 높이 차이만큼 면을 기울인다
     vec3 dx = dFdx( - vViewPosition ), dy = dFdy( - vViewPosition );
     vec2 a = dFdx( vLeaf.xy ), b = dFdy( vLeaf.xy );
@@ -237,7 +271,7 @@ export function leafMaterial(short:string,baked:T.Color,range:number,gate:string
     vec3 keep = r.directDiffuse;
     ReflectedLight old = r;
     RE_Direct_Physical( sun, p, n, v, cn, m, r );
-    if ( vLeaf.w < -.5 ) { r = old; return; }
+    if ( vLeaf.w < -.5 || vLeaf.w > 3.5 ) { r = old; return; }
     r.directDiffuse = keep + sun.color * saturate( dot( - n, sun.direction ) ) * leafThin * ${(THROUGH/Math.PI).toFixed(4)};
    }
    #undef RE_Direct
@@ -249,7 +283,7 @@ export function leafMaterial(short:string,baked:T.Color,range:number,gate:string
    float bend = clamp( 1. + 1.3 * dot( normal - smoothN, upView ), .6, 1.4 );
    irradiance += lit * PI * bend;
    #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
-    radiance += getIBLRadiance( geometryViewDir, geometryNormal, material.roughness ) * smoothstep( 0., .9, dot( lit, vec3( .333 ) ) ) * step( -.5, vLeaf.w );
+    radiance += getIBLRadiance( geometryViewDir, geometryNormal, material.roughness ) * smoothstep( 0., .9, dot( lit, vec3( .333 ) ) ) * step( -.5, vLeaf.w ) * step( vLeaf.w, 3.5 );
    #endif
   `);
   shader.fragmentShader=f;

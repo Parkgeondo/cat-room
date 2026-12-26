@@ -327,8 +327,8 @@ for m in bpy.data.materials:
 
 # --- 풍경과 반사 환경 -----------------------------------------------------
 def view():
-    import landscape
-    landscape.build()
+    import winter  # 가을 풍경으로 되돌리려면 landscape
+    winter.build()
     rooms = [o for o in sc.objects if o.type == 'MESH' and not o.name.startswith('Out_')]
     cam = sc.camera
     sc.cycles.use_denoising = True

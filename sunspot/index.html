@@ -1,8 +1,8 @@
 <!doctype html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>볕자리 3D — 고양이와 함께 집중하기</title><style>/*STYLE*/</style></head>
 <body>
-<canvas id="room" aria-label="창가의 고양이. 고양이가 스스로 돌아다녀요. 터치해 쓰다듬고, 두 번 눌러 다가가 보세요."></canvas><div class="shade"></div><div id="love">♥</div>
-<header><div class="identity"><div class="wordmark"><i data-i="sun"></i>볕자리</div><span id="today">오늘 0분</span></div>
+<canvas id="room" aria-label="창가의 고양이. 고양이가 스스로 돌아다녀요. 몸을 문질러 쓰다듬고, 두 번 눌러 다가가 보세요."></canvas><div class="shade"></div><div id="love">♥</div>
+<header><div class="identity"><div class="wordmark"><i data-i="sun"></i>볕자리</div><span id="today">오늘 0분</span><button id="shop" title="코인으로 물건 데려오기" aria-label="코인 0개, 가게 열기"><i data-i="coin"></i><b id="coins">0</b><span>가게</span></button></div>
 <div class="tools"><button id="near" aria-pressed="false" title="호두 곁으로" aria-label="호두 곁으로"><i data-i="near"></i></button><button id="sound" aria-label="창가 소리 켜기" title="창가 소리 켜기"><i data-i="mute"></i></button><button id="photo" title="사진 저장" aria-label="사진 저장"><i data-i="camera"></i></button><button id="expand" aria-label="전체 화면" title="전체 화면"><i data-i="expand"></i></button><button id="info" title="이용 안내" aria-label="이용 안내"><i data-i="help"></i></button></div></header>
 <main><button id="choose" aria-label="집중 시간 선택"><span class="badge" id="label">집중 시간</span><i data-i="down"></i></button>
 <div id="clock" role="timer">25:00</div><div id="track" hidden><div id="bar"></div></div></main>
@@ -15,6 +15,7 @@
 <button id="short"><i data-i="spark"></i><span>20초 체험</span></button>
 </div>
 </footer>
+<div id="placing" role="group" aria-label="놓을 자리 고르기" hidden><p id="where"></p><div id="spots"></div><div class="row"><button id="keep">넣어 두기</button><button id="placed">다 됐어요</button></div></div>
 <div id="toast" role="status" hidden></div>
 <dialog id="panel"><div class="top"><h2></h2><button id="close" aria-label="닫기"><i data-i="close"></i></button></div><div id="options"></div></dialog>
 <script id="model" type="application/octet-stream">_BASE64_</script><script>/*SCRIPT*/</script></body></html>

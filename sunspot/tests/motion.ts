@@ -1,12 +1,14 @@
 // 앱과 같은 관절 설정(rigTransform)을 적용한 고양이의 움직임을 잰다.
-import {BufferAttribute,BufferGeometry,Matrix4,Quaternion,Vector3} from 'three';
-import type {SkinnedMesh} from 'three';
+import {Sole,makeCushions} from '../src/world/cushion';
+import {BufferAttribute,BufferGeometry,Matrix4,Quaternion,Ray,Vector3} from 'three';
+import type {Object3D,SkinnedMesh} from 'three';
 import type {CatSkeleton} from '../src/cat/skeleton';
 import {shapeMouth} from '../src/cat/mouth';
 import {Acts} from '../src/cat/acts';
 import type {Act} from '../src/cat/acts';
 import {Cat} from '../src/cat/cat';
 import {Habits} from '../src/cat/habits';
+import {Petting} from '../src/cat/petting';
 import {bonesFromJson} from '../src/cat/modelCat';
 import {Roam,homeSpot,leaving} from '../src/cat/roam';
 import rig from '../src/cat/rig_tabby.json';
@@ -488,6 +490,11 @@ function pelt(glb:Uint8Array,skel:CatSkeleton){
   return new BufferAttribute(new A(bin.buffer,(v.byteOffset??0)+(a.byteOffset??0),a.count*n),n)};
  const p=json.meshes[0].primitives[0],g=new BufferGeometry();
  g.setAttribute('position',read(p.attributes.POSITION));g.setAttribute('normal',read(p.attributes.NORMAL));g.setAttribute('skinIndex',read(p.attributes.JOINTS_0));g.setAttribute('skinWeight',read(p.attributes.WEIGHTS_0));g.setIndex(read(p.indices));
+ // 눈 감는 변형 (바뀌는 점만 적혀 있다)
+ const blink=json.accessors[p.targets[json.meshes[0].extras.targetNames.indexOf('Blink')].POSITION],lid=new Float32Array(blink.count*3),{count,indices:at,values}=blink.sparse;
+ const part=(q:{bufferView:number,byteOffset?:number})=>(json.bufferViews[q.bufferView].byteOffset??0)+(q.byteOffset??0);
+ const which=new (at.componentType===5125?Uint32Array:Uint16Array)(bin.buffer,part(at),count),by=new Float32Array(bin.buffer,part(values),count*3);
+ which.forEach((i,k)=>lid.set(by.subarray(k*3,k*3+3),i*3));g.morphAttributes.position=[new BufferAttribute(lid,3)];
  const names:string[]=json.skins[0].joints.map((j:number)=>json.nodes[j].name),bones=names.map(n=>skel.bone(n));
  const boneInverses=names.map(n=>new Matrix4().compose(skel.restHead.get(n)!,skel.restWorldQ.get(n)!,new Vector3(1,1,1)).invert());
  return {geometry:g,material:{name:'CAT_Fur'},skeleton:{bones,boneInverses}} as unknown as SkinnedMesh;
@@ -505,25 +512,60 @@ export function settle(glb:Uint8Array,x:number,z:number,yaw:number,{seed=1,side=
   const P=mesh.geometry.attributes,{bones,boneInverses}=mesh.skeleton,tails=new Set(bones.flatMap((b,i)=>b.name.startsWith('tail_')?[i]:[])),v=new Vector3(),w=new Vector3(),floor=room.heightAt(cat.chest.x,cat.chest.z);
   const pelvis=cat.skel.bone('pelvis'),was=pelvis.getWorldPosition(new Vector3()),now=new Vector3();
   const names=[...cat.skel.restLocalQ.keys()],q=new Quaternion(),prev=names.map(n=>cat.skel.bone(n).getWorldQuaternion(new Quaternion()));
+  // 다리: 무릎과 팔꿈치가 굽은 각(펴지다 못해 거꾸로 꺾이면 음수), 살갗이 방석에 잠긴 깊이, 배를 보인 동안 발끝이 몸에 대해 움직인 거리
+  const joints=[['upperarm','forearm','hand'],['thigh','shin','foot']].flatMap(j=>['_L','_R'].map(e=>j.map(n=>n+e))),limbs=new Set(bones.flatMap((b,i)=>/^(forearm|hand|fingers|shin|foot|toes)_/.test(b.name)?[i]:[]));
+  const flex=([a,b,c]:string[])=>{const [p,q,o]=[a,b,c].map(n=>cat.skel.bone(n).getWorldPosition(new Vector3()));q.sub(p);o.sub(p).sub(q);return Math.asin(new Vector3().crossVectors(q.normalize(),o.normalize()).dot(new Vector3(1,0,0).applyQuaternion(cat.skel.bone(a).getWorldQuaternion(new Quaternion()))))*180/Math.PI};
+  const sign=joints.map(j=>Math.sign(flex(j))),paws=['hand_L','hand_R','foot_L','foot_R'],seen:Vector3[][]=paws.map(()=>[]);
+  let bend=180,bendAt='',legLow=1,legAt=0,bury=1;
+  const trunk=(acts as unknown as {trunk:{bone:Object3D,at:Vector3,r:number}[]}).trunk;
   let checks=0,laid=0,tailAt=0,spin=0,where='',hop=0,when=0,low=1,high=-1,tailLow=1;
   for(let t=0;acts.kind;t+=step){
    if(stop>=0&&t>=stop)acts.stop();
    acts.before();cat.update(step);acts.after(step);cat.skel.root.updateMatrixWorld(true);
    names.forEach((n,i)=>{cat.skel.bone(n).getWorldQuaternion(q);const a=q.angleTo(prev[i])*180/Math.PI;prev[i].copy(q);if(a>spin){spin=a;where=n+' '+t.toFixed(2)+'초'}});
    pelvis.getWorldPosition(now);const d=now.distanceTo(was);if(d>hop){hop=d;when=t}was.copy(now);
+   joints.forEach((j,i)=>{const a=flex(j)*sign[i];if(a<bend){bend=a;bendAt=j[0]+' '+t.toFixed(2)+'초'}});
+   if(acts.roll>=1)paws.forEach((n,i)=>seen[i].push(pelvis.worldToLocal(cat.skel.bone(n).getWorldPosition(new Vector3()))));
+   // 앞발 끝이 가슴과 배에 파묻힌 깊이
+   if(acts.roll>=1)for(const n of ['fingers_L','fingers_R'])for(const b of trunk)bury=Math.min(bury,cat.skel.bone(n).getWorldPosition(new Vector3()).distanceTo(b.bone.localToWorld(b.at.clone()))-b.r);
    if(Math.round(t/step)%3)continue;
-   let body=1,end=1;checks++;
+   let body=1,end=1,leg=1;checks++;
    for(let i=0;i<P.position.count;i+=23){
-    w.set(0,0,0);let own=0;
-    for(let c=0;c<4;c++){const j=P.skinIndex.getComponent(i,c),k=P.skinWeight.getComponent(i,c);if(!k)continue;if(tails.has(j))own+=k;w.addScaledVector(v.fromBufferAttribute(P.position as BufferAttribute,i).applyMatrix4(boneInverses[j]).applyMatrix4(bones[j].matrixWorld),k)}
+    w.set(0,0,0);let own=0,limb=0;
+    for(let c=0;c<4;c++){const j=P.skinIndex.getComponent(i,c),k=P.skinWeight.getComponent(i,c);if(!k)continue;if(tails.has(j))own+=k;if(limbs.has(j))limb+=k;w.addScaledVector(v.fromBufferAttribute(P.position as BufferAttribute,i).applyMatrix4(boneInverses[j]).applyMatrix4(bones[j].matrixWorld),k)}
     if(own>.5)end=Math.min(end,w.y-room.heightAt(w.x,w.z));else body=Math.min(body,w.y-floor);
+    if(limb>.5)leg=Math.min(leg,w.y-floor);
    }
+   if(leg<legLow){legLow=leg;legAt=t}
    if(end<tailLow){tailLow=end;tailAt=t}
    if(acts.roll<1)continue;
    laid++;
    low=Math.min(low,body);high=Math.max(high,body);
   }
-  return {hop,when,low,high,tailLow,tailAt,checks,laid,spin,where};
+  // 배를 보이기 전에 그만두면 잰 것이 없다
+  const stir=seen.map(l=>{if(!l.length)return null;const at=l.map(p=>p.distanceTo(l[0]));return Math.max(...at)-Math.min(...at)});
+  return {bury,bend,bendAt,legLow,legAt,stir,hop,when,low,high,tailLow,tailAt,checks,laid,spin,where};
+ }finally{Math.random=old}
+}
+/** 배를 보인 다리가 정해 둔 자세보다 아래로 처진 정도(발마다, 뻗은 쪽의 위아래 성분 차이)와, 네 다리가 뻗기 시작하는 때(초, 움직이지 않으면 -1)와 그 차이 */
+export function limp(seed:number,side:number){
+ const old=Math.random;Math.random=seeded(seed);
+ try{
+  const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true}),acts=new Acts(cat),step=1/60;
+  cat.clipWalk=false;cat.placeAt(-.111,.018,.936);cat.viewer.set(.1,.36,1.5);
+  const run=(t:number)=>{for(let k=0;k<t;k+=step){acts.before();cat.update(step);acts.after(step)}};
+  run(.5);cat.sitDown('sit');run(3.5);cat.shiftRest('loaf');run(4);
+  if(!acts.start('belly',{x:cat.chest.x+side*Math.cos(cat.yaw),z:cat.chest.z-side*Math.sin(cat.yaw)} as Vector3))throw Error('눕기 시작 실패');
+  // 무게를 더하기 직전과 직후를 견주려고 다리를 늘어뜨리는 단계만 감싼다
+  const paws=['hand_L','hand_R','foot_L','foot_R'],drop=paws.map(()=>0),began=paws.map(()=>-1),first:Quaternion[]=[];let n=0,t=0;
+  const own=acts as unknown as {hang:(leg:string[],...rest:unknown[])=>void},hang=own.hang.bind(acts);
+  const dir=(name:string)=>new Vector3(0,1,0).applyQuaternion(cat.skel.bone(name).getWorldQuaternion(new Quaternion())).y;
+  own.hang=(leg,...rest)=>{const i=paws.indexOf(leg[2]),was=dir(leg[2]);hang(leg,...rest);if(acts.roll>=1&&t>3.2&&t<4){drop[i]+=was-dir(leg[2]);if(!i)n++}};
+  for(;t<4;t+=step){
+   acts.before();cat.update(step);acts.after(step);
+   paws.forEach((p,i)=>{const q=cat.skel.bone(p.replace('hand','forearm').replace('foot','shin')).quaternion;first[i]??=q.clone();if(began[i]<0&&q.angleTo(first[i])>.15)began[i]=t});
+  }
+  return {sag:drop.map(v=>v/n),began,apart:Math.max(...began)-Math.min(...began)};
  }finally{Math.random=old}
 }
 /** 입을 한껏 벌렸을 때 윗입술 앞면과 턱끝이 위아래로 움직이는 거리 (m). glb 는 고양이 모델의 바이트 */
@@ -543,3 +585,144 @@ export function lips(glb:Uint8Array){
  }
  return {lip,top,chin,n,sum};
 }
+
+/** 앉은 호두의 머리를 문지르며 손과 고개가 한 칸에 움직인 폭을 잰다. 길이는 m, 각은 ° */
+export function pet(seed:number){
+ const old=Math.random;Math.random=seeded(seed);
+ try{
+  const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true}),hand=new Petting(cat),step=1/60;
+  cat.clipWalk=false;cat.placeAt(-.111,.018,.936);
+  cat.sitDown('sit');cat.tailRestSide=-1;
+  const turn=()=>cat.skel.bone('head').getWorldQuaternion(new Quaternion());
+  // 호두가 스스로 고개를 돌린 몫은 빼고 손 때문에 더해진 회전만 잰다
+  const extra=new Quaternion(),solo=()=>{hand.before();cat.update(step);const q=turn();hand.after(step);extra.copy(turn()).multiply(q.invert())};
+  for(let t=0;t<4;t+=step)solo();
+  const head=()=>cat.skel.bone('head').getWorldPosition(new Vector3());
+  const from=head().add(new Vector3(0,.35,1.2)),ray=(x:number,y:number)=>new Ray(from.clone(),head().add(new Vector3(x,y,0)).sub(from).normalize());
+  const miss=hand.touches(ray(.3,0)),hit=hand.touches(ray(0,.02));
+  hand.press(ray(0,.03));
+  let jump=0,spin=0,shown=0,lean=0,was=hand.at.clone(),q=extra.clone();
+  for(let t=0;t<5;t+=step){
+   if(t<2.5)hand.drag(ray(.03*Math.sin(t*5),.03+.03*Math.cos(t*4)));
+   solo();
+   if(t>.6)jump=Math.max(jump,hand.at.distanceTo(was));
+   was.copy(hand.at);spin=Math.max(spin,extra.angleTo(q)*180/Math.PI);lean=Math.max(lean,2*Math.acos(Math.min(1,Math.abs(extra.w)))*180/Math.PI);q=extra.clone();
+   shown=Math.max(shown,hand.touch);
+  }
+  hand.release();for(let t=0;t<3;t+=step)solo();
+  const left=hand.shown;
+  // 짧게 누르면 두 번 쓰다듬고 저절로 간다
+  hand.press(ray(0,.03));for(let i=0;i<6;i++)solo();hand.release();const again=hand.on;let last=0;
+  for(let t=0;t<6;t+=step){solo();if(hand.on)last=t}
+  // 손이 떠난 뒤에는 덧씌운 회전이 남지 않는다
+  hand.before();const bare=['neck_02','head','ear_L_01','ear_R_01'].map(n=>cat.skel.bone(n).quaternion.clone());hand.after(step);
+  const off=Math.max(...['neck_02','head','ear_L_01','ear_R_01'].map((n,i)=>cat.skel.bone(n).quaternion.angleTo(bare[i])*180/Math.PI));
+  return {miss,hit,jump,spin,lean,shown,left,again,last,off,ended:hand.shown};
+ }finally{Math.random=old}
+}
+
+/** 앉아서 꼬리를 흔드는 동안 꼬리 끝이 오간 폭, 한 칸에 움직인 거리, 바닥에 잠긴 깊이 (m)와 꺾인 각 (°) */
+export function wag(seed:number,side:number,strength=1){
+ const old=Math.random;Math.random=seeded(seed);
+ try{
+  const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true});cat.clipWalk=false;cat.placeAt(-.111,.018,.936);cat.tailWag=strength;
+  cat.sitDown('sit');cat.tailRestSide=side;const step=1/60;for(let t=0;t<4;t+=step)cat.update(step);
+  const names=[...cat.skel.restLocalQ.keys()].filter(n=>n.startsWith('tail_')).sort();
+  const p=new Vector3(),q=new Quaternion(),was=new Vector3(),low=new Vector3(9,9,9),high=new Vector3(-9,-9,-9);let fast=0,sink=0,bend=0,beats=0,way=0,x0=0;
+  for(let t=0;t<24;t+=step){
+   cat.update(step);
+   let prev:Vector3|null=null;
+   for(const n of names){
+    const b=cat.skel.bone(n);b.getWorldPosition(p);sink=Math.max(sink,room.heightAt(p.x,p.z)-p.y);
+    const a=new Vector3(0,1,0).applyQuaternion(b.getWorldQuaternion(q));if(prev)bend=Math.max(bend,a.angleTo(prev)*180/Math.PI);prev=a;
+   }
+   if(t>0)fast=Math.max(fast,p.distanceTo(was));was.copy(p);low.min(p);high.max(p);
+   const d=Math.sign(p.x-x0);if(Math.abs(p.x-x0)>.004){if(way&&d!==way)beats++;way=d;x0=p.x}
+  }
+  return {count:names.length,wide:high.clone().sub(low).setY(0).length(),fast,sink,bend,beats};
+ }finally{Math.random=old}
+}
+
+
+/** 실제 털가죽으로 방석을 눌러 본다. 앉거나 엎드린 동안 눌린 깊이, 살갗이 천에 잠기거나 떠 있는 정도, 떨림, 떠난 뒤 남은 자국 (mm) */
+export function squash(glb:Uint8Array,pose:'sit'|'loaf',seed=1){
+ const old=Math.random;Math.random=seeded(seed);
+ try{
+  const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true}),step=1/60,cushions=makeCushions();
+  cat.clipWalk=false;cat.placeAt(-.111,.018,.936);
+  const mesh=pelt(glb,cat.skel),sole=new Sole([mesh]),here=cushions[0],P=here.cloth.attributes.position,start=(P.array as Float32Array).slice();
+  let was=0,shake=0,finite=true,most=0;
+  const run=(t:number,still=false)=>{for(let k=0;k<t;k+=step){
+   cat.update(step);cat.skel.root.updateMatrixWorld(true);
+   for(const c of cushions)c.clear();sole.each(.16,(x,y,z)=>{for(const c of cushions)c.touch(x,y,z)});for(const c of cushions)c.update(step);
+   most=Math.max(most,...cushions.map(c=>c.deepest));if(still)shake=Math.max(shake,Math.abs(here.deepest-was));was=here.deepest;
+  }};
+  run(.5);cat.sitDown(pose);run(4);run(3,true);
+  const pressed=here.deepest;let sunk=0,near=9;
+  sole.each(.075,(x,y,z)=>{const h=here.at(x,z);if(!h)return;sunk=Math.max(sunk,h-y);near=Math.min(near,Math.abs(y-h))});
+  for(const c of cushions)for(const g of [c.cloth.attributes.position,c.cloth.attributes.normal])for(const v of g.array)finite&&=Number.isFinite(v);
+  cat.standUp();run(2);cat.setGoal(new Vector3(1.2,0,-.054));run(9);
+  let mark=0;for(let i=0;i<start.length;i++)mark=Math.max(mark,Math.abs(start[i]-P.array[i]));
+  return {points:sole.size,pressed:pressed*1e3,most:most*1e3,sunk:sunk*1e3,near:near*1e3,shake:shake*1e3,mark:mark*1e3,left:cat.chest.x,finite};
+ }finally{Math.random=old}
+}
+/** 아무도 없는 방석의 모양: 크기, 딛는 높이보다 도톰한 정도(mm), 뒤집힌 윗면의 수, 이음매 */
+export function plump(){
+ return makeCushions().map(c=>{
+  const {position:p,normal:n}=c.cloth.attributes,ix=c.cloth.index!;c.cloth.computeBoundingBox();c.cord.computeBoundingBox();
+  let down=0;for(let i=0;i<p.count;i++)if(p.getY(i)>.045&&n.getY(i)<=0)down++;
+  const edges=new Map<string,number>();for(let t=0;t<ix.count;t+=3)for(let k=0;k<3;k++){const a=ix.getX(t+k),b=ix.getX(t+(k+1)%3),e=a+'>'+b;edges.set(e,(edges.get(e)??0)+1)}
+  // 이웃한 두 면은 같은 모서리를 반대 방향으로 지난다
+  let torn=0;for(const [e,m] of edges){const [a,b]=e.split('>');if(m!==1||(!edges.has(b+'>'+a)&&p.getY(+a)>.01))torn++}
+  const top=(x:number,z:number)=>(c.at(c.spot.x+x*c.spot.w/2,c.spot.z+z*c.spot.d/2)-.055)*1e3;
+  return {spot:c.spot,cloth:c.cloth.boundingBox,cord:c.cord.boundingBox,down,torn,middle:top(0,0),half:top(.6,.5)};
+ });
+}
+export {songs,pause,Birds} from '../src/birds';
+
+/** 앉은 호두의 몸(뼈 이름)을 문질러 손이 닿은 갈래와, 손이 살갗에서 떨어진 거리, 한 칸에 움직인 폭(m)을 잰다 */
+export function stroke(glb:Uint8Array,bone:string,seed=1){
+ const old=Math.random;Math.random=seeded(seed);
+ try{
+  const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true}),step=1/60;
+  cat.clipWalk=false;cat.placeAt(-.111,.018,.936);
+  const mesh=pelt(glb,cat.skel),acts=new Acts(cat),hand=new Petting(cat,mesh,acts),run=(t:number,each=()=>{})=>{for(let k=0;k<t;k+=step){hand.before();acts.before();cat.update(step);acts.after(step);hand.after(step);cat.skel.root.updateMatrixWorld(true);each()}};
+  cat.sitDown('sit');cat.tailRestSide=-1;run(4);
+  const at=()=>cat.skel.bone(bone).getWorldPosition(new Vector3()),eye=new Vector3(.10,.75,1.45),ray=(x=0)=>new Ray(eye.clone(),at().add(new Vector3(x,0,0)).sub(eye).normalize());
+  const wide=hand.touches(new Ray(eye.clone(),at().add(new Vector3(.6,.2,0)).sub(eye).normalize())),hit=hand.touches(ray());
+  if(!hit)return {hit,wide};
+  hand.press(ray());const zone=hand.zone;let jump=0,off=0,shown=0,t=0;const was=hand.at.clone(),P=mesh.geometry.attributes.position,v=new Vector3();
+  run(4,()=>{
+   t+=step;if(t<2)hand.drag(ray(.02*Math.sin(t*5)));
+   if(t>.8)jump=Math.max(jump,hand.at.distanceTo(was));was.copy(hand.at);shown=Math.max(shown,hand.touch);
+   if(t>1&&Math.round(t/step)%30===0){const {skinIndex:J,skinWeight:W}=mesh.geometry.attributes,M=mesh.skeleton.bones.map((b,i)=>new Matrix4().multiplyMatrices(b.matrixWorld,mesh.skeleton.boneInverses[i])),q=new Vector3();let least=1;for(let i=0;i<P.count;i+=3){q.set(0,0,0);for(let c=0;c<4;c++)if(W.getComponent(i,c))q.addScaledVector(v.fromBufferAttribute(P,i).applyMatrix4(M[J.getComponent(i,c)]),W.getComponent(i,c));least=Math.min(least,q.distanceTo(hand.at))}off=Math.max(off,least)}
+  });
+  hand.release();run(3);
+  return {hit,wide,zone,jump,off,shown,left:hand.shown};
+ }finally{Math.random=old}
+}
+/** 누운 호두의 배를 잡아 뒷발차기를 시킨다. 앞발과 손 사이의 거리, 두 발이 찬 횟수, 발이 오간 폭 (m), 한 칸에 돈 각 (°) */
+export function clutch(seed:number,side:number,let_=-1){
+ const old=Math.random;Math.random=seeded(seed);
+ try{
+  const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true}),acts=new Acts(cat),step=1/60;
+  cat.clipWalk=false;cat.placeAt(-.111,.018,.936);cat.viewer.set(.1,.36,1.5);
+  const run=(t:number,each=()=>{})=>{for(let k=0;k<t;k+=step){acts.before();cat.update(step);acts.after(step);cat.skel.root.updateMatrixWorld(true);each()}},at=(n:string)=>cat.skel.bone(n).getWorldPosition(new Vector3());
+  run(.5);cat.sitDown('sit');run(3.5);cat.shiftRest('loaf');run(4);
+  const belly=()=>at('spine_02').add(new Vector3(0,.09,0)),early=acts.grab(belly());
+  acts.start('belly',{x:cat.chest.x+side*Math.cos(cat.yaw),z:cat.chest.z-side*Math.sin(cat.yaw)} as Vector3);
+  const rolling=(run(.6),acts.grab(belly()));run(2.9);
+  const taken=acts.grab(belly());let paws=0,t=0,held=0,turn=0,where='';const kicks=[0,0],up=[false,false],near=[9,9],far=[0,0],feet=['foot_L','foot_R'],bones=['forearm_L','forearm_R','thigh_L','thigh_R','shin_L','shin_R'],prev=bones.map(n=>cat.skel.bone(n).getWorldQuaternion(new Quaternion())),q=new Quaternion();
+  run(9,()=>{
+   t+=step;if(let_>=0&&t>=let_&&t<let_+step)acts.free();
+   bones.forEach((n,i)=>{cat.skel.bone(n).getWorldQuaternion(q);if(acts.roll>.98){const a=q.angleTo(prev[i])*180/Math.PI;if(a>turn){turn=a;where=n+' '+t.toFixed(2)+'초'}}prev[i].copy(q)});
+   if(!acts.hold)return;held=t;
+   if(t<.8)return;
+   paws=Math.max(paws,at('hand_L').distanceTo(acts.hold),at('hand_R').distanceTo(acts.hold));
+   feet.forEach((n,i)=>{const d=at(n).distanceTo(acts.hold!);near[i]=Math.min(near[i],d);far[i]=Math.max(far[i],d);const on=acts.kick[i]>.6;if(on&&!up[i])kicks[i]++;up[i]=on||acts.kick[i]>.3&&up[i]});
+  });
+  const busy=acts.kind;run(20);
+  return {early,rolling,taken,paws,held,where,kicks,sweep:far.map((f,i)=>f-near[i]),turn,busy,after:acts.kind,hold:acts.hold,legs:cat.skel.bone('shin_L').quaternion.toArray().every(Number.isFinite)};
+ }finally{Math.random=old}
+}
+export {reach} from '../src/lens';

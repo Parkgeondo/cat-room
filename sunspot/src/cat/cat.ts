@@ -450,6 +450,13 @@ export class Cat {
   private gaitIn = 1;
   private startGateT = 0;
   private tailPhase = 0;
+  /** 앉아 쉴 때 꼬리를 흔드는 정도 (0~1). 졸 때는 작게 한다 */
+  tailWag = 1;
+  private tailWagNow = 0;
+  private tailWagOn = true;
+  private tailWagLeft = 6;
+  private tailWagPhase = 0;
+  private readonly tailLay = Array.from({ length: TAIL_COUNT + 1 }, () => new THREE.Vector3());
   private tailFlickTimer = 4;
   private tailFlickAge = 9;
   private tailFlickSign = 1;
@@ -3748,9 +3755,49 @@ export class Cat {
         along += this.tailLen[i];
         _t.copy(cur);
         if (i >= TAIL_COUNT - 2) _t.y += Math.max(0, flick) * 0.05; // 끝을 톡 든다
-        this.tailDesired[i + 1].lerp(_t, this.tailRest);
+        this.tailLay[i + 1].copy(_t);
       }
       void along;
+      this.wagTail(dt, base);
+      for (let i = 1; i <= TAIL_COUNT; i++) this.tailDesired[i].lerp(this.tailLay[i], this.tailRest);
+    }
+  }
+
+  /**
+   * 살랑살랑: 몸에 감아 둔 꼬리의 뒤쪽 절반이 바닥을 쓸며 바깥으로 나갔다가 돌아온다.
+   * 끝으로 갈수록 크게, 조금 늦게 따라온다. 한동안 흔들다 잠깐 쉬고, 흔드는 폭과 빠르기도 조금씩 달라진다.
+   */
+  private wagTail(dt: number, base: THREE.Vector3) {
+    this.tailWagLeft -= dt;
+    if (this.tailWagLeft <= 0) {
+      this.tailWagOn = !this.tailWagOn;
+      this.tailWagLeft = this.tailWagOn ? 6 + Math.random() * 7 : 1.2 + Math.random() * 2;
+    }
+    this.tailWagNow = lerp(this.tailWagNow, this.tailWagOn ? this.tailWag : 0, damp(1.4, dt));
+    this.tailWagPhase += dt * Math.PI * 2 * lerp(0.3, 0.46, this.tailWagNow) * (1 + 0.18 * Math.sin(this.tailPhase * 0.23));
+    const L = this.tailLay;
+    L[0].copy(base);
+    // 감긴 쪽의 반대가 바깥이다
+    let curl = 0;
+    for (let i = 4; i < TAIL_COUNT; i++) curl += (L[i].x - L[i - 1].x) * (L[i + 1].z - L[i].z) - (L[i].z - L[i - 1].z) * (L[i + 1].x - L[i].x);
+    const wide = Math.sign(curl) * this.tailWagNow * (0.92 + 0.16 * Math.sin(this.tailPhase * 0.37));
+    let px = L[0].x;
+    let pz = L[0].z;
+    let ox = px;
+    let oz = pz;
+    for (let i = 1; i <= TAIL_COUNT; i++) {
+      const t = smoothstep((i - 2.5) / (TAIL_COUNT - 2.5));
+      const wave = 0.5 - 0.5 * Math.cos(this.tailWagPhase - 0.34 * (i - 3));
+      const a = wide * t * wave;
+      const dx = L[i].x - ox;
+      const dz = L[i].z - oz;
+      ox = L[i].x;
+      oz = L[i].z;
+      px += dx * Math.cos(a) + dz * Math.sin(a);
+      pz += dz * Math.cos(a) - dx * Math.sin(a);
+      // 쓸고 지나가는 동안 끝이 살짝 들린다
+      const lift = 0.012 * this.tailWagNow * Math.max(0, (i - 7) / (TAIL_COUNT - 7)) * Math.sin(this.tailWagPhase - 0.34 * (i - 3)) ** 2;
+      L[i].set(px, L[i].y + lift, pz);
     }
   }
 

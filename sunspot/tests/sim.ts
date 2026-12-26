@@ -29,4 +29,6 @@ export function away(){
  go(.54,.10,false);go(-.275,.017,true);
 }
 export {Timer};
+export {Book,wares,slots,BONUS,LEAST} from '../src/book';
 export {seeded} from './check';
+export {SPOTS} from '../src/world/things';

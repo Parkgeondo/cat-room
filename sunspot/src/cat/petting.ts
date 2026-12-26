@@ -1,0 +1,198 @@
+import * as T from 'three';
+import type {Cat} from './cat';
+import type {Acts} from './acts';
+import type {Spot} from './pelt';
+import {Pelt} from './pelt';
+import {setBoneWorldPos,setBoneWorldQuat} from './ik';
+import {forwardFromYaw} from '../math';
+
+/** 손이 닿는 머리를 대신하는 타원체. 가운데와 반지름이다 (모델 좌표, m) */
+const MID=[0,.318,.222],SIZE=[.055,.055,.058];
+/** 손이 갈 수 있는 끝 (정수리에서 잰 각, rad). 눈을 가리지 않게 앞으로는 이마까지, 뒤로는 뒷덜미까지 간다 */
+const FRONT=.46,NAPE=-.85,SIDE=.70;
+/** 저절로 한 번 쓰다듬고 손을 앞으로 옮기는 데 걸리는 시간과, 그 가운데 닿아 있는 몫 (초) */
+const STROKE=1.35,DOWN=.68;
+/** 몸을 저절로 쓰다듬을 때 누른 자리에서 앞뒤로 가는 거리 (m) */
+const AHEAD=.045,BEHIND=-.10;
+/** 이만큼 가까이 누르면 머리를 만진 것으로 본다 (m) */
+const REACH=.078;
+const V=T.Vector3,{clamp,lerp,smoothstep,damp}=T.MathUtils;
+
+/**
+ * 쓰다듬기. 손이 닿을 자리를 정하고, 호두가 손에 머리나 몸을 기대게 한다.
+ * 머리는 타원체를 따라 문지르고, 등과 옆구리는 살갗을 따라간다. 드러누웠을 때 배를 만지면 Acts 가 손을 붙잡는다.
+ * Cat 과 Acts 가 만든 자세 위에 덧씌웠다가 되돌린다. before 는 Acts 의 before 보다 먼저, after 는 나중에 부른다.
+ */
+export class Petting{
+ /** 손을 대고 있거나, 톡 눌러서 저절로 쓰다듬는 동안 */
+ on=false;
+ /** 손이 나타난 정도와 머리에서 든 높이 (m) */
+ shown=0;lift=.05;
+ /** 손이 닿는 자리와, 그 자리의 살갗이 보는 쪽 */
+ readonly at=new V();
+ readonly out=new V(0,1,0);
+ /** 정수리에서 앞뒤로 간 각(앞이 +)과 왼쪽으로 간 각 */
+ private front=.2;private left=0;
+ private ray:T.Ray|null=null;
+ private still=0;private t=0;private times=Infinity;
+ private lean=new V();
+ private held=new Map<T.Bone,T.Quaternion>();
+ private mid=new V();private size=.055;
+ /** 손이 몸에 가 있는 정도 (0 머리, 1 몸) */
+ private body=0;
+ private zone:'head'|'body'|'belly'='head';
+ private pelt:Pelt|null=null;
+ /** 몸에서 손이 갈 자리와, 처음 누른 자리, 지금 손의 자리 */
+ private spot:Spot|null=null;private start:Spot|null=null;
+ private bodyAt=new V();private bodyOut=new V(0,1,0);
+ /** 몸을 손 쪽으로 기울인 정도와 엉덩이 가까이를 만지는 정도 */
+ private sway=0;private rump=0;
+ private hip:T.Vector3|null=null;
+ /** 손을 떼지 않고 쓰다듬은 시간 (초) */
+ long=0;
+ constructor(private cat:Cat,mesh?:T.SkinnedMesh,private acts?:Acts){if(mesh)this.pelt=new Pelt(cat.skel,mesh)}
+ /** 호두를 가리키는지 */
+ touches(ray:T.Ray){return this.facing(ray)||!!this.pelt?.pick(ray)}
+ private facing(ray:T.Ray){
+  this.place(0,0,0);
+  return ray.distanceToPoint(this.mid)<REACH*this.size/.055;
+ }
+ /** 누르고 있는 동안. 손이 ray 를 따라다닌다 */
+ press(ray:T.Ray){
+  const fresh=this.shown<.05;
+  this.begin();this.ray=ray.clone();this.still=0;this.times=Infinity;this.zone='head';this.find(this.ray);
+  this.start=this.spot;
+  if(fresh){this.body=this.zone==='head'?0:1;if(this.spot)this.follow(1)}
+ }
+ drag(ray:T.Ray){if(!this.on||!this.ray)return;this.ray.copy(ray);this.still=0}
+ /** 톡 눌렀을 때. 저절로 times 번 쓰다듬는다 */
+ pat(times=2,here=false){this.begin();if(!here){if(this.shown<.05)this.body=0;this.zone='head'}this.ray=null;this.still=9;this.t=0;this.times=times}
+ private begin(){if(!this.on&&this.shown<.05){this.front=FRONT;this.left=0;this.lift=.05}this.on=true;this.t=0}
+ /** 누른 지 얼마 안 되어 뗐으면 두 번 쓰다듬고 간다 */
+ release(){if(!this.on)return;if(this.held_<.28&&this.zone!=='belly')this.pat(2,true);else this.stop()}
+ stop(){this.on=false;this.ray=null;this.long=0;this.acts?.free()}
+ private held_=0;
+ /** 머리에 닿은 정도 (0~1) */
+ get touch(){return this.shown*(1-smoothstep(this.lift,.004,.03))}
+ /** 가리킨 곳이 머리인지 몸인지 정하고, 몸이면 닿을 자리를 찾는다 */
+ private find(ray:T.Ray){
+  const hit=this.pelt?.pick(ray,this.zone==='head'?.012:.10)??null;
+  if(!hit||hit.head){if(this.zone==='head'||hit?.head)this.zone='head';return}
+  this.spot=hit;
+  this.zone=hit.belly&&this.acts?.kind==='belly'&&this.acts.roll>.9?'belly':'body';
+ }
+ /** 손을 몸에서 닿을 자리로 옮긴다 */
+ private follow(k:number){
+  const {bone,at,out}=this.spot!;
+  this.bodyAt.lerp(bone.localToWorld(at.clone()),k);
+  this.bodyOut.lerp(out.clone().applyQuaternion(bone.getWorldQuaternion(new T.Quaternion())),k).normalize();
+ }
+ /** 누른 자리를 지나 머리에서 꼬리 쪽으로 쓸어내린다. s 는 누른 자리에서 앞으로 간 거리 */
+ private sweep(s:number){
+  if(!this.start||!this.pelt)return;
+  const {bone,at,out}=this.start,p=bone.localToWorld(at.clone()),o=out.clone().applyQuaternion(bone.getWorldQuaternion(new T.Quaternion()));
+  const {skel}=this.cat,way=skel.bone('chest').getWorldPosition(new V()).sub(skel.bone('pelvis').getWorldPosition(new V()));
+  way.addScaledVector(o,-way.dot(o)).normalize();
+  const hit=this.pelt.pick(new T.Ray(p.addScaledVector(way,s).addScaledVector(o,.15),o.negate()),.02);
+  if(hit&&!hit.head)this.spot=hit;
+ }
+ /** 정수리에서 잰 각으로 손이 닿을 자리를 구한다 */
+ private place(front:number,left:number,lift:number){
+  const {skel}=this.cat,head=skel.bone('head'),rest=skel.restHead.get('head')!,inv=skel.restWorldQ.get('head')!.clone().invert();
+  head.updateWorldMatrix(true,false);
+  const on=(x:number,y:number,z:number,v:T.Vector3)=>head.localToWorld(v.set(x,y,z).sub(rest).applyQuaternion(inv));
+  on(MID[0],MID[1],MID[2],this.mid);
+  const d=new V(Math.sin(left),Math.cos(left)*Math.cos(front),Math.cos(left)*Math.sin(front));
+  on(MID[0]+d.x*SIZE[0],MID[1]+d.y*SIZE[1],MID[2]+d.z*SIZE[2],this.at);
+  this.size=this.at.distanceTo(this.mid);
+  this.out.set(d.x/SIZE[0],d.y/SIZE[1],d.z/SIZE[2]).normalize().applyQuaternion(inv).applyQuaternion(head.getWorldQuaternion(new T.Quaternion())).normalize();
+  this.at.addScaledVector(this.out,lift);
+ }
+ /** 가리킨 곳을 정수리에서 잰 각으로 바꾼다 */
+ private aim(ray:T.Ray){
+  this.place(0,0,0);
+  const {skel}=this.cat,near=ray.closestPointToPoint(this.mid,new V()),d=near.clone().sub(this.mid),far=d.length(),r=this.size;
+  // 머리 밖을 가리키면 그만큼 뒤로 넘어간 것으로 본다
+  let over=0;
+  if(far<r)d.addScaledVector(ray.direction,-Math.sqrt(r*r-far*far));else over=(far-r)/r;
+  d.applyQuaternion(skel.bone('head').getWorldQuaternion(new T.Quaternion()).invert()).applyQuaternion(skel.restWorldQ.get('head')!).normalize();
+  const left=Math.asin(clamp(d.x,-1,1)),front=Math.atan2(d.z,Math.max(d.y,.05));
+  return {front:clamp(front-over*(d.y>.3?1:0),NAPE,FRONT),left:clamp(left,-SIDE,SIDE)};
+ }
+ before(){
+  for(const [b,q] of this.held)b.quaternion.copy(q);this.held.clear();
+  if(this.hip){this.cat.skel.bone('pelvis').position.copy(this.hip);this.hip=null}
+ }
+ after(dt:number){
+  this.held_=this.on?this.held_+dt:0;
+  this.shown=damp(this.shown,this.on?1:0,this.on?11:7,dt);
+  if(this.shown<.002&&!this.on){this.shown=0;if(this.lean.lengthSq()<1e-8&&Math.abs(this.sway)+this.rump<1e-4)return}
+  let front=this.front,left=this.left,lift=this.on?0:.05,quick=14;
+  this.still+=dt;
+  if(this.on&&this.ray&&this.still<.7){
+   this.find(this.ray);this.t=0;
+   if(this.zone==='head')({front,left}=this.aim(this.ray));else this.start=this.spot;
+  }else if(this.on&&this.zone==='belly')this.t=0;
+  else if(this.on){
+   // 가만히 대고 있거나 톡 눌렀으면 이마에서 뒷덜미로 쓰다듬고, 손을 들어 앞으로 돌아온다
+   this.t+=dt;
+   if(this.t/STROKE>=this.times)this.stop();
+   const u=(this.t/STROKE)%1,go=smoothstep(u,0,DOWN),back=smoothstep(u,DOWN,1);
+   front=lerp(FRONT-.1,NAPE+.15,go*(1-back));if(this.zone==='body')this.sweep(lerp(AHEAD,BEHIND,go*(1-back)));
+   lift=.020*Math.sin(Math.PI*clamp((u-DOWN)/(1-DOWN),0,1));
+  }
+  const k=1-Math.exp(-quick*dt);
+  this.front+=(front-this.front)*k;this.left+=(left-this.left)*k;this.lift+=(lift-this.lift)*(1-Math.exp(-(this.on?9:7)*dt));
+  const caught=!!this.acts?.hold;
+  this.body=damp(this.body,this.zone==='head'?0:1,10,dt);
+  if(this.spot)this.follow(1-Math.exp(-(caught?0:16)*dt));
+  // 배에 닿으면 붙잡힌다. 호두가 놓아주면 손을 거둔다
+  if(this.on&&this.zone==='belly'&&this.acts){
+   if(this.touch>.6&&!caught&&!this.acts.grab(this.bodyAt))this.stop();
+  }
+  if(this.acts?.hold)this.bodyAt.copy(this.acts.hold);
+  this.body<.5||(this.long+=this.on&&this.zone==='body'?dt:0);if(this.on&&this.zone==='head')this.long+=dt;
+  // 손을 따라 고개를 든다. 옆을 만지면 그쪽으로 기댄다
+  const t=this.touch*(1-this.body),follow=1-Math.exp(-6*dt),rest=this.acts?.kind==='belly'?0:this.touch*this.body;
+  const {skel}=this.cat,hips=skel.bone('pelvis').getWorldPosition(new V()),ahead=forwardFromYaw(this.cat.yaw,new V()),beside=new V(ahead.z,0,-ahead.x);
+  const slow=1-Math.exp(-4*dt),reach=this.bodyAt.clone().sub(hips).dot(skel.bone('chest').getWorldPosition(new V()).sub(hips).normalize());
+  this.sway+=(rest*clamp(this.bodyOut.dot(beside)*1.3,-1,1)-this.sway)*slow;
+  this.rump+=(rest*(1-smoothstep(reach,.04,.15))-this.rump)*slow;
+  this.lean.x+=(t*(.05-.20*this.front)-.10*rest*(1-.6*this.rump)-this.lean.x)*follow;
+  this.lean.z+=(t*.30*this.left+.12*this.sway-this.lean.z)*follow;
+  // 손이 지나갈 때 귀가 눕는다
+  this.lean.y+=(t*Math.exp(-(((this.front+.12)/.5)**2))-this.lean.y)*(1-Math.exp(-12*dt));
+  // 몸통을 손 쪽으로 살짝 기울인다. 바닥을 축으로 돌려 발은 그대로 디딘다
+  if(Math.abs(this.sway)>1e-4){
+   const b=skel.bone('pelvis'),lean=new T.Quaternion().setFromAxisAngle(ahead,-.050*this.sway),foot=new V(hips.x,this.cat.room.heightAt(hips.x,hips.z),hips.z);
+   this.hip=b.position.clone();this.held.set(b,b.quaternion.clone());
+   const to=b.getWorldQuaternion(new T.Quaternion()).premultiply(lean);
+   setBoneWorldPos(b,hips.sub(foot).applyQuaternion(lean).add(foot));setBoneWorldQuat(b,to);b.updateMatrixWorld(true);
+  }
+  // 엉덩이 가까이를 쓰다듬으면 꼬리를 든다. 앉아 있을 때는 뿌리만 조금 든다
+  if(this.rump>1e-3)for(let i=1;i<5;i++){
+   const b=skel.bone('tail_0'+i);this.held.set(b,b.quaternion.clone());
+   setBoneWorldQuat(b,b.getWorldQuaternion(new T.Quaternion()).premultiply(new T.Quaternion().setFromAxisAngle(beside,this.rump*(this.cat.sit?.03:.24))));b.updateMatrixWorld(true);
+  }
+  const q=skel.bone('head').getWorldQuaternion(new T.Quaternion()).multiply(skel.restWorldQ.get('head')!.clone().invert());
+  const right=new V(1,0,0).applyQuaternion(q),fwd=new V(0,0,1).applyQuaternion(q),turn=new T.Quaternion();
+  for(const [n,w] of [['neck_02',.4],['head',.6]] as const){
+   const b=skel.bone(n);this.held.set(b,b.quaternion.clone());
+   turn.setFromAxisAngle(right,-this.lean.x*w).multiply(new T.Quaternion().setFromAxisAngle(new V(0,1,0),.26*this.sway*w)).multiply(new T.Quaternion().setFromAxisAngle(fwd,-this.lean.z*w));
+   setBoneWorldQuat(b,turn.multiply(b.getWorldQuaternion(new T.Quaternion())));b.updateMatrixWorld(true);
+  }
+  for(const s of ['L','R']){
+   const b=skel.bone('ear_'+s+'_01'),o=s==='L'?1:-1,e=this.lean.y;
+   this.held.set(b,b.quaternion.clone());
+   turn.setFromAxisAngle(right,-.50*e).multiply(new T.Quaternion().setFromAxisAngle(fwd,-.42*o*e));
+   setBoneWorldQuat(b,turn.multiply(b.getWorldQuaternion(new T.Quaternion())));b.updateMatrixWorld(true);
+  }
+  this.place(this.front,this.left,this.lift);
+  if(this.body>.001){
+   // 머리와 몸 사이를 오갈 때는 살짝 떠서 건너간다
+   const over=.025*Math.sin(Math.PI*this.body);
+   this.at.lerp(this.bodyAt.clone().addScaledVector(this.bodyOut,this.lift),this.body).addScaledVector(this.bodyOut,over);
+   this.out.lerp(this.bodyOut,this.body).normalize();
+  }
+ }
+}
