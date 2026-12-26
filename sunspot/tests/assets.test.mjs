@@ -28,7 +28,7 @@ function extract(id){
 
 test('HTML 용량과 남은 자리표시자 확인',()=>{
  assert.ok(raw.length<=18*1024*1024,`크기 초과: ${raw.length}`);
- for(const marker of ['_BASE64_','/*SCRIPT*/','/*STYLE*/']){
+ for(const marker of ['_BASE64_','/*SCRIPT*/','/*STYLE*/','<!--ROLL-->']){
   assert.ok(!html.includes(marker),`남은 자리표시자: ${marker}`);
  }
 });
@@ -43,6 +43,20 @@ test('여는 화면은 큰 파일보다 먼저 나오고, 막대는 줄지 않�
  assert.ok(raw.indexOf('</script>')+9<=1700,'첫 스크립트의 끝 '+raw.indexOf('</script>'));
  assert.ok(at.length>=15&&at.at(-1)<=.7,at.join());
  for(let i=1;i<at.length;i++)assert.ok(at[i]>=at[i-1]&&at[i]-at[i-1]<.08,`${at[i-1]} 다음 ${at[i]}`);
+});
+test('여는 화면의 호두는 한 장씩 뚝뚝 넘어가고, 다 열리면 가운데에서 원이 열린다',()=>{
+ const roll=html.slice(html.indexOf('<div class="roll">'),html.indexOf('</svg>',html.indexOf('<div class="roll">'))),[,W,H]=/viewBox="0 0 (\d+) (\d+)"/.exec(roll).map(Number);
+ const at=[...roll.matchAll(/<path transform="translate\((\d+) (\d+)\)" d="M[^"]+"\/>/g)].map(m=>[+m[1]/W,+m[2]/H]);
+ // 그림은 가볍고, 큰 파일보다 먼저 다 받는다
+ assert.ok(at.length>=24&&roll.length<64000,at.length+' '+roll.length);assert.ok(html.indexOf('<div class="roll">')<html.search(/<script>ready\(/));
+ const css=/@keyframes roll\{((?:[\d.]+%\{[^}]+\})+)\}/.exec(html)[1],keys=[...css.matchAll(/([\d.]+)%\{transform:translate\((-?[\d.]+)%,(-?[\d.]+)%\)\}/g)].map(m=>[+m[1]/100,-m[2]/100,-m[3]/100]);
+ // 그림마다 한 번씩, 차례대로, 그 그림의 자리에 정확히 선다
+ assert.equal(keys.length,at.length);keys.forEach(([,x,y],i)=>assert.ok(Math.abs(x-at[i][0])<1e-4&&Math.abs(y-at[i][1])<1e-4,i+'번 그림'));
+ // 사이를 잇지 않고(step-end), 머무는 시간은 모두 1/12초의 배수다
+ const long=+/animation:roll ([\d.]+)s step-end infinite/.exec(html)[1];
+ keys.forEach(([t],i)=>{const n=((keys[i+1]?.[0]??1)-t)*long*12;assert.ok(n>.98&&Math.abs(n-Math.round(n))<.02,i+'번이 머무는 칸 '+n)});
+ assert.match(html,/#loading\[hidden\]\{[^}]*mask:radial-gradient\(circle,#0000 var\(--iris\)[^}]*animation:iris/);
+ assert.match(html,/prefers-reduced-motion:reduce\)\{#loading svg,#loading\[hidden\]\{animation:none\}/);
 });
 test('받던 중에 끊기거나 열지 못하면 까닭과 다시 여는 단추를 보이고, 다 열리면 보이지 않는다',()=>{
  const [first,second]=[...html.matchAll(/<script>\r?\n(\/\/ [^]*?)<\/script>/g)].map(m=>m[1]);assert.match(second,/function ready\(/);

@@ -103,6 +103,8 @@ export interface Light{
  around(p:V):V[];
  /** 어느 자리에 창으로 든 볕이 닿는 정도 (0~1) 와, 볕이 고루 닿은 면의 밝기 */
  sun(p:V):number;bright:V;
+ /** 나무와 천의 그림. 둘째 그림 자리(uv1)를 쓴다 */
+ wood:T.Texture;woodN:T.Texture;linen:T.Texture;linenN:T.Texture;
 }
 const swap=(s:string,a:string,b:string)=>{if(!s.includes(a))throw new Error('셰이더 치환 실패: '+a);return s.replace(a,()=>b)};
 const FACE=/* glsl */`
@@ -111,7 +113,7 @@ vec3 aroundLight( vec3 n ) { vec3 q = n * n; return q.x * uAround[ n.x > 0. ? 0 
 `;
 
 /** 물건 하나. tick 은 시각에 따라 움직이는 것, tap 은 눌렀을 때 하는 일 */
-interface Thing{group:T.Group;tick?:(dt:number)=>void;tap?:()=>void}
+export interface Thing{group:T.Group;tick?:(dt:number)=>void;tap?:()=>void}
 const WOOD:Rgb=[.215,.085,.032],BRASS:Rgb=[.80,.52,.20];
 /** 나뭇결 */
 const grain=(c:Rgb)=>(p:V):Rgb=>dim(c,.68+.62*noise(p.x*70+p.y*9,p.y*60,p.z*330)*noise(p.x*25,p.y*25+3,p.z*90)+.18*noise(p.x*300,p.y*40,p.z*900));
@@ -128,7 +130,7 @@ export class Things{
  private dimmed=1;
  /** 새싹이 자란 정도 (0~1) */
  grown=0;
- constructor(private scene:T.Scene,private light:Light,private shadow:(w:number,d:number,a:number)=>T.Mesh,private olds:Record<string,Old>,private foot:T.Texture){
+ constructor(private scene:T.Scene,readonly light:Light,private shadow:(w:number,d:number,a:number)=>T.Mesh,private olds:Record<string,Old>,private foot:T.Texture){
   this.around={value:[]};
   this.photo=picture(256,320,c=>{
    // 아직 찍은 사진이 없을 때: 창가에 앉은 호두의 뒷모습
@@ -143,7 +145,7 @@ export class Things{
  setPhoto(url:string){const im=new Image();im.onload=()=>{const c=this.photo.image as HTMLCanvasElement,x=c.getContext('2d')!,k=Math.max(c.width/im.width,c.height/im.height);x.drawImage(im,(c.width-im.width*k)/2,(c.height-im.height*k)/2,im.width*k,im.height*k);this.photo.needsUpdate=true};im.src=url}
 
  // ---- 재질 ----
- private matter(more:T.MeshPhysicalMaterialParameters={},around=this.around){
+ matter(more:T.MeshPhysicalMaterialParameters={},around=this.around){
   const m=more.clearcoat?new T.MeshPhysicalMaterial({vertexColors:true,roughness:.8,...more}):new T.MeshStandardMaterial({vertexColors:true,roughness:.8,...more});
   if((more.roughness??.8)<.5||more.metalness){m.envMap=this.light.env;m.envMapIntensity=1}
   m.onBeforeCompile=s=>{
@@ -166,7 +168,7 @@ export class Things{
   m.customProgramCacheKey=()=>'thing'+(more.clearcoat?'-coat':'')+(more.map?'-map':'');
   return m;
  }
- private solid(g:T.BufferGeometry,m:T.Material){const o=new T.Mesh(g,m);o.castShadow=o.receiveShadow=true;return o}
+ solid(g:T.BufferGeometry,m:T.Material){const o=new T.Mesh(g,m);o.castShadow=o.receiveShadow=true;return o}
  private glass(g:T.BufferGeometry,power=.55){
   power*=this.dimmed;
   const o=new T.Mesh(g,new T.MeshPhysicalMaterial({color:0,roughness:.03,ior:1.55,envMap:this.light.env,envMapIntensity:power,transparent:true,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,fog:false}));
@@ -174,8 +176,9 @@ export class Things{
  }
 
  // ---- 물건 ----
- private make(id:string,wall=false):Thing{
-  const a={value:this.around.value.map(c=>c.clone())},m=(more:T.MeshPhysicalMaterialParameters={})=>this.matter(more,a),group=new T.Group();
+ /** 물건 하나를 만든다. around 를 주면 그 빛을 받고, shine 은 유리가 비치는 세기다 */
+ make(id:string,wall=false,around?:T.IUniform<V[]>,shine=1):Thing{
+  const a=around??{value:this.around.value.map(c=>c.clone())},m=(more:T.MeshPhysicalMaterialParameters={})=>this.matter(more,a),group=new T.Group();
   const all:Record<string,()=>Omit<Thing,'group'>|void>={
    // 덮어 둔 노트. 펼친 노트는 원래 자리에서만 쓴다
    note:()=>{
@@ -359,10 +362,39 @@ export class Things{
     return {tick,tap:()=>{stir=1;for(const s of fall)s.v.add(v3((d()-.5)*.12,.05+.10*d(),(d()-.5)*.12))}};
    },
   };
-  return {group,...all[id]()};
+  const was=this.dimmed;this.dimmed*=shine;const made={group,...all[id]()};this.dimmed=was;return made;
+ }
+ /** 서랍에 둘 모형. 원래 있던 물건은 방의 모양을 베끼고, 구워 둔 빛은 결만 남긴다 */
+ model(id:string,around:T.IUniform<V[]>,shine=1):Thing{
+  const old=this.olds[id];if(!old||id==='note')return this.make(id,id==='frame',around,shine);
+  const out=new T.Group(),at=v3(...SPOTS[old.home].at),back=new T.Matrix4(),p=v3();old.group.updateWorldMatrix(true,true);back.copy(old.group.matrixWorld).invert();
+  const copy=(o:T.Object3D)=>{
+   // 옮길 때 다는 나무 받침은 뺀다
+   if(o.name==='board')return;o.children.forEach(copy);if(!(o instanceof T.Mesh))return;
+   const from=o.material as T.MeshStandardMaterial,g=new T.BufferGeometry(),has=o.geometry.attributes,m=new T.Matrix4().multiplyMatrices(back,o.matrixWorld);
+   for(const k of ['position','normal','uv'])if(has[k])g.setAttribute(k,has[k].clone());g.setIndex(o.geometry.index?.clone()??null);g.applyMatrix4(m).translate(-at.x,-at.y,-at.z);
+   // 고사리를 매단 긴 끈은 뺀다
+   g.computeBoundingBox();if(id==='fern'&&g.boundingBox!.getSize(p).y>.6){g.dispose();return}
+   if(!has.color){out.add(this.glass(g,.42*shine));return}
+   // 구운 빛은 제곱근으로 적혀 있다. 물건 안에서의 밝고 어두운 차이만 색에 곱한다
+   const base:ArrayLike<number>=o.geometry.userData.base??Float32Array.from({length:has.color.count*3},(_,i)=>has.color.getComponent(i/3|0,i%3)),n=has.color.count,L=new Float32Array(n),C=new Float32Array(n*3);let sum=0;
+   for(let i=0;i<n;i++)sum+=L[i]=base[i*3]**2*.3+base[i*3+1]**2*.55+base[i*3+2]**2*.15;
+   for(let i=0;i<n;i++)C.fill(clamp(Math.sqrt(L[i]*n/Math.max(sum,1e-9)),.45,1.35),i*3,i*3+3);
+   g.setAttribute('color',new T.BufferAttribute(C,3));
+   const flat=from instanceof T.MeshBasicMaterial,color=flat?new T.Color(.42,.30,.17):((from.userData.tone??from.color) as T.Color).clone();
+   const skin=this.matter({color,side:from.side,roughness:flat?.8:from.roughness,metalness:flat?0:from.metalness??0,...(!flat&&from.map?{map:from.map}:{})},around);
+   // 그림은 방에 있는 물건과 같이 쓰므로 치우지 않는다
+   skin.userData.shared=true;out.add(this.solid(g,skin));
+  };
+  old.group.children.forEach(copy);return {group:out};
+ }
+ /** 물건이 이 자리에 놓였을 때의 자리와 방향. 고리에 거는 자리는 null */
+ rest(id:string,slot:string){
+  const s=SPOTS[slot];if(!s||s.hang)return null;const at=v3(...s.at),laid=id==='note'?LAID[slot]:undefined;
+  if(laid){at.z+=laid[1];at.x+=laid[2]}return {at,face:laid?.[0]??(this.olds[id]&&id!=='note'?0:s.face)};
  }
  /** 다 쓴 모양과 재질을 치운다. 사진은 다시 쓴다 */
- private toss(o:T.Mesh|T.Points){const m=o.material as T.MeshStandardMaterial;o.geometry.dispose();if(m.map&&m.map!==this.photo&&m.map!==this.foot)m.map.dispose();m.dispose()}
+ toss(o:T.Mesh|T.Points){const m=o.material as T.MeshStandardMaterial;o.geometry.dispose();if(m.map&&m.map!==this.photo&&m.map!==this.foot&&!m.userData.shared)m.map.dispose();m.dispose()}
  private drop(slot:string){
   const o=this.put.get(slot);if(!o)return;
   // 원래 있던 물건은 버리지 않고 감춰 둔다
@@ -371,6 +403,8 @@ export class Things{
   for(const m of [o.thing.group,o.shade])if(m){this.scene.remove(m);m.traverse(q=>{if(q instanceof T.Mesh||q instanceof T.Points){this.toss(q)}})}
   this.put.delete(slot);
  }
+ /** 놓인 물건을 잠깐 감추거나 다시 보인다. 서랍에서 날아오는 동안 쓴다 */
+ veil(slot:string,on:boolean){const o=this.put.get(slot);if(o){o.thing.group.visible=!on;if(o.shade)o.shade.visible=!on}}
  /** 자리마다 무엇이 있을지 정한다. 바뀐 자리만 새로 만든다 */
  sync(list:{id:string,slot:string|null}[],grown:number){
   const step=Math.round(grown*28)/28,now=list.map(o=>o.id+o.slot).join()+step;

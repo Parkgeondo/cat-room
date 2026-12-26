@@ -183,6 +183,7 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
    return T.MathUtils.smoothstep(x,0,.02)*T.MathUtils.smoothstep(y,0,.02);
   },
   bright:new T.Vector3(...SUN.color).multiplyScalar(SUN.power*.35/Math.PI),
+  wood,woodN,linen,linenN,
  },softShadow,olds,foot);
  scene.userData.things=things;
  room.updateMatrixWorld(true);

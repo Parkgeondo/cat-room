@@ -62,17 +62,25 @@ export const grab=(dice:Dice)=>finish(mix([thud(.16,190,105,.035),.7],[filter(no
 export const kick=(dice:Dice)=>finish(mix([thud(.15,150+dice()*40,78,.032),1],[filter(noise(.15,dice,t=>exp(-t/.022)),'band',620+dice()*260,.8),3]),.55);
 /** 말랑한 발바닥이 나무나 천을 딛는 아주 작은 소리 */
 export const step=(dice:Dice,wood:boolean)=>finish(mix([thud(.11,wood?260:170,wood?165:95,wood?.018:.026),1],[filter(noise(.11,dice,t=>exp(-t/(wood?.007:.016))),'band',wood?1700:700,.8),wood?9:4]),.4);
+/** 나무 서랍이 미끄러지는 소리. 열 때는 끝에서 살짝 걸리고, 닫을 때는 책상에 톡 닿는다 */
+export function drawer(dice:Dice,shut:boolean){
+ const long=shut?.86:1.02,hit=shut?.70:.84;let v=1;
+ const rub=noise(long,dice,t=>{v+=(.35+1.3*dice()-v)*.006;const u=(t-.10)/(hit-.10);return u>0&&u<1?v*Math.pow(sin(PI*u),.8):0});
+ const knock=blank(long),k=thud(.15,shut?210:260,shut?120:170,shut?.030:.018);knock.set(k,Math.round(hit*RATE)-1);
+ return finish(mix([filter(filter(rub,'high',180),'low',1300),1],[filter(rub,'band',420,1.4),.8],[knock,shut?.16:.05]),.42,.01);
+}
 /** 셈해서 만드는 소리. 같은 소리도 조금씩 달라 여러 벌 만들어 둔다 */
 const MADE={
  smack,wipe,grab,kick,
  flop:(d:Dice)=>rustle(d,1),settle:(d:Dice)=>rustle(d,.25),
+ slide:(d:Dice)=>drawer(d,false),shut:(d:Dice)=>drawer(d,true),
  wood:(d:Dice)=>step(d,true),cloth:(d:Dice)=>step(d,false),
 } satisfies Record<string,(d:Dice)=>Float32Array>;
 /** 파일로 넣어 둔 소리 */
 type Kept='meow'|'trill'|'yawn'|'lick';
 export type Sound=keyof typeof MADE|Kept;
 /** 소리마다의 크기. 창가 소리에 얹히되 집중을 깨지 않을 만큼 */
-export const LOUD:Record<Sound|'purr',number>={purr:.80,meow:.30,trill:.24,yawn:.26,lick:.17,smack:.22,wipe:.24,grab:.44,kick:.42,flop:.40,settle:.22,wood:.10,cloth:.085};
+export const LOUD:Record<Sound|'purr',number>={purr:.80,meow:.30,trill:.24,yawn:.26,lick:.17,smack:.22,wipe:.24,grab:.44,kick:.42,flop:.40,settle:.22,slide:.26,shut:.30,wood:.10,cloth:.085};
 
 /** 이어서 되풀이해도 표가 나지 않게, 끝의 lap 초를 앞의 lap 초와 겹친다. 압축 파일의 앞뒤에 붙는 빈 곳(edge 초)은 버린다 */
 export function loop(x:Float32Array,rate:number,lap=.6,edge=.12){

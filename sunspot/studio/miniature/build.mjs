@@ -62,6 +62,7 @@ const assetTags=[
 let page=file('index.html');
 page=edit(page,'볕자리 3D','볕자리 | 호두의 서재 4','html: title');
 page=edit(page,'/*STYLE*/',file('src/style.css'),'html: style');
+page=edit(page,'<!--ROLL-->',file('studio/miniature/roll.svg'),'html: roll');
 // 담긴 것을 받을 때마다 여는 화면의 막대가 찬다. 큰 파일은 조각으로 나누어 담아 막대가 고르게 가게 한다 (꺼내는 곳은 src/pack.ts)
 const PIECE=1.2e6,packed=assetTags+`<script id="model" type="application/octet-stream">${b64('studio/linden/cat.glb')}</script>`;let got=0;
 const step=n=>{got+=n;return `<script>ready(${(.04+.66*got/packed.length).toFixed(3)})</script>`};

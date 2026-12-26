@@ -1,5 +1,6 @@
 import {take} from './pack';
 import {createDesk} from './scene';
+import {SETS} from './world/drawer';
 import {Outside} from './birds';
 import {Voice,unpack} from './voice';
 import type {Ears} from './cat/noises';
@@ -41,7 +42,7 @@ function button(sel:string,label:string,image:string){
 /** 다른 창과 한자리를 두고 겹쳐 상자로 밀려난 물건을 알린다. 가려진 창은 다시 보일 때 알린다 */
 function moved(){
  if(document.hidden||!store.bumped.length)return;
- toast(store.bumped.splice(0).map(id=>thing(id)!.name).join(', ')+', 다른 창에서 고른 자리와 겹쳐 상자에 넣어 두었어요')
+ toast(store.bumped.splice(0).map(id=>thing(id)!.name).join(', ')+', 다른 창에서 고른 자리와 겹쳐 서랍에 넣어 두었어요')
 }
 function update(){
  const t=timer;store.tick(Date.now());moved();
@@ -61,6 +62,7 @@ function update(){
  if(panel.open&&page){const o=q('#options'),top=o.scrollTop,n=[...o.querySelectorAll('button')].indexOf(document.activeElement as HTMLButtonElement);if(page==='shop')shop();else detail(page);o.scrollTop=top;if(n>=0)o.querySelectorAll('button')[n]?.focus()}
  // 친구가 오가면 화면에 보이는 자리가 달라진다
  if(placing)again();
+ if(drawn)counter();
  q('#track').hidden=!t.working;
  (q('#choose') as HTMLButtonElement).disabled=!ready||!view;
  q('#label').textContent=ready?'집중 시간':done?(demo?'체험 완료':rest?'휴식 완료':'집중 완료'):paused?'잠시 멈춤':rest?'쉬는 시간':demo?'방문 체험':'집중하는 중';
@@ -133,10 +135,9 @@ function shop(){
  page='shop';
  q('h2').textContent='호두네 가게';const o=q('#options');o.replaceChildren();purse(o);
  for(const w of [...wares,...olds]){
-  if(w===olds[0])add(o,'h3','처음부터 있던 물건');
   const mine=store.book.has(w.id),b=add(o,'button','','ware'+(mine||store.book.coins>=w.price?'':' far'));picture(b,w.id);
   const d=add(b,'div',w.name);add(d,'small',w.about);
-  add(b,'em',mine?(slots.find(s=>s.id===mine.slot)?.name??'상자 안'):w.price+'코인');b.onclick=()=>detail(w.id)
+  add(b,'em',mine?(slots.find(s=>s.id===mine.slot)?.name??'서랍 안'):w.price+'코인');b.onclick=()=>detail(w.id)
  }
  if(!panel.open)panel.showModal();q('#options').scrollTop=0
 }
@@ -148,13 +149,11 @@ function detail(id:string){
  main.disabled=!mine&&short>0;
  main.onclick=()=>{
   if(!mine){
-   // 데려오면 빈자리에 먼저 놓아 보여 준다
-   const seen=open(id).map(s=>s.id),to=['wall','right','vase','left','leaf','mid','sill','ledge','lamp','pot','bloom','specs','note','tea','hook','hang'].filter(s=>seen.includes(s));
-   if(!note(b=>b.bring(id,to,Date.now()))){detail(id);return}
+   if(!bring(id)){detail(id);return}
   }
-  panel.close();refresh();place(id)
+  panel.close();arrange();if(drawn)leave(id,!mine?.slot);refresh();place(id)
  };
- if(mine?.slot)add(o,'button','상자에 넣어 두기','plain').onclick=()=>{note(b=>b.put(id,null));refresh()};
+ if(mine?.slot)add(o,'button','서랍에 넣어 두기','plain').onclick=()=>{note(b=>b.put(id,null));refresh()};
  add(o,'button','가게로 돌아가기','plain').onclick=shop;
  if(!panel.open)panel.showModal();q('#options').scrollTop=0
 }
@@ -184,11 +183,75 @@ function choose(slot:string){
  // 고르는 사이 다른 창에서 옮겼으면 놓지 않는다. 보지 못한 물건을 말없이 치우게 되기 때문이다
  const look=(b:Book)=>[b.at(slot)?.id,b.has(placing)?.slot].join(),seen=look(store.book),was=store.book.at(slot),done=note(b=>look(b)===seen&&b.put(placing,slot));refresh();
  if(!done){toast('그사이 다른 창에서 자리가 바뀌었어요. 다시 골라 주세요');return}
- if(was&&was.id!==placing&&!store.book.has(was.id)?.slot)toast(thing(was.id)!.name+', 상자에 넣어 두었어요')
+ if(was&&was.id!==placing&&!store.book.has(was.id)?.slot)toast(thing(was.id)!.name+', 서랍에 넣어 두었어요')
 }
-q('#shop').onclick=shop;
+q('#shop').onclick=()=>{if(drawn)leave();else if(view?.drawer&&!placing)enter();else shop()};
+
+// ---- 서랍 ----
+/** 물건을 데려와 빈자리에 먼저 놓는다. 코인이 모자라면 false */
+function bring(id:string){
+ const seen=open(id).map(s=>s.id),to=['wall','right','vase','left','leaf','mid','sill','ledge','lamp','pot','bloom','specs','note','tea','hook','hang'].filter(s=>seen.includes(s));
+ return note(b=>b.bring(id,to,Date.now()))
+}
+/** 서랍을 열어 두었는지, 지금 꺼내 보고 있는 물건, 보고 있는 세트 */
+let drawn=false,held='',sheet=0;
+/** 책상 위에 놓여 있는 물건. 서랍에서는 색이 빠진다 */
+const outside=()=>[...wares,...olds].filter(w=>store.book.has(w.id)?.slot).map(w=>w.id);
+/** 서랍을 연다. 물건이 칸마다 들어 있고, 누르면 꺼내서 볼 수 있다 */
+function enter(){
+ drawn=true;held='';sheet=view!.drawer!.page;document.body.classList.add('drawing');q('#drawer').hidden=false;q('#shop').setAttribute('aria-expanded','true');counter();
+ void view!.drawer!.show(outside());q('#leave').focus({preventScroll:true})
+}
+/** 서랍을 닫는다. fly 면 새로 놓은 물건이 놓일 자리로 날아간다 */
+function leave(id='',fly=false){
+ if(!drawn)return;view?.drawer?.shut(id,fly?store.book.has(id)?.slot??'':'');
+ drawn=false;held='';document.body.classList.remove('drawing');q('#drawer').hidden=true;q('#shop').setAttribute('aria-expanded','false');if(!id)q('#shop').focus({preventScroll:true})
+}
+/** 이름표와 안내판의 글을 지금 장부에 맞춘다 */
+function counter(){
+ view?.drawer?.stock(outside());const book=store.book,o=q('#tags');
+ if(!o.children.length)for(const {id} of [...wares,...olds]){const b=add(o,'button');b.dataset.id=id;b.onclick=()=>pickUp(id)}
+ for(const b of o.children as HTMLCollectionOf<HTMLElement>){
+  const id=b.dataset.id!,w=thing(id)!,mine=book.has(id),short=w.price-book.coins+book.debt,text=mine?(mine.slot?'책상 위':'넣어 둔 것'):w.price+'코인';
+  if(b.textContent!==text)b.textContent=text;b.className=mine?(mine.slot?'mine away':'mine'):short>0?'far':'';b.setAttribute('aria-pressed',String(id===held));
+  b.setAttribute('aria-label',w.name+', '+text);
+ }
+ const w=thing(held),mine=w&&book.has(held),short=w?w.price-book.coins+book.debt:0,main=q('#take') as HTMLButtonElement;
+ const say=(sel:string,text:string)=>{if(q(sel).textContent!==text)q(sel).textContent=text};
+ const where=mine&&slots.find(s=>s.id===mine.slot)?.name;
+ say('#name',w?w.name:'호두네 가게 '+(sheet+1)+'/'+SETS.length);
+ say('#about',w?w.about+(where?'. 지금 있는 곳은 '+where:mine&&!w.home?'. '+date(mine.got)+'에 데려왔어요':''):book.debt?'먼저 쓴 '+book.debt+'코인을 채우는 중이에요':SETS[sheet].some(id=>book.has(id)?.slot)?'색이 빠진 물건은 지금 책상 위에 있어요':'물건을 누르면 꺼내서 볼 수 있어요');
+ main.hidden=!w;main.disabled=!!w&&!mine&&short>0;
+ say('#take',!w?'':mine?(mine.slot?'자리 옮기기':'책상에 놓기'):short>0?short+'코인 더 모으면 데려올 수 있어요':w.price+'코인으로 데려오기');
+ say('#leave',w?(mine?.slot?'뒤로':'도로 넣기'):'서랍 닫기');q('#list').hidden=q('#next').hidden=!!w;q('#stow').hidden=!mine?.slot
+}
+/** 서랍을 닫았다가 다음(1)이나 앞(-1) 세트로 다시 연다. 끝에서는 처음으로 돌아간다 */
+function flip(by:number){
+ if(!drawn||held||panel.open)return;const n=(sheet+by+SETS.length)%SETS.length;if(view?.drawer?.turn(n)){sheet=n;counter()}
+}
+/** 서랍의 물건을 꺼내 든다 */
+function pickUp(id:string){
+ if(!drawn)return;
+ // 하나를 들고 있을 때 다른 곳을 누르면 도로 넣는다
+ held=held===id?'':id;view?.drawer?.hold(held);counter();
+ // 꺼내 들면 이름표를 걷으므로, 짚고 있던 곳을 안내판으로 옮기고 도로 넣으면 그 이름표로 돌려준다
+ const take=q('#take') as HTMLButtonElement,to=held?(take.disabled?q('#leave'):take):q(`#tags [data-id=${id}]`);setTimeout(()=>{if(drawn)to.focus({preventScroll:true})},held?0:120)
+}
+q('#take').onclick=()=>{
+ const id=held,fresh=!store.book.has(id)?.slot;if(!drawn||!id)return;
+ if(fresh){
+  if(!store.book.has(id)){if(!bring(id)){refresh();return}}
+  else{const free=open(id).find(s=>!store.book.at(s.id));if(free)note(b=>b.put(id,free.id))}
+ }
+ // 서랍을 새로 채우기 전에 닫기 시작해야 데려온 물건이 손에서 날아간다
+ arrange();leave(id,fresh);refresh();place(id)
+};
+q('#stow').onclick=()=>{const id=held;note(b=>b.put(id,null));refresh();toast(thing(id)!.name+', 서랍에 넣어 두었어요');view?.drawer?.hold(id)};
+q('#leave').onclick=()=>{if(held)pickUp(held);else leave()};
+q('#list').onclick=shop;q('#next').onclick=()=>flip(1);
+document.addEventListener('keydown',e=>{if(drawn&&(e.key==='ArrowRight'||e.key==='ArrowLeft'))flip(e.key==='ArrowRight'?1:-1);if(e.key==='Escape'&&drawn&&!panel.open){if(held)pickUp(held);else leave()}});
 q('#placed').onclick=()=>place('');
-q('#keep').onclick=()=>{note(b=>b.put(placing,null));refresh();place('');toast('상자에 넣어 두었어요. 가게에서 다시 꺼낼 수 있어요')};
+q('#keep').onclick=()=>{note(b=>b.put(placing,null));refresh();place('');toast('서랍에 넣어 두었어요. 가게에서 다시 꺼낼 수 있어요')};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&placing)place('')});
 /** 책상 위 물건을 누르면 이름과 데려온 날을 알려 준다 */
 function tell(id:string){
@@ -281,9 +344,12 @@ async function init(){
  view=await createDesk(q('#room') as HTMLCanvasElement,bytes.buffer,on=>{
   const s=on?'방 전체 보기':'호두 곁으로',b=q('#near');
   document.body.classList.toggle('near',on);b.setAttribute('aria-pressed',String(on));b.title=s;b.setAttribute('aria-label',s)
- },tell,choose,stage,ears);void unpack().catch(()=>{});
+ },tell,choose,stage,ears,{
+  pick(id){if(held)pickUp(held);else if(id)pickUp(id)},swipe:flip,
+  tags(list,shown){const o=q('#tags');o.classList.toggle('shown',!!shown);if(list.length)for(const b of o.children as HTMLCollectionOf<HTMLElement>){const t=list.find(t=>t.id===b.dataset.id);b.hidden=!t;if(t)b.style.translate=t.x+'px '+t.y+'px'}}
+ });void unpack().catch(()=>{});
  try{const old=localStorage.getItem(photoKey);if(old)view.setPhoto(old)}catch{}
- window.addEventListener('resize',()=>{if(placing)place(placing)});
+ window.addEventListener('resize',()=>{if(placing)place(placing);if(drawn){held='';view?.drawer?.hold('');counter()}});
  // 다 열리기 전에는 뒤에 있는 단추를 누를 수 없다
  lastView='';update();q('#loading').hidden=true;q('footer').hidden=false;for(const e of ['header','main'])q(e).inert=false;
  window.addEventListener('pagehide',()=>store.leave(Date.now()));

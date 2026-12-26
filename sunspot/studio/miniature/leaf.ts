@@ -171,6 +171,8 @@ export function leafMaterial(short:string,baked:T.Color,range:number,gate:string
   roughness:earth?.95:petal?.75:.54,metalness:0,envMap:env,envMapIntensity:petal?.2:.30,
  });
  const face=petal||earth?baked.clone():new T.Color().setRGB(tone[0],tone[1],tone[2]);
+ // 서랍의 모형이 같은 색을 쓴다
+ mat.userData.tone=face;
  mat.onBeforeCompile=shader=>{
   shader.uniforms.uSunDir=G.uSunDir;
   shader.uniforms.uVein={value:veins};
