@@ -231,6 +231,8 @@ export class Acts{
  before(){
   for(const [n,q] of this.held)this.cat.skel.bone(n).quaternion.copy(q);
   this.held.clear();
+  // 몸에 붙여 감은 꼬리는 구르기 시작할 때 풀고, 돌아올 때 도로 붙인다
+  this.cat.tailHug=1-smoothstep(this.roll/.35);
   if(this.hip){this.cat.skel.bone('pelvis').position.copy(this.hip);this.hip=null}
  }
  after(dt:number){

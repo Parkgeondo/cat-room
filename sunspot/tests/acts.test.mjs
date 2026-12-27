@@ -22,6 +22,7 @@ test('하품, 핥기, 드러눕기가 튀지 않고 이어지며, 끝나면 하�
   const r=app.perform(kind,pose,{seed,side}),at=`${kind} ${pose} ${side} ${seed}`;
   assert.ok(r.started&&r.finite&&r.time>2&&r.time<20,`${at}: ${JSON.stringify(r)}`);
   assert.ok(r.off<1e-6,`${at}: 끝난 뒤 ${r.off} 어긋남 (${r.offAt})`);
+  assert.ok(r.tail<(kind==='belly'?.12:1e-6)&&r.late<1e-3,`${at}: 꼬리가 ${r.tail}, 2초 뒤 ${r.late} 어긋남`);
   assert.ok(r.turn<14,`${at}: 한 칸에 ${r.turn.toFixed(1)}° 돎 (${r.where})`);
   if(kind==='yawn')assert.ok(r.open>.95);
   assert.equal(r.roll>.99,kind==='belly');
@@ -33,6 +34,7 @@ test('부르면 하던 버릇을 곧 마치고, 급히 마쳐도 튀지 않는�
   if(r.after<0)continue;
   assert.ok(r.after<(kind==='belly'?3.1:1),`${at}: ${r.after.toFixed(2)}초 뒤에 끝남`);
   assert.ok(r.off<1e-6&&r.turn<16,`${at}: ${r.turn.toFixed(1)}° (${r.where}), 어긋남 ${r.off} (${r.offAt})`);
+  assert.ok(r.tail<(kind==='belly'?.12:1e-6)&&r.late<1e-3,`${at}: 꼬리가 ${r.tail}, 2초 뒤 ${r.late} 어긋남`);
  }
 });
 test('자세에 맞는 버릇만 하고, 두 번 내리 심심하게 쉬거나 같은 버릇을 되풀이하지 않는다',()=>{

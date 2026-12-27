@@ -54,7 +54,7 @@ function coat(mesh:T.SkinnedMesh,m:T.MeshLambertMaterial,eyes:T.Vector3[]){
  const n=new T.Vector3(),p=new T.Vector3(),d=new T.Vector3();
  const comb=new Float32Array(at.position.count*4),fade=T.MathUtils.smoothstep;
  for(let i=0;i<at.position.count;i++){
-  p.fromBufferAttribute(at.position as T.BufferAttribute,i);n.fromBufferAttribute(at.normal as T.BufferAttribute,i).normalize();
+  p.fromBufferAttribute(at.aPaint as T.BufferAttribute,i);n.fromBufferAttribute(at.normal as T.BufferAttribute,i).normalize();
   const x=Math.abs(p.x),head=fade(p.y,.24,.29)*fade(p.z,.15,.2),ear=head*fade(p.y,.35,.365);
   // 빗은 방향: 얼굴은 코에서 바깥으로, 몸은 뒤쪽 아래로, 다리는 아래로, 꼬리는 끝으로
   if(p.y>.272&&p.z>.177)d.set(14*p.x,p.y>.352?1:(p.y-.323)*30,-.95);
@@ -67,7 +67,7 @@ function coat(mesh:T.SkinnedMesh,m:T.MeshLambertMaterial,eyes:T.Vector3[]){
   if(p.z<-.164)len=.0135;
   len*=T.MathUtils.lerp(.34,1,fade(p.y,.018,.09))*fade(p.y,.001,.008);
   // 눈, 코, 입 둘레는 털을 짧게 줄인다
-  for(const e of eyes)len*=fade(Math.hypot((p.x-e.x)*.84,p.y-e.y)+(p.z<.22?1:0),.0135,.03);
+  for(const e of eyes)len*=fade(Math.hypot((at.position.getX(i)-e.x)*.84,at.position.getY(i)-e.y)+(p.z<.22?1:0),.0135,.03);
   if(p.z>.262)len*=fade(Math.hypot(x,(p.y-.303)*1.1),.008,.024)*.8;
   if(x<.022&&p.z>.255)len*=T.MathUtils.lerp(fade(Math.abs(p.y-.2875),.0025,.012),1,fade(x,.014,.022));
   if(at.aMouth?.getX(i))len=0;
@@ -129,7 +129,7 @@ function coat(mesh:T.SkinnedMesh,m:T.MeshLambertMaterial,eyes:T.Vector3[]){
  for(let i=0;i<at.position.count;i++){shift[i*2]*=stay[i];shift[i*2+1]*=stay[i]}
  const g=new T.InstancedBufferGeometry();
  g.setIndex(src.index);
- for(const name of ['position','normal','skinIndex','skinWeight','uv','aMouth'])g.setAttribute(name,at[name]);
+ for(const name of ['position','normal','skinIndex','skinWeight','uv','aMouth','aPaint'])g.setAttribute(name,at[name]);
  g.setAttribute('aComb',new T.BufferAttribute(comb,4));g.setAttribute('aShift',new T.BufferAttribute(shift,2));
  g.morphTargetsRelative=true;g.morphAttributes.position=src.morphAttributes.position;g.morphAttributes.normal=src.morphAttributes.normal;
  g.instanceCount=LAYERS;
@@ -163,12 +163,11 @@ function eyeCenters(model:ModelCat){
 }
 
 /**
- * 눈알을 눈구멍에 앉힌다.
- * 1. 눈꼬리가 눈머리보다 뒤에 있는데 눈알은 앞만 보는 볼록한 원판이라 옆에서 튀어나와 보였다 → 눈꼬리 쪽으로 기울이고 덜 볼록하게 한다.
- * 2. 눈을 감으면 눈알이 납작하게 눌려 눈동자도 함께 찌그러졌다 → 옮겨 간 자리에 원래 있던 그림(홍채)과 면 방향(각막)을 보여
- *    눈꺼풀이 덮는 것처럼 보이게 한다. 감은 정도 0, .5, 1 에서 꼭 맞고 그 사이는 2차식이다.
+ * 눈을 감을 때 눈알이 찌그러져 보이지 않게 한다. 눈알의 자리와 기울기는 모델에 있다.
+ * 눈알은 눈꺼풀과 함께 납작하게 눌리므로, 옮겨 간 자리에 원래 있던 그림(홍채)과 면 방향(각막)을 보여
+ * 눈꺼풀이 덮는 것처럼 보이게 한다. 감은 정도 0, .5, 1 에서 꼭 맞고 그 사이는 2차식이다.
  */
-function seatEye(mesh:T.SkinnedMesh,eyes:T.Vector3[]){
+function seatEye(mesh:T.SkinnedMesh){
  const g=mesh.geometry,pos=g.attributes.position as T.BufferAttribute,k=mesh.morphTargetDictionary!.Blink;
  const lid=g.morphAttributes.position![k] as T.BufferAttribute,count=pos.count;
  const iris=(mesh.material as T.Material).name==='CAT_Eye';
@@ -202,12 +201,6 @@ function seatEye(mesh:T.SkinnedMesh,eyes:T.Vector3[]){
  }
  // 감을 때 눈알이 뒤로 꺼지면 옆에서 눈꺼풀 안쪽이 비어 보인다 → 눈꺼풀 바로 뒤에 머물게 한다
  for(let i=0;i<count;i++)lid.setZ(i,-.0038);
- const seated=pos.clone();
- for(let i=0;i<count;i++){
-  const x=pos.getX(i),e=eyes[x>0?1:0],out=(Math.abs(x)-Math.abs(e.x))/.015;
-  seated.setZ(i,.2618-.0030*out+(pos.getZ(i)-.2577)*.42);
- }
- g.setAttribute('position',seated);
 }
 
 function fur(m:T.MeshLambertMaterial,guest:boolean){
@@ -216,7 +209,7 @@ function fur(m:T.MeshLambertMaterial,guest:boolean){
  m.customProgramCacheKey=()=>guest?'hodu-guest':'hodu-fur';
  m.onBeforeCompile=(shader,r)=>{
   base.call(m,shader,r);
-  shader.vertexShader='attribute float aMouth;varying float vMouth;varying vec3 vHodu;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvHodu=position*1000.;vMouth=aMouth;');
+  shader.vertexShader='attribute float aMouth;attribute vec3 aPaint;varying float vMouth;varying vec3 vHodu;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvHodu=aPaint*1000.;vMouth=aMouth;');
   shader.fragmentShader=`varying float vMouth;varying vec3 vHodu;uniform vec3 uSH[9];
    #ifdef COAT
    varying float vH;varying vec3 vComb;varying vec2 vRoot;varying float vLong;
@@ -354,9 +347,12 @@ export function animateHodu(model:ModelCat,guest=false,shape=readAppearance()){
  const closed={value:0},eyeAt=eyeCenters(model);
  for(const mesh of model.meshes){
   const m=mesh.material as T.MeshLambertMaterial;
-  if(m.name==='CAT_Fur'){shapeMouth(mesh);fur(m,guest);coat(mesh,m,eyeAt)}
+  if(m.name==='CAT_Fur'){
+   // 입술 선, 콧등, 털 길이는 처음 빚은 얼굴의 자리로 정한다. 모델에서 얼굴을 고치면 그 자리(_PAINT)가 살갗을 따라온다
+   const at=mesh.geometry.attributes;mesh.geometry.setAttribute('aPaint',at._paint??at.position);
+   shapeMouth(mesh);fur(m,guest);coat(mesh,m,eyeAt)}
   else if(m.name==='CAT_Eye'||m.name==='CAT_Cornea'){
-   seatEye(mesh,eyeAt);eyes(m,closed);mesh.castShadow=false;
+   seatEye(mesh);eyes(m,closed);mesh.castShadow=false;
   }else if(m.name==='Hodu_Whiskers'){
    mesh.castShadow=false;
    m.transparent=true;m.depthWrite=false;m.opacity=.66;m.side=T.DoubleSide;

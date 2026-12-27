@@ -33,6 +33,30 @@ test('HTML 용량과 남은 자리표시자 확인',()=>{
  }
 });
 
+test('호두 모델에는 앱이 읽는 입안 자료와 혀, 이빨, 셰이프 키가 있다',async()=>{
+ const {open}=await import('../studio/linden/glb.mjs'),g=open(readFileSync(join(root,'studio/linden/cat.glb'))),{json}=g,body=json.meshes[0],fur=body.primitives[0];
+ assert.equal(json.materials[fur.material].name,'CAT_Fur');
+ for(const k of ['HeadSize','Cheeks','EarSize','EyeSize','BodySize','Breath','Smiling','Blink','Fold','Seated','Support'])assert.ok(body.extras.targetNames.includes(k),k);
+ const mouth=g.read(fur.attributes._MOUTH),lift=g.read(fur.attributes._LIFT),w=g.read(fur.attributes.WEIGHTS_0);
+ assert.ok(mouth.some(v=>v>.5)&&mouth.some(v=>v<.5)&&lift.some(v=>v>0));
+ for(let i=0;i<w.length;i+=4)assert.ok(Math.abs(w[i]+w[i+1]+w[i+2]+w[i+3]-1)<.01,'웨이트 '+i/4);
+ const under=name=>json.nodes.filter(n=>n.children?.some(c=>json.nodes[c].name.startsWith(name))).map(n=>n.name);
+ assert.deepEqual(under('Hodu_Tongue'),['jaw']);assert.deepEqual(under('Hodu_Tooth').sort(),['head','jaw']);
+});
+
+test('꼬리뼈는 꼬리 살의 가운데를 지나고, 꼬리는 뿌리가 가장 굵고 끝으로 갈수록 가늘다',async()=>{
+ const {open}=await import('../studio/linden/glb.mjs'),g=open(readFileSync(join(root,'studio/linden/cat.glb'))),a=g.json.meshes[0].primitives[0],p=g.read(a.attributes.POSITION),I=g.read(a.indices);
+ const at=JSON.parse(readFileSync(join(root,'studio/linden/rig.json'),'utf8')).bones.filter(b=>b.name.startsWith('tail_')).map(b=>b.head);assert.equal(at.length,10);
+ let last=99;
+ for(let k=1;k<9;k++){
+  // 관절에서 꼬리에 수직으로 자른 단면. 몸통이나 다리가 걸리지 않게 가까운 것만 본다
+  const o=at[k],d=at[k+1].map((v,i)=>v-at[k-1][i]),n=Math.hypot(...d),y=-d[2]/n,z=d[1]/n,up=[],side=[];
+  for(let i=0;i<I.length;i+=3){const v=[0,1,2].map(c=>[0,1,2].map(e=>p[I[i+c]*3+e]-o[e])),s=v.map(q=>q[1]*d[1]+q[2]*d[2]);
+   for(let c=0;c<3;c++){const e=(c+1)%3;if(s[c]*s[e]>=0)continue;const u=s[c]/(s[c]-s[e]),q=v[c].map((x,j)=>x+(v[e][j]-x)*u);if(Math.hypot(...q)<.03){side.push(q[0]*1e3);up.push((q[1]*y+q[2]*z)*1e3)}}}
+  const [l,r,b,t]=[Math.min(...side),Math.max(...side),Math.min(...up),Math.max(...up)],why=`tail_${k+1}: 폭 ${(r-l).toFixed(1)}, 높이 ${(t-b).toFixed(1)}, 치우침 ${((l+r)/2).toFixed(1)} ${((b+t)/2).toFixed(1)}`;
+  assert.ok(Math.abs(l+r)/2<1.5&&Math.abs(b+t)/2<1.5,why);assert.ok(r-l<last+.3&&r-l>(k<8?30:25),why);last=r-l;
+ }
+});
 test('여는 화면은 큰 파일보다 먼저 나오고, 막대는 줄지 않고 고르게 찬다',()=>{
  const steps=[...html.matchAll(/<script>ready\(([\d.]+)\)<\/script>/g)],at=steps.map(m=>Number(m[1]));
  const order=['function failed(','DOMContentLoaded','function ready(','<style>','id="loading"','id="atelier"'].map(s=>{const i=html.indexOf(s);assert.ok(i>=0,s+' 없음');return i});

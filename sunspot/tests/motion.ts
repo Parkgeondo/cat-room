@@ -462,9 +462,10 @@ export function perform(kind:Act,pose:'sit'|'loaf',{seed=1,stop=-1,side=1}={}){
    names.forEach((n,i)=>{cat.skel.bone(n).getWorldQuaternion(q);const a=q.angleTo(prev[i])*180/Math.PI;prev[i].copy(q);if(a>turn){turn=a;where=n+' '+time.toFixed(2)+'초'}});
   }
   both();
-  let off=0,offAt='';
-  for(const n of names){const a=cat.skel.bone(n),b=twin.skel.bone(n);const e=Math.max(a.quaternion.angleTo(b.quaternion),a.position.distanceTo(b.position)*10);if(e>off){off=e;offAt=n}}
-  return {started,time,after:left<0?-1:time-left,turn,where,open,roll,off,offAt,finite:prev.every(p=>Number.isFinite(p.x+p.w))};
+  // 드러누우면 몸에 붙인 꼬리를 풀었다가 도로 붙이므로, 꼬리(tail)는 끝난 때와 2초 뒤(late)를 따로 잰다
+  const apart=(list:string[])=>{let off=0,at='';for(const n of list){const a=cat.skel.bone(n),b=twin.skel.bone(n),e=Math.max(a.quaternion.angleTo(b.quaternion),a.position.distanceTo(b.position)*10);if(e>off){off=e;at=n}}return [off,at] as const};
+  const [off,offAt]=apart(names.filter(n=>!n.startsWith('tail_'))),[tail]=apart(names.filter(n=>n.startsWith('tail_')));for(let t=0;t<2;t+=step)both();const [late]=apart(names);
+  return {started,time,after:left<0?-1:time-left,turn,where,open,roll,off,offAt,tail,late,finite:prev.every(p=>Number.isFinite(p.x+p.w))};
  }finally{Math.random=old}
 }
 /** 버릇만 minutes 분 동안 정하게 한다 (앉기와 식빵을 번갈아) */
@@ -493,6 +494,7 @@ export function pelt(glb:Uint8Array,skel:CatSkeleton){
   return new BufferAttribute(new A(bin.buffer,(v.byteOffset??0)+(a.byteOffset??0),a.count*n),n)};
  const p=json.meshes[0].primitives[0],g=new BufferGeometry();
  g.setAttribute('position',read(p.attributes.POSITION));g.setAttribute('normal',read(p.attributes.NORMAL));g.setAttribute('skinIndex',read(p.attributes.JOINTS_0));g.setAttribute('skinWeight',read(p.attributes.WEIGHTS_0));g.setIndex(read(p.indices));
+ for(const k of ['_MOUTH','_LIFT'])if(k in p.attributes)g.setAttribute(k.toLowerCase(),read(p.attributes[k]));
  const part=(q:{bufferView:number,byteOffset?:number})=>(json.bufferViews[q.bufferView].byteOffset??0)+(q.byteOffset??0);
  // 표정과 자세의 변형. 바뀌는 점만 적힌 것도 있다
  const forms:string[]=json.meshes[0].extras.targetNames;
@@ -654,25 +656,25 @@ export function wag(seed:number,side:number,strength=1){
 }
 
 
-/** 실제 털가죽으로 방석을 눌러 본다. 앱에서처럼 자세에 맞춰 살갗의 모양을 바꾸고, 천은 움직이는 동안 두 칸에 한 번, 쉬는 동안 여섯 칸에 한 번 고친다. 앉거나 엎드린 동안 눌린 깊이, 살갗이 천에 잠기거나 떠 있는 정도, 떨림, 떠난 뒤 남은 자국 (mm) */
+/** 실제 털가죽으로 방석을 눌러 본다. 앱에서처럼 자세에 맞춰 살갗의 모양을 바꾸고, 천은 움직이는 동안 두 칸에 한 번, 쉬는 동안 여섯 칸에 한 번 고친다. 앉거나 엎드린 동안 눌린 깊이, 꼬리 때문에 더 눌린 깊이(dip, 꼬리 없이 누른 천과 견준다), 살갗이 천에 잠기거나 떠 있는 정도, 떨림, 떠난 뒤 남은 자국 (mm) */
 export function squash(glb:Uint8Array,pose:'sit'|'loaf',seed=1){
  const old=Math.random;Math.random=seeded(seed);
  try{
   const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true}),step=1/60,cushions=makeCushions();
   cat.clipWalk=false;cat.placeAt(-.111,.018,.936);cat.tailRestSide=-1;cat.cloth=(x,z)=>Math.max(...cushions.map(c=>c.top(x,z)));
-  const mesh=pelt(glb,cat.skel),sole=new Sole([mesh]),here=cushions[0],P=here.cloth.attributes.position,start=(P.array as Float32Array).slice();
+  const mesh=pelt(glb,cat.skel),sole=new Sole([mesh]),here=cushions[0],bare=makeCushions(),P=here.cloth.attributes.position,start=(P.array as Float32Array).slice();
   let was=0,shake=0,finite=true,most=0,brush=0,clear=99,tremble=0;const tip=new Vector3(),tip0=new Vector3();
   let clock=0,skip=0,since=0;
   const run=(t:number,still=false)=>{for(let k=0;k<t;k+=step){
    cat.update(step);clock+=step;since+=step;mould(mesh,cat.eyeClose,clock,0,cat.sit);cat.skel.root.updateMatrixWorld(true);
-   if(++skip>=(cat.sit?.phase==='hold'?6:2)){skip=0;for(const c of cushions)c.clear();sole.each(.145,(x,y,z,light)=>{for(const c of cushions)c.touch(x,y,z,light)});for(const c of cushions)c.update(since);since=0}
+   if(++skip>=(cat.sit?.phase==='hold'?6:2)){skip=0;for(const c of [...cushions,...bare])c.clear();sole.each(.145,(x,y,z,light)=>{for(const c of cushions)c.touch(x,y,z,light);if(!light)for(const c of bare)c.touch(x,y,z)});for(const c of cushions)c.update(since);for(const c of bare)c.update(since);since=0}
    most=Math.max(most,...cushions.map(c=>c.deepest));if(still)shake=Math.max(shake,Math.abs(here.deepest-was));was=here.deepest;
    if(cat.sit?.phase==='enter')sole.each(.16,(x,y,z,light)=>{const h=light?Math.max(...cushions.map(c=>c.at(x,z))):0;if(h)brush=Math.max(brush,h-y)});
    cat.skel.bone('tail_09').getWorldPosition(tip);if(cat.sit&&cat.tailRest>.2&&cat.tailRest<.7)clear=Math.min(clear,tip.y-Math.max(...cushions.map(c=>c.top(tip.x,tip.z))));if(still)tremble=Math.max(tremble,tip.distanceTo(tip0)/step);tip0.copy(tip);
   }};
   run(.5);cat.sitDown(pose);run(4);run(3,true);
-  const pressed=here.deepest;let sunk=0,near=9,under=0,laid=0,tails=0,dip=0;const hip=cat.skel.bone('pelvis').getWorldPosition(new Vector3());
-  sole.each(.16,(x,y,z,light)=>{const h=light?here.at(x,z):0;if(!h)return;tails++;under=Math.max(under,h-y);if(Math.hypot(x-hip.x,z-hip.z)>.17)dip=Math.max(dip,here.height(x-here.spot.x,z-here.spot.z)-h);if(Math.abs(y-h)<.006)laid++});
+  const pressed=here.deepest;let sunk=0,near=9,under=0,laid=0,tails=0,dip=0;
+  sole.each(.16,(x,y,z,light)=>{const h=light?here.at(x,z):0;if(!h)return;tails++;under=Math.max(under,h-y);dip=Math.max(dip,bare[0].at(x,z)-h);if(Math.abs(y-h)<.006)laid++});
   sole.each(.075,(x,y,z,light)=>{const h=light?0:here.at(x,z);if(!h)return;sunk=Math.max(sunk,h-y);near=Math.min(near,Math.abs(y-h))});
   for(const c of cushions)for(const g of [c.cloth.attributes.position,c.cloth.attributes.normal])for(const v of g.array)finite&&=Number.isFinite(v);
   cat.standUp();run(2);cat.setGoal(new Vector3(1.2,0,-.054));run(9);
@@ -680,12 +682,12 @@ export function squash(glb:Uint8Array,pose:'sit'|'loaf',seed=1){
   return {points:sole.size,pressed:pressed*1e3,most:most*1e3,sunk:sunk*1e3,near:near*1e3,shake:shake*1e3,mark:mark*1e3,brush:brush*1e3,clear:clear*1e3,dip:dip*1e3,tremble,under:under*1e3,laid,tails,left:cat.chest.x,finite};
  }finally{Math.random=old}
 }
-/** 식빵을 구운 몸의 겉모습 (mm). round 는 엉덩이 뒤가 꼬리 밑(9cm)과 바닥(5mm)을 잇는 곧은 금보다 볼록한 정도(칼로 자른 듯하면 0 에 가깝다), paws 는 뒷발이 같은 높이의 몸 밖으로 나온 거리, gap 은 배와 바닥 사이 */
-export function bread(glb:Uint8Array,seed=1){
+/** 식빵을 구운 몸의 겉모습 (mm). round 는 엉덩이 뒤가 꼬리 밑(9cm)과 바닥(5mm)을 잇는 곧은 금보다 볼록한 정도(칼로 자른 듯하면 0 에 가깝다), back 은 꼬리 밑 엉덩이가 등뼈 가운데(spine_02)에서 뒤로 나온 거리, loose 는 몸에 감은 꼬리가 살갗에서 떨어진 가장 먼 틈, paws 는 뒷발이 같은 높이의 몸 밖으로 나온 거리, gap 은 배와 바닥 사이 */
+export function bread(glb:Uint8Array,seed=1,side=1){
  const old=Math.random;Math.random=seeded(seed);
  try{
   const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true}),run=(t:number)=>{for(let k=0;k<t*60;k++)cat.update(1/60)};
-  cat.clipWalk=false;cat.placeAt(-.111,.018,.936);run(.5);cat.sitDown('sit');run(3.5);cat.shiftRest('loaf');run(4);cat.skel.root.updateMatrixWorld(true);
+  cat.clipWalk=false;cat.placeAt(-.111,.018,.936);run(.5);cat.sitDown('sit');run(3.5);cat.shiftRest('loaf');cat.tailRestSide=side;run(4);cat.skel.root.updateMatrixWorld(true);
   const mesh=pelt(glb,cat.skel),{bones,boneInverses}=mesh.skeleton,{position:P,skinIndex:J,skinWeight:W}=mesh.geometry.attributes;mould(mesh,0,0,0,cat.sit);
   const M=bones.map((b,i)=>new Matrix4().multiplyMatrices(b.matrixWorld,boneInverses[i])),forms=mesh.geometry.morphAttributes.position!,on=mesh.morphTargetInfluences!,v=new Vector3(),w=new Vector3(),at=cat.skel.bone('spine_02').getWorldPosition(new Vector3()),floor=room.heightAt(at.x,at.z);
   const body:number[][]=[],feet:number[][]=[];
@@ -699,7 +701,11 @@ export function bread(glb:Uint8Array,seed=1){
   // 앞뒤 1cm, 위아래 6mm 안의 몸통보다 옆으로 더 나온 발
   const paws=Math.max(...feet.map(f=>{const near=body.filter(p=>Math.abs(p[2]-f[2])<10&&Math.abs(p[1]-f[1])<6&&p[0]*f[0]>0);return near.length?Math.abs(f[0])-Math.max(...near.map(p=>Math.abs(p[0]))):99}));
   const line=(y:number)=>rear(5)+(rear(90)-rear(5))*(y-5)/85;
-  return {round:Math.min(...[30,45,60].map(y=>line(y)-rear(y))),paws,gap:Math.min(...body.filter(p=>Math.abs(p[2])<40).map(p=>p[1]))};
+  // 꼬리 관절마다 가장 가까운 몸통 살갗까지의 거리에서 그 자리 꼬리의 굵기를 뺀다
+  const loose=Math.max(...[18,17.5,17,16.8,16.5,16,15.5,13.2,10.2].map((thick,k)=>{
+   const q=cat.skel.bone('tail_'+String(k+2).padStart(2,'0')).getWorldPosition(new Vector3()).sub(at),x=(q.x*Math.cos(cat.yaw)-q.z*Math.sin(cat.yaw))*1e3,y=(q.y+at.y-floor)*1e3,z=(q.x*Math.sin(cat.yaw)+q.z*Math.cos(cat.yaw))*1e3;
+   return Math.min(...body.map(p=>Math.hypot(p[0]-x,p[1]-y,p[2]-z)))-thick}));
+  return {round:Math.min(...[30,45,60].map(y=>line(y)-rear(y))),back:-Math.min(...[30,45,60].map(rear)),loose,paws,gap:Math.min(...body.filter(p=>Math.abs(p[2])<40).map(p=>p[1]))};
  }finally{Math.random=old}
 }
 /** 아무도 없는 방석의 모양: 크기, 딛는 높이보다 도톰한 정도(mm), 뒤집힌 윗면의 수, 이음매 */

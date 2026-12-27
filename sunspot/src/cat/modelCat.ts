@@ -13,6 +13,8 @@ import { corneaMat, irisMat } from './eyeMats';
  */
 export class ModelCat {
   readonly meshes: THREE.SkinnedMesh[] = [];
+  /** 뼈에 그대로 매달린 것(혀, 이)과 쉬는 자세에서의 자리 (모델 좌표) */
+  readonly loose: { mesh: THREE.Mesh; bone: string; at: THREE.Matrix4 }[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly swapped = new Map<THREE.Material, THREE.Material>();
   private pupil: { value: number } | null = null;
@@ -23,8 +25,14 @@ export class ModelCat {
     const gltf=await new GLTFLoader().parseAsync(bytes,'');
     const mc = new ModelCat();
     const found: THREE.SkinnedMesh[] = [];
+    gltf.scene.updateMatrixWorld(true);
     gltf.scene.traverse((o) => {
       if ((o as THREE.SkinnedMesh).isSkinnedMesh) found.push(o as THREE.SkinnedMesh);
+      else if ((o as THREE.Mesh).isMesh && /^Hodu_(Tongue|Tooth)/.test(o.name)) {
+        let bone = o.parent;
+        while (bone && !(bone as THREE.Bone).isBone) bone = bone.parent;
+        if (bone) mc.loose.push({ mesh: o as THREE.Mesh, bone: bone.name, at: o.matrixWorld.clone() });
+      }
     });
     const one = new THREE.Vector3(1, 1, 1);
     for (const m of found) {

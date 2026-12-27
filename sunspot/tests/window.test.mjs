@@ -41,10 +41,13 @@ test('앉거나 엎드리면 방석이 살갗에 닿은 만큼 눌리고, 떠나
   assert.ok(r.clear>25,at);
  }
 });
-test('식빵을 구우면 엉덩이가 둥글고, 뒷발이 몸 밑에 숨고, 배가 바닥에 닿는다',()=>{
+test('식빵을 구우면 엉덩이가 알맞게 둥글고, 꼬리가 몸에 붙고, 뒷발이 몸 밑에 숨고, 배가 바닥에 닿는다',()=>{
  // 뒷발을 가리려고 살을 바닥까지 곧게 끌어내려 엉덩이가 칼로 자른 듯했고(round 1.6), 흰 뒷발이 배 옆으로 31mm 나왔다
- const r=app.bread(readFileSync(root+'studio/linden/cat.glb')),at=JSON.stringify(r);
- assert.ok(r.round>6,at);assert.ok(r.paws<-3,at);assert.ok(r.gap<3,at);
+ // 그 뒤에는 꼬리 밑이 뒤로 132mm 까지 부풀어 엉덩이가 상자 같았고(back), 꼬리가 몸에서 27mm 떨어져 뻗었다(loose)
+ for(const side of [1,-1]){
+  const r=app.bread(readFileSync(root+'studio/linden/cat.glb'),1,side),at=side+' '+JSON.stringify(r);
+  assert.ok(r.round>5,at);assert.ok(r.back<112,at);assert.ok(r.loose<9,at);assert.ok(r.paws<-3,at);assert.ok(r.gap<3,at);
+ }
 });
 test('새소리는 귀에 거슬리지 않는 높이와 길이로, 부를 때마다 조금씩 다르게 난다',()=>{
  let a=3;const dice=()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};

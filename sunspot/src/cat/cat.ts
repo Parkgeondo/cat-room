@@ -21,11 +21,15 @@ export type LegId = 'LF' | 'RF' | 'LH' | 'RH';
 export const LEG_IDS: readonly LegId[] = ['LF', 'RF', 'LH', 'RH'];
 export const LEG_LABELS: Record<LegId, string> = { LF: '왼앞', RF: '오른앞', LH: '왼뒤', RH: '오른뒤' };
 
-/** 꼬리 점마다의 굵기 반지름 (m, 모델에서 잰 값) — 바닥에서 이만큼 뜬다 */
-const TAIL_R = [0.018, 0.02, 0.022, 0.021, 0.019, 0.0175, 0.017, 0.0165, 0.0145, 0.0115, 0.009];
+/** 꼬리 점마다의 굵기 반지름 (m, 모델에서 잰 값에 휘며 눌리는 몫 1.5mm 를 더했다) — 바닥에서 이만큼 뜬다 */
+const TAIL_R = [0.021, 0.02, 0.0193, 0.0187, 0.0183, 0.018, 0.0176, 0.017, 0.0148, 0.0115, 0.009];
 /** 꼬리 마디 방향이 도는 속도의 한계 (rad/s) */
 const TAIL_TURN = 12;
+/** 앉거나 엎드리며 꼬리를 감는 동안, 그리고 일어나며 푸는 동안 꼬리가 움직이는 빠르기의 한계 (m/s) */
+const TAIL_SWING = 0.4;
 const _tailBase = new THREE.Vector3();
+const _tailWas = new THREE.Vector3();
+const _tailTip = new THREE.Vector3();
 const _tailQ = new THREE.Quaternion();
 const _tailTurn = new THREE.Quaternion();
 /** 꼬리가 앞의 모서리를 미리 살피는 네 방향 (m). 마디가 도는 속도에 한계가 있어, 가까이 와서야 살피면 앉을 때 끝이 다 못 올라가고 모서리에 잠긴다 */
@@ -375,6 +379,11 @@ export class Cat {
   /** 눈에 보이는 방석 천의 높이. 있으면 꼬리는 딛는 높이가 아니라 도톰한 천 위에 얹힌다 */
   cloth: ((x: number, z: number) => number) | null = null;
   tailRestSide = 1;
+  /** 식빵에서 몸에 바짝 붙인 꼬리를 남겨 두는 정도 0..1. 드러누우면 0 으로 푼다 (감긴 채 구르면 꼬리가 홱 풀린다) */
+  tailHug = 1;
+  /** 엎드린 뒤에 천천히 당겨 붙이는 정도와, 거기에 tailHug 를 곱한 지금의 정도 0..1 */
+  private tailPull = 0;
+  private tailCurl = 0;
   /** 현재 척추 앞뒤 휨 (rad, + = 등이 둥글게) */
   arch = 0;
   /** 점프 중 디딘 뒷발의 뒤꿈치 각 (null 이면 걸음 위상으로 자동) */
@@ -909,7 +918,7 @@ export class Cat {
     // 쉬는 자세 중이었으면 풀고 놓는다 (안 풀면 앉은 자세 그대로 순간이동해 발이 엉뚱한 곳에 남았다)
     this.sit = null;
     this.poseHind = this.poseFront = null;
-    this.bodyRoll = this.sleepy = this.tailRest = 0;
+    this.bodyRoll = this.sleepy = this.tailRest = this.tailPull = this.tailCurl = 0;
     this.yaw = this.chordYaw = this.hipYaw = yaw;
     this.rearBend = 0;
     this.hipTrailYaw = NaN;
@@ -3827,13 +3836,32 @@ export class Cat {
       this.wagTail(dt, base);
       // 다 앉으면 천 위에 얹고, 엉덩이가 내려오거나 올라가는 동안에는 방석을 쓸지 않게 살짝 든다
       const w = this.tailRest;
-      const raise = 0.05 * smoothstep(w / 0.12) * (1 - smoothstep((w - 0.5) / 0.5));
+      const lifted = smoothstep(w / 0.12) * (1 - smoothstep((w - 0.5) / 0.5));
+      const raise = 0.05 * lifted;
+      _tailWas.copy(base);
+      _tailTip.copy(base);
       for (let i = 1; i <= TAIL_COUNT; i++) {
         const L = this.tailLay[i];
         const D = this.tailDesired[i];
         if (this.cloth) L.y += Math.max(0, this.tailFloor(L) - this.room.heightAt(L.x, L.z));
         D.lerp(L, w);
-        if (raise > 0) D.y = Math.max(D.y, this.tailFloor(D) + TAIL_R[i] + raise * smoothstep(i / 5));
+        if (raise > 0) {
+          // 높이만 올리면 마디들이 한곳에 몰려 꼬리가 구겨졌다 튄다. 마디 길이를 지키며, 못 내려간 만큼 뒤로 뻗는다
+          const len = this.tailLen[i - 1];
+          _t.subVectors(D, _tailWas);
+          _tailWas.copy(D);
+          _t.setLength(len);
+          const low = this.tailFloor(D) + TAIL_R[i] + raise * smoothstep(i / 5);
+          if (_tailTip.y + _t.y < low) {
+            const dy = clamp(low - _tailTip.y, -len, len);
+            const run = Math.sqrt(len * len - dy * dy);
+            _t.set(_t.x + bx * len * 0.3, 0, _t.z + bz * len * 0.3).setLength(run);
+            _t.y = dy;
+          }
+          _tailTip.add(_t);
+          D.y = Math.max(D.y, low);
+          D.lerp(_tailTip, lifted);
+        }
       }
     }
   }
@@ -3979,6 +4007,9 @@ export class Cat {
       p.add(_t);
       p.y -= 1.5 * dt * dt;
       p.lerp(this.tailDesired[i], damp(lerp(30, 6, (i - 1) / (N - 1)), dt));
+      // 앉거나 엎드리며 꼬리를 몸 옆으로 돌릴 때 휙 휘두르지 않는다
+      const far = p.distanceTo(q);
+      if (this.tailRest > 0 && this.tailRest < 1 && far > TAIL_SWING * dt) p.lerpVectors(q, p, (TAIL_SWING * dt) / far);
     }
     this.relaxTail();
     for (let i = 1; i <= N; i++) {

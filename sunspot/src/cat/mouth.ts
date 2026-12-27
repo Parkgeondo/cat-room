@@ -1,81 +1,41 @@
 import * as T from 'three';
+import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js';
 import type {ModelCat} from './modelCat';
 import type {CatSkeleton} from './skeleton';
 import {softMat} from '../gfx/soft';
 
-/** 입술이 맞닿는 높이와 입안의 범위 (모델 좌표, m) */
-const LIP=.2862,REACH=.03;
-
-/** 옆으로 x 만큼 간 곳에서 윗입술과 아랫입술을 가르는 앞뒤 자리. 턱이 윗입술보다 안쪽에 있다 */
-const seam=(x:number)=>x<.0095?.2755:x<.0147?T.MathUtils.mapLinear(x,.0095,.0147,.2755,.268):T.MathUtils.mapLinear(x,.0147,.0175,.268,.264);
-
 /**
- * 모델에는 입안(폭 14, 높이 8, 깊이 35mm)이 있지만 윗입술 안쪽 점이 턱을 절반쯤 따라가서 입을 벌리면 찢어져 보였다.
- * 입안의 점을 찾아 위는 머리, 아래는 턱을 따르게 하고, 색을 칠할 자리(aMouth)를 표시한다.
+ * 입안의 모양과 웨이트, 혀와 이는 모델에 있다 (studio/linden/README.md).
+ * 하품할 때 윗입술과 수염 자리는 턱과 반대로 조금 말려 올라간다. 모델의 웨이트는 0보다 작을 수 없어서 그 몫을 _LIFT 에 따로 적어 두고 여기서 합친다.
  */
 export function shapeMouth(mesh:T.SkinnedMesh){
- const g=mesh.geometry,pos=g.attributes.position as T.BufferAttribute,nor=g.attributes.normal as T.BufferAttribute,ix=g.index!;
- const joint=g.attributes.skinIndex as T.BufferAttribute,weight=(g.attributes.skinWeight as T.BufferAttribute).clone();
- const jaw=mesh.skeleton.bones.findIndex(b=>b.name==='jaw'),head=mesh.skeleton.bones.findIndex(b=>b.name==='head');
- const inside=new Float32Array(pos.count),p=new T.Vector3(),n=new T.Vector3();
- const near=(i:number)=>Math.abs(pos.getX(i))<REACH&&pos.getY(i)>.268&&pos.getY(i)<.306&&pos.getZ(i)>.232;
- const faces:T.Triangle[]=[];
- for(let t=0;t<ix.count;t+=3){
-  const v=[0,1,2].map(c=>ix.getX(t+c));
-  if(v.some(near))faces.push(new T.Triangle(...v.map(i=>new T.Vector3().fromBufferAttribute(pos,i)) as [T.Vector3,T.Vector3,T.Vector3]));
+ const g=mesh.geometry,at=g.attributes,joint=at.skinIndex as T.BufferAttribute,weight=(at.skinWeight as T.BufferAttribute).clone();
+ if(!at._mouth||!at._lift)throw Error('모델에 입안(_MOUTH)과 윗입술 들림(_LIFT)이 없습니다');
+ const jaw=mesh.skeleton.bones.findIndex(b=>b.name==='jaw'),head=mesh.skeleton.bones.findIndex(b=>b.name==='head'),all=[0,1,2,3];
+ for(let i=0;i<joint.count;i++){
+  const lift=at._lift.getX(i);if(lift<=0)continue;
+  // 턱이나 머리에 매인 칸이 없으면 가장 약하게 매인 칸을 비워 쓴다
+  const slot=(bone:number,keep:number)=>{
+   const has=all.findIndex(c=>c!==keep&&joint.getComponent(i,c)===bone&&weight.getComponent(i,c)>0);if(has>=0)return has;
+   const c=all.filter(c=>c!==keep).sort((c,d)=>weight.getComponent(i,c)-weight.getComponent(i,d))[0];
+   joint.setComponent(i,c,bone);weight.setComponent(i,c,0);return c};
+  const b=slot(head,-1),a=slot(jaw,b),low=weight.getComponent(i,a),up=lift*(1-T.MathUtils.clamp(low,0,1));
+  weight.setComponent(i,a,low-up);
+  weight.setComponent(i,b,1-all.reduce((s,c)=>c===b?s:s+weight.getComponent(i,c),0));
  }
- const ray=new T.Ray(),hit=new T.Vector3();
- for(let i=0;i<pos.count;i++){
-  if(!near(i))continue;
-  p.fromBufferAttribute(pos,i);n.fromBufferAttribute(nor,i).normalize();
-  // 면 앞 3cm 안에 다른 면이 마주 보면 입안이다
-  ray.set(p.clone().addScaledVector(n,2e-5),n);
-  let far=1;
-  for(const f of faces){const q=ray.intersectTriangle(f.a,f.b,f.c,false,hit);if(q)far=Math.min(far,q.distanceTo(p))}
-  const x=Math.abs(p.x),deep=far<.03&&x<.0145;
-  if(deep)inside[i]=1;
-  // 하품할 때 윗입술과 수염 자리는 턱을 따라 내려가지 않고 도리어 조금 말려 올라간다 (턱과 반대로 움직이는 몫)
-  const lift=.13*T.MathUtils.smoothstep(p.z,.258,.272)*(1-T.MathUtils.smoothstep(p.y,.290,.306))*(1-T.MathUtils.smoothstep(x,.013,.024));
-  const lip=x<.0215&&p.z>.256&&p.z<.29&&p.y<.2925;
-  // 입꼬리 바깥의 볼살은 접히지 않게 턱을 덜 따라간다
-  const cheek=x>=.0160&&x<.034&&p.z>.236&&p.y>.262&&p.y<.300;
-  if(!deep&&!lip&&!cheek&&!(lift>0&&p.y>=.2925))continue;
-  // 입술은 앞뒤 자리와 면이 보는 쪽으로, 안쪽은 높이로 위아래를 가른다
-  let lower=0;
-  if(deep&&p.z<.262)lower=T.MathUtils.smoothstep(-p.y,-.2965,-.2905);
-  else if(p.y<=LIP)lower=1;
-  else if(x<.0125&&n.y<-.25&&p.y>.2868)lower=0;
-  else lower=p.z<seam(x)&&p.y<.2915?1:0;
-  let had=0,rest=0;
-  for(let c=0;c<4;c++){const w=weight.getComponent(i,c);if(joint.getComponent(i,c)===jaw)had+=w;else if(joint.getComponent(i,c)===head)rest+=w}
-  // 아랫입술은 가장자리로 갈수록 덜 내려가야 입이 네모나지 않고 둥글게 벌어진다. 윗입술은 그대로 머리를 따른다
-  lower*=1-.5*T.MathUtils.smoothstep(x,.0070,.0180)*T.MathUtils.smoothstep(p.y,.262,.281);
-  // 입꼬리와 볼은 모델이 정한 대로 두어야 살이 부드럽게 늘어난다
-  lower=T.MathUtils.lerp(lower,had,lip||deep?T.MathUtils.smoothstep(x,.0160,.0215):1);
-  if(!deep&&x>.0160)lower*=1-.42*T.MathUtils.smoothstep(x,.0160,.0200)*(1-T.MathUtils.smoothstep(x,.024,.034))*T.MathUtils.smoothstep(p.y,.262,.281)*T.MathUtils.smoothstep(p.z,.236,.250);
-  lower-=lift*(1-T.MathUtils.clamp(lower,0,1));
-  const j=[0,1,2,3].findIndex(c=>joint.getComponent(i,c)===jaw),h=[0,1,2,3].findIndex(c=>joint.getComponent(i,c)===head);
-  let a=j,b=h;
-  if(a<0){a=[0,1,2,3].filter(c=>c!==b).sort((c,d)=>weight.getComponent(i,c)-weight.getComponent(i,d))[0];joint.setComponent(i,a,jaw)}
-  if(b<0){b=[0,1,2,3].filter(c=>c!==a).sort((c,d)=>weight.getComponent(i,c)-weight.getComponent(i,d))[0];joint.setComponent(i,b,head)}
-  for(let c=0;c<4;c++)weight.setComponent(i,c,c===a?lower:c===b?1-lower:0);
- }
- // 입술 가운데에서 위아래를 실처럼 잇는 면은 입을 벌리면 길게 늘어나므로 뺀다
- const low=(i:number)=>{let s=0;for(let c=0;c<4;c++)if(joint.getComponent(i,c)===jaw)s+=weight.getComponent(i,c);return s},keep:number[]=[];
- for(let t=0;t<ix.count;t+=3){
-  const v=[0,1,2].map(c=>ix.getX(t+c)),w=v.map(low);
-  if(v.every(i=>Math.abs(pos.getX(i))<.0085&&pos.getZ(i)>.268&&pos.getY(i)<.292)&&Math.max(...w)-Math.min(...w)>.6)continue;
-  keep.push(...v);
- }
- g.setIndex(keep);
  g.setAttribute('skinWeight',weight);
- g.setAttribute('aMouth',new T.BufferAttribute(inside,1));
+ g.setAttribute('aMouth',at._mouth);
 }
 
-/** 혀와 송곳니. 입을 다물면 보이지 않는다 */
+/** 혀의 길이와 뿌리의 자리, 기울기 (모델 좌표, m) */
+const LONG=.031,ROOT=[.2934,.2455],TILT=-.09,STEPS=14;
+
+/** 혀와 송곳니. 모양은 모델의 Hodu_Tongue 과 Hodu_Tooth_* 이고, 입을 다물면 보이지 않는다 */
 export class Mouth{
- private tongue:T.Mesh;
- private teeth:T.Mesh[]=[];
+ private tongue:T.Mesh|null=null;
+ /** 혀의 점마다 뿌리에서 끝까지 간 정도, 가운데 줄에서 뜬 높이, 옆으로 간 거리 */
+ private bound=new Float32Array(0);
+ private teeth:{mesh:T.Mesh,size:T.Vector3}[]=[];
  private at=new T.Vector3();
  private was=new T.Vector3();
  /** 얼굴 크기를 바꾸는 변형이 입을 옮기는 거리와, 혀와 이를 건 자리 */
@@ -95,41 +55,40 @@ export class Mouth{
    const holder=new T.Group();holder.matrixAutoUpdate=false;holder.matrix.copy(inv);this.hung.push({holder,rest:inv});
    holder.add(mesh);skel.bone(name).add(holder);mesh.frustumCulled=false;mesh.visible=false;
   };
-  const tongue=new T.PlaneGeometry(1,1,8,14);
-  this.tongue=new T.Mesh(tongue,softMat({color:0xcb686f,rim:.05,side:T.DoubleSide}));hang(this.tongue,'jaw');
-  const ivory=softMat({color:0xfff3df,rim:.05});
-  for(const s of [-1,1])for(const up of [true,false]){
-   // 윗니는 아래로, 아랫니는 위로 뾰족하다
-   const long=up?.0062:.0046,tooth=new T.ConeGeometry(up?.00125:.001,long,8);
-   if(up)tooth.rotateX(Math.PI);
-   tooth.translate(0,(up?-.5:.5)*long,0);
-   const m=new T.Mesh(tooth,ivory);
-   m.position.set(s*(up?.0056:.0046),up?.2895:.2868,up?.2722:.27);
-   this.teeth.push(m);hang(m,up?'head':'jaw');
+  for(const {mesh:from,bone,at} of model.loose){
+   const m=from.material as T.MeshStandardMaterial,mesh=new T.Mesh(from.geometry,softMat({color:m.color,map:m.map,rim:.05,side:m.side}));m.dispose();
+   if(from.name.startsWith('Hodu_Tongue')){
+    // 점을 모두 옮겨 가며 휘므로 면 방향을 다시 구한다. 그림이 없으면 같은 자리의 점을 이어 매끈하게 한다
+    let g=mesh.geometry.applyMatrix4(at);if(!m.map){g.deleteAttribute('uv');g.deleteAttribute('normal');g=mergeVertices(g,1e-6)}mesh.geometry=g;
+    const p=g.attributes.position,cos=Math.cos(TILT),sin=Math.sin(TILT);this.bound=new Float32Array(p.count*3);
+    for(let i=0;i<p.count;i++){const y=p.getY(i)-ROOT[0],z=p.getZ(i)-ROOT[1];this.bound.set([(z*cos+y*sin)/LONG,y*cos-z*sin,p.getX(i)],i*3)}
+    this.tongue=mesh;
+   }else{at.decompose(mesh.position,mesh.quaternion,mesh.scale);this.teeth.push({mesh,size:mesh.scale.clone()})}
+   hang(mesh,bone);
   }
   this.set(0,0,0);
  }
  /** open 은 벌린 정도, out 은 혀를 내민 정도, curl 은 혀끝을 위로 만 정도 (모두 0~1) */
  set(open:number,out:number,curl:number){
   const show=open>.02;
-  this.tongue.visible=show;
-  for(const m of this.teeth){m.visible=open>.12;m.scale.setScalar(T.MathUtils.smoothstep(open,.12,.4))}
+  if(this.tongue)this.tongue.visible=show;
+  for(const {mesh,size} of this.teeth){mesh.visible=open>.12;mesh.scale.copy(size).multiplyScalar(Math.max(1e-4,T.MathUtils.smoothstep(open,.12,.4)))}
   if(!show)return;
   // 얼굴 크기는 첫 장면을 그릴 때 정해지므로 보일 때마다 맞춘다
   this.at.set(0,0,0);for(const {by,k} of this.moves)this.at.addScaledVector(by,this.sizes[k]);
   if(!this.at.equals(this.was)){this.was.copy(this.at);for(const {holder,rest} of this.hung){holder.matrix.makeTranslation(this.at.x,this.at.y,this.at.z).premultiply(rest);holder.matrixWorldNeedsUpdate=true}}
-  const g=this.tongue.geometry,p=g.attributes.position as T.BufferAttribute;
-  const len=.031+.017*out,step=len/14;
-  let y=.2934,z=.2455,a=-.09;
-  for(let j=0;j<=14;j++){
-   const t=j/14,w=.0060*Math.sqrt(Math.max(0,1-Math.max(0,(t-.74)/.26)**2.6))*(1-.12*out*t);
-   for(let i=0;i<=8;i++){
-    const u=i/4-1;
-    // 가운데가 살짝 패고 가장자리가 들린다
-    p.setXYZ(j*9+i,u*w,y+.0016*u*u*(1-t*.5)-.0002,z);
-   }
-   a+=(t>.45?1:0)*(curl*.30-out*.10*(t>.75?1:.3));
+  if(!this.tongue)return;
+  // 혀의 가운데 줄을 내밀고 만 다음, 모델의 혀를 그 줄에 얹는다
+  const g=this.tongue.geometry,p=g.attributes.position as T.BufferAttribute,step=(LONG+.017*out)/STEPS,line:number[][]=[];
+  let [y,z]=ROOT,a=TILT;
+  for(let j=0;j<=STEPS;j++){
+   line.push([y,z,a]);
+   a+=(j/STEPS>.45?1:0)*(curl*.30-out*.10*(j/STEPS>.75?1:.3));
    y+=Math.sin(a)*step;z+=Math.cos(a)*step;
+  }
+  for(let i=0;i<p.count;i++){
+   const t=this.bound[i*3],high=this.bound[i*3+1],j=T.MathUtils.clamp(Math.floor(t*STEPS+1e-4),0,STEPS-1),f=t*STEPS-j,[y0,z0,a0]=line[j],[y1,z1,a1]=line[j+1],turn=T.MathUtils.lerp(a0,a1,T.MathUtils.clamp(f,0,1));
+   p.setXYZ(i,this.bound[i*3+2]*(1-.12*out*T.MathUtils.clamp(t,0,1)),T.MathUtils.lerp(y0,y1,f)+high*Math.cos(turn),T.MathUtils.lerp(z0,z1,f)-high*Math.sin(turn));
   }
   p.needsUpdate=true;g.computeVertexNormals();
  }

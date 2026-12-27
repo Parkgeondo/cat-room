@@ -68,21 +68,42 @@ export function rigTransform(code,id){
       leg.scapAngle = lerp(leg.scapAngle, ang, damp(30, dt));`);
   edit('clamp(raw + this.headLead, -1.1, 1.1)','clamp(raw + this.headLead, -.94, .94)');
   edit('const fy = this.room.heightAt(cx, cz) + 0.013;', 'const fy = this.room.heightAt(cx, cz) + 0.015;');
+  // 식빵에서는 골반을 말아 꼬리 뿌리가 몸 쪽으로 들어간다. 그대로 두면 아래로 꺾인 뿌리가 엉덩이 위에 혹처럼 솟는다.
+  edit('const base = this.tailBones[0].getWorldPosition(this.tailDesired[0]);',`const root=this.tailBones[0], hug=smoothstep(this.sit?.weight('loaf')??0);
+    // 엎드리는 동안에는 느슨하게 내려놓고, 뒤이어 천천히 당겨 붙인다. 풀 때는 자세를 바로 따른다
+    this.tailPull=Math.min(hug,this.tailPull+(hug**4-this.tailPull)*damp(1.6,dt));
+    const tuck=this.tailCurl=this.tailPull*this.tailHug;
+    root.position.copy(this.skel.restLocalPos.get(root.name)!);
+    if(tuck>0)root.position.add(_w.set(Math.sin(this.chordYaw)*.016,-.002,Math.cos(this.chordYaw)*.016).multiplyScalar(tuck).applyQuaternion(root.parent!.getWorldQuaternion(_qa).invert()));
+    root.updateMatrixWorld(true);
+    const base = root.getWorldPosition(this.tailDesired[0]);`);
   const begin=code.indexOf('const rb = 0.11'),end=code.indexOf('// 길 위를',begin);
   if(begin<0||end<0)throw Error('꼬리 경로 확인 필요');
   code=code.slice(0,begin)+`
       // 엉덩이에서 바닥까지 하나의 곡선으로 이어지게 하고 바닥에 닿을 때 기울기를 없앤다.
       const pts = _restPts;
       const height=Math.max(0,base.y-fy);
-      // 식빵일 때는 둥근 엉덩이를 타고 내려와 옆구리에 붙여 감는다.
-      const loaf=smoothstep(this.sit?.weight('loaf')??0);
-      const extent=lerp(.065+.22*height,.067,loaf), fore=lerp(.057,.068,loaf), wide=lerp(.057,.042,loaf), low=lerp(.36+height*1.8,.38,loaf);
+      // 식빵일 때는 둥근 엉덩이를 타고 내려와 옆구리를 따라 감는다.
+      const down=smoothstep(this.sit?.weight('loaf')??0);
+      const extent=lerp(.065+.22*height,.067,down), fore=lerp(.057,.068,down), wide=lerp(.057,.042,down), low=lerp(.36+height*1.8,.38,down);
+      // 다 엎드리면 몸에 바짝 붙인다: 뿌리에서 곧장 아래로 내려와 엉덩이에 붙고, 바닥에 닿으면 옆구리에 붙어 앞으로 간다.
+      // 몸통은 뿌리보다 hub 앞을 가운데로 둥글고, 꼬리의 가운데 줄은 살갗에서 꼬리 굵기만큼 떨어진다 (모델에서 잰 값)
+      const loaf=this.tailCurl, hub=.093, girth=.086, swell=.024, turn=.95, drop=24;
+      const curled=(k,out)=>{
+        const u=Math.min(1,k/drop), h=Math.pow(1-u,1.6), phi=turn*Math.pow(u,1.7)+Math.max(0,k-drop)*.005/girth;
+        const r=girth+Math.pow(h,1.2)*lerp(swell,.012,Math.sin(Math.min(phi,Math.PI/2)));
+        // 옆구리에 이르면 더 돌지 않고 곧게 앞으로 간다
+        const past=Math.max(0,phi-Math.PI/2)*girth, a=Math.min(phi,Math.PI/2);
+        const ahead=hub-r*Math.cos(a)+past, side=r*Math.sin(a)-.011*smoothstep(past/.06);
+        return out.set(base.x+fx*ahead+sx*side,fy+height*h,base.z+fz*ahead+sz*side);
+      };
       for(let k=0;k<=60;k++){
         const u=k/60, phi=3.45*u;
         const back=extent*Math.sin(phi)-fore*(1-Math.cos(phi));
         const side=wide*(1-Math.cos(phi))+.032*Math.sin(phi);
         const h=height*Math.pow(1-Math.min(1,u/low),1.7);
         (pts[k]??=new THREE.Vector3()).set(base.x-fx*back+sx*side,fy+h,base.z-fz*back+sz*side);
+        if(loaf>0)pts[k].lerp(curled(k,_w),loaf);
       }
       `+code.slice(end);
   edit('for (let i = 0; i < N; i++) aimBone(this.tailBones[i], this.tailPos[i + 1], right);',`
@@ -95,6 +116,10 @@ export function rigTransform(code,id){
       right.set(1,0,0).applyQuaternion(this.tailBones[i].getWorldQuaternion(_qa));
     }`);
 
+  // 몸에 붙인 꼬리는 끝만 살짝 움직인다. 크게 쓸면 몸에서 떨어진다.
+  edit('const wide = Math.sign(curl) * this.tailWagNow *',"const wide = Math.sign(curl) * this.tailWagNow * lerp(1, .1, this.tailCurl) *");
+  // 다 감은 꼬리는 제 무게로 천에 살짝 눌러앉는다
+  edit('this.cloth(p.x, p.z) + 0.0015) : h;','this.cloth(p.x, p.z) + 0.0015 - 0.003 * this.tailCurl) : h;');
   // 견갑골의 슬라이드와 회전을 시간에 따라 감쇠한다. 발이 지면에 닿아 있는 동안에도 어깨가 끊기지 않는다.
   edit('scap.position.copy(this.skel.restLocalPos.get(scap.name)!).addScaledVector(Z_AXIS, slide * 0.018);',`
     const baseScap=this.skel.restLocalPos.get(scap.name)!;

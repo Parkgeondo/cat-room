@@ -15,6 +15,8 @@ export interface Mold{
  blend:number;
  /** 살갗이 내려갈 수 있는 가장 낮은 높이 */
  floor:number;
+ /** 엉덩이의 털을 바닥까지 내려 다리 안쪽의 옅은 털을 덮는다: 이 높이(top) 밑의 살을 끝(low)에서 drop 만큼, 앞(ahead)에서 뒤(back)로 갈수록 내린다 */
+ hem:{top:number;low:number;drop:number;ahead:number;back:number};
  /** 발을 겉면에서 안으로 넣는 깊이 */
  tuck:number;
  /** 옮긴 양을 고르는 횟수, 겉면을 다듬는 횟수 */
@@ -24,10 +26,10 @@ export interface Mold{
 }
 /** 식빵 자세의 몸을 감싸는 덩어리들. 자리는 척추 가운데(spine_02) 바로 밑 바닥에서 잰다 */
 export const MOLD:Mold={
- blend:.03,floor:.001,tuck:.009,smooth:6,iron:50,max:.05,
+ blend:.015,hem:{top:.09,low:.03,drop:.035,ahead:.01,back:-.04},floor:.001,tuck:.009,smooth:6,iron:50,max:.05,
  lumps:[
-  {at:[0,.053,-.068],r:[.06,.06,.082],n:2.1}, // 엉덩이
-  {at:[.026,.048,-.05],r:[.043,.054,.078],n:2.3}, // 접은 넓적다리
+  {at:[0,.052,-.033],r:[.046,.054,.071],n:2.1}, // 엉덩이. 뒤로 더 나오면 꼬리 밑이 상자처럼 부푼다
+  {at:[.03,.032,-.018],r:[.036,.036,.063],n:2.2}, // 접은 넓적다리
   {at:[0,.058,.035],r:[.06,.062,.13],n:2.4}, // 배와 가슴
  ],
 };
@@ -98,12 +100,13 @@ export function sculpt(cat:Cat,mesh:SkinnedMesh,m:Mold,ground:number){
   // 겉을 향한 살갗만 부풀린다. 다리 사이처럼 안쪽을 향한 살은 그대로 두어 속에 묻힌다
   face[i]=s?1:ramp(-.35,.35,(v.x*N[o]+v.y*N[o+1]+v.z*N[o+2])/l/far);
   if(s){for(let k=0;k<3;k++)D[o+k]=shift[own(i)][k];D[o+1]=Math.max(D[o+1],m.floor-P[o+1]);continue}
-  const p=[P[o],P[o+1],P[o+2]];
+  const h=m.hem,fall=h.drop*(1-ramp(h.low,h.top,P[o+1]))*(1-ramp(h.back,h.ahead,P[o+2]))*free,from=Math.max(m.floor,P[o+1]-fall),p=[P[o],from,P[o+2]];
   for(let k=0;k<12;k++){
    const d=field(m,p[0],p[1],p[2]);if(d>=0)break;
    const a=Math.max(.35,slope(p[0],p[1],p[2]).length());p[0]-=v.x/a*d/a;p[1]-=v.y/a*d/a;p[2]-=v.z/a*d/a;
   }
-  for(let k=0;k<3;k++)D[o+k]=(p[k]-P[o+k])*face[i]*free;
+  for(let k=0;k<3;k++)D[o+k]=(p[k]-(k===1?from:P[o+k]))*face[i]*free;
+  D[o+1]+=Math.min(0,from-P[o+1]);
   D[o+1]=Math.max(D[o+1],m.floor-P[o+1]);
  }
  // 옮긴 양을 이웃과 고르게 나눈다
