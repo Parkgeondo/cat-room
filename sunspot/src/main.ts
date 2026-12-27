@@ -7,6 +7,7 @@ import type {Ears} from './cat/noises';
 import {Timer} from './timer';
 import {BONUS,type Book,LEAST,olds,slots,thing,wares} from './book';
 import {Store} from './store';
+import {Awake} from './awake';
 const q=(sel:string)=>document.querySelector<HTMLElement>(sel)!;
 const paths:Record<string,string>={
  camera:'M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11H2V8Q2 7 3 7M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
@@ -27,7 +28,7 @@ document.querySelectorAll<HTMLElement>('[data-i]').forEach(i=>i.innerHTML=icon(i
 const timer=new Timer(),modes=['둘이서만','친구 맞이','놀러 보내기'];
 /** 친구 맞이와 놀러 보내기, 20초 체험을 화면에 내놓을지. 지금은 숨겨 두고, 예전에 골라 둔 방문도 그동안은 보이지 않는다 */
 const VISITS:boolean=false,visiting=()=>VISITS?timer.visit:0;
-const photoKey='sunspot:photo:v1',store=new Store(()=>localStorage,timer);
+const photoKey='sunspot:photo:v1',store=new Store(()=>localStorage,timer),awake=new Awake();
 const note:Store['note']=change=>store.note(change);
 store.open(Date.now());
 const panel=q('#panel') as HTMLDialogElement;
@@ -48,6 +49,7 @@ function update(){
  const t=timer;store.tick(Date.now());moved();
  // 방문을 숨기기 전에 시작한 체험이 저장돼 있으면 처음으로 돌린다
  if(!VISITS&&t.kind==='demo')store.turn(()=>t.reset());
+ awake.keep(t.kind==='focus'&&t.phase==='active');
  const sec=Math.ceil(t.left/1000),text=[Math.floor(sec/60),sec%60].map(n=>String(n).padStart(2,'0')).join(':');
  if(q('#clock').textContent!==text)q('#clock').textContent=text;
  q('#bar').style.width=(100-t.left*100/t.duration)+'%';
@@ -353,7 +355,9 @@ async function init(){
  // 다 열리기 전에는 뒤에 있는 단추를 누를 수 없다
  lastView='';update();q('#loading').hidden=true;q('footer').hidden=false;for(const e of ['header','main'])q(e).inert=false;
  window.addEventListener('pagehide',()=>store.leave(Date.now()));
- setInterval(update,250);document.addEventListener('visibilitychange',()=>{if(document.hidden){still();view?.away();store.leave(Date.now())}update()});
+ setInterval(update,250);document.addEventListener('visibilitychange',()=>{if(document.hidden){still();view?.away();store.leave(Date.now())}else awake.retry();update()});
+ // 처음 열자마자 이어지는 집중은 손짓 없이 부탁해서 거절될 수 있으므로, 화면을 만지면 다시 부탁한다
+ document.addEventListener('pointerup',()=>awake.retry());
 }
 ready.begun=true;
 init().catch(e=>{console.error(e);failed('3D 장면을 열 수 없어요. Chrome 또는 Edge에서 하드웨어 가속을 확인해 주세요. '+e.message)});
