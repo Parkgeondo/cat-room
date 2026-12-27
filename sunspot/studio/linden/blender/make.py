@@ -177,6 +177,9 @@ text = bpy.data.texts.load(os.path.join(here, 'panel.py'), internal=True)
 text.name = 'panel.py'
 text.use_module = True
 exec(compile(text.as_string(), 'panel.py', 'exec'), {'__name__': 'panel'})
+photos = {'__name__': 'photos'}
+exec(compile(open(os.path.join(here, 'photos.py'), encoding='utf-8').read(), 'photos.py', 'exec'), photos)
+photos['place'](os.path.join(here, '../photos'))
 bpy.context.view_layer.objects.active = cat
 bpy.ops.hodu.move(name=actions[0].name)
 bpy.ops.file.pack_all()

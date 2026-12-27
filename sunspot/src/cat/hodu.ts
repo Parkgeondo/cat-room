@@ -299,6 +299,8 @@ function eyes(m:T.MeshLambertMaterial,closed:{value:number}){
  const base=m.onBeforeCompile;
  const iris=m.name==='CAT_Eye';
  if(iris){
+  // 홍채가 눈구멍을 가득 채워 흰자위 자리의 검은색이 보이지 않게 한다
+  Object.assign(m.defines!,{IRIS_SHOW:'0.215',IRIS_EDGE:'0.128',IRIS_FILL:'1.0'});
   Object.assign(m.defines!,{PUPIL_W0:'0.025',PUPIL_W1:'0.112',PUPIL_H0:'0.092',PUPIL_H1:'0.116'});
   m.userData.uIrisDepth.value=.021;
  }
@@ -311,12 +313,12 @@ function eyes(m:T.MeshLambertMaterial,closed:{value:number}){
    :shader.vertexShader.replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\n objectNormal=normalize(objectNormal+vec3(aLidA*uClose,0.));'));
   let f='uniform float uClose;\n'+shader.fragmentShader;
   if(iris)f=f.replace('vec2 d = eUv - ec;','vec2 d = eUv - ec; d.x += (ec.x < .5 ? .002 : -.002);').replace('float pf =',`
-   float radial=length(d)/IRIS_R;
+   float radial=length(d)/IRIS_SHOW;
    float streak=sin(atan(d.y,d.x)*71.+radial*9.);
    float gleam=smoothstep(-.06,.12,d.y);
    vec3 green=vec3(.63,.80,.32)*dot(diffuseColor.rgb,vec3(.57,.32,.11))*1.94;
    diffuseColor.rgb=mix(diffuseColor.rgb,green,.64)*(.72+.32*gleam+.05*streak);
-   diffuseColor.rgb*=1.-.65*smoothstep(.72,1.05,radial);
+   diffuseColor.rgb*=1.-.45*smoothstep(.70,1.05,radial);
    float pf =`).replace('vec3( 0.012, 0.010, 0.010 )','vec3(.006,.006,.009)').replace('vec3 col = alb * Lt;', `vec3 col=alb*(.23+Lt*.84);
    vec2 glint=(vMapUv-vec2(vMapUv.x<.5?.25:.75,.5));
    col+=vec3(1.2)*(1.-smoothstep(.013,.022,length(glint-vec2(-.030,-.046))));
@@ -325,7 +327,7 @@ function eyes(m:T.MeshLambertMaterial,closed:{value:number}){
   else f=f.replace('gl_FragColor = vec4( col, 1.0 );',`
    float dot2=saturate(dot(Rv, normalize(vec3(.40,-.34,1.))));
    col+=vec3(.62,.65,.60)*smoothstep(.991,.999,dot2);
-   col=col*.35+vec3(.042,.058,.084)*smoothstep(.12,.81,Rv.y);
+   col=col*.35+vec3(.024,.032,.044)*smoothstep(.12,.81,Rv.y);
    gl_FragColor=vec4(col*(1.-smoothstep(.48,.87,uClose)),1.);`);
   shader.fragmentShader=f;
  };

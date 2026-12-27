@@ -20,8 +20,14 @@ node studio/linden/model.mjs open
 | 웨이트 칠하기 | 보고 있던 자세 그대로 칠한다. Alt 를 누른 채 뼈를 누르면 그 뼈의 웨이트로 바뀐다 |
 | 얼굴 모양 고치기 | 처음 모양에서 조각한다. 바꾼 모양은 모든 행동과 표정에 이어진다 |
 | 입안 고치기 | 하품에서 입이 가장 벌어진 칸을 열고 입 둘레만 남긴다. Alt+H 를 누르면 숨긴 곳이 보인다 |
+| 얼굴 사진 앞, 옆 | 진짜 고양이 사진을 겹쳐 놓고 똑바로 본다. 조각하면서 눌러도 된다. **진하기**를 0 으로 내리면 숨는다 |
 
 혀(`Hodu_Tongue`)와 이빨(`Hodu_Tooth_…`)은 따로 떨어진 물체라 골라서 바로 고칠 수 있다. 이빨은 `Hodu_Tooth` 로 시작하는 이름이면 더 늘려도 된다.
+
+얼굴 사진은 `photos/` 에 있고 `blender/photos.py` 가 눈 위치와 두 눈 사이의 거리에 맞춰 얹는다. 앱에 넣는 모델에는 들어가지 않는다. 화면을 돌리면 사진은 사라진다.
+
+- 앞: [Domestic Cat](https://commons.wikimedia.org/wiki/File:Domestic_Cat.jpg), Halved sandwich, 퍼블릭 도메인. 얼굴만 잘랐다.
+- 옆: [Fiumi](https://commons.wikimedia.org/wiki/File:Fiumi_(9480242918)_(2013;_cropped_2024).jpg), Juanedc, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0). 얼굴만 잘라 줄였다.
 
 뼈가 아닌 버텍스 그룹이 두 개 있다. **입안**은 입속으로 칠할 곳, **윗입술 들림**은 입을 벌릴 때 윗입술이 따라 올라가는 정도다.
 

@@ -35,6 +35,13 @@ def aim():
             bpy.ops.view3d.view_selected()
 
 
+def bones(show):
+    """얼굴을 고칠 때는 뼈대 선이 가리지 않게 숨긴다"""
+    space = bpy.context.space_data
+    if space and space.type == 'VIEW_3D':
+        space.overlay.show_bones = show
+
+
 def play(name):
     rig, cat = find()
     action = bpy.data.actions[name]
@@ -72,6 +79,7 @@ class Move(bpy.types.Operator):
 
     def execute(self, context):
         play(self.name)
+        bones(True)
         context.scene.frame_set(1)
         return {'FINISHED'}
 
@@ -85,6 +93,7 @@ class Weights(bpy.types.Operator):
     def execute(self, context):
         rig, cat = find()
         pick(cat, rig)
+        bones(True)
         bpy.ops.object.mode_set(mode='WEIGHT_PAINT')
         # 처음 들어오면 허리뼈부터 보여 준다. 입안 표시 같은 것은 뼈가 아니라 온몸이 까맣게 보인다
         if cat.vertex_groups.active.name not in rig.data.bones:
@@ -106,6 +115,7 @@ class Face(bpy.types.Operator):
         leave()
         rest()
         pick(cat)
+        bones(False)
         bpy.ops.object.mode_set(mode='SCULPT')
         return {'FINISHED'}
 
@@ -143,6 +153,35 @@ class Mouth(bpy.types.Operator):
         bpy.ops.object.mode_set(mode='EDIT')
         aim()
         return {'FINISHED'}
+
+
+class Photo(bpy.types.Operator):
+    bl_idname = 'hodu.photo'
+    bl_label = '사진에 맞춰 보기'
+    bl_description = '사진과 겹치게 얼굴을 똑바로 본다. 자세를 잡고 있었으면 처음 모양으로 되돌린다. 화면을 돌리면 사진은 사라진다'
+    side: bpy.props.BoolProperty()
+
+    def execute(self, context):
+        if find()[0].data.pose_position == 'POSE':
+            rest()
+        view = context.space_data.region_3d
+        # 원근 화면에서 시작해야 손으로 돌렸을 때 원근으로 돌아가고 사진도 함께 사라진다
+        view.view_perspective = 'PERSP'
+        view.view_location = (0, -.22, .325)
+        view.view_distance = .32
+        bpy.ops.view3d.view_axis(type='RIGHT' if self.side else 'FRONT')
+        bones(False)
+        return {'FINISHED'}
+
+
+def photos():
+    return [o for o in bpy.data.objects if o.type == 'EMPTY' and o.name.startswith('사진 ')]
+
+
+def fade(scene, context):
+    for o in photos():
+        o.color[3] = scene.hodu_photo
+        o.hide_viewport = scene.hodu_photo == 0
 
 
 def export(path):
@@ -242,6 +281,12 @@ class Panel(bpy.types.Panel):
         col.operator('hodu.weights', icon='WPAINT_HLT')
         col.operator('hodu.face', icon='SCULPTMODE_HLT')
         col.operator('hodu.mouth', icon='EDITMODE_HLT')
+        if photos():
+            box.label(text='얼굴 사진')
+            row = box.row(align=True)
+            row.operator('hodu.photo', text='앞').side = False
+            row.operator('hodu.photo', text='옆').side = True
+            box.prop(context.scene, 'hodu_photo', slider=True)
         box.label(text='앱')
         box.prop(context.scene, 'hodu_fold')
         col = box.column(align=True)
@@ -251,7 +296,7 @@ class Panel(bpy.types.Panel):
             box.label(text=line)
 
 
-CLASSES = (Move, Weights, Face, Mouth, Send, Look, Panel)
+CLASSES = (Move, Weights, Face, Mouth, Photo, Send, Look, Panel)
 
 
 def register():
@@ -263,6 +308,9 @@ def register():
     bpy.types.Scene.hodu_fold = bpy.props.BoolProperty(
         name='식빵 살 다시 빚기', default=False,
         description='몸통이나 다리의 모양, 웨이트를 고쳤을 때 켠다. 손으로 고친 Fold 키는 새로 빚은 것으로 바뀐다')
+
+    bpy.types.Scene.hodu_photo = bpy.props.FloatProperty(
+        name='진하기', default=.5, min=0, max=1, update=fade, description='사진이 비치는 정도. 0 이면 숨긴다')
 
 
 register()

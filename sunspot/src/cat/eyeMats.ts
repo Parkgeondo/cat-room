@@ -33,20 +33,20 @@ const PARALLAX = /* glsl */ `
 		eUv -= vt / vz * uIrisDepth;
 	}
 	// 동공: 텍스처에는 홍채만 있고, 동공은 여기서 그린다 (uPupil 0 = 가는 세로 슬릿, 1 = 거의 동그랗게)
-	vec2 ec = vec2( eUv.x < 0.5 ? 0.25 : 0.75, 0.5 );
+	vec2 ec = vec2( vMapUv.x < 0.5 ? 0.25 : 0.75, 0.5 );
 	vec2 d = eUv - ec;
 	float hw = mix( PUPIL_W0, PUPIL_W1, uPupil );
 	float hh = mix( PUPIL_H0, PUPIL_H1, uPupil );
 	float pk = mix( 1.0, 2.0, smoothstep( 0.0, 0.85, uPupil ) ); // 1 = 위아래가 뾰족한 렌즈, 2 = 타원
 	float rr = length( d );
-	if ( rr > 1e-5 && rr < IRIS_R ) {
+	if ( rr > 1e-5 && rr < IRIS_FILL ) {
 		// 홍채가 동공에 밀려난다: 지금 동공 경계 → 텍스처를 그릴 때의 동공 경계로 홍채 무늬를 다시 편다
 		vec2 cs = d / rr;
 		float rb = inversesqrt( cs.x * cs.x / ( hw * hw ) + cs.y * cs.y / ( hh * hh ) );
 		float rb0 = inversesqrt( cs.x * cs.x / ( PUPIL_TEX_W * PUPIL_TEX_W ) + cs.y * cs.y / ( PUPIL_TEX_H * PUPIL_TEX_H ) );
-		rb = min( rb, IRIS_R * 0.95 );
-		float t = saturate( ( rr - rb ) / ( IRIS_R - rb ) );
-		eUv = ec + cs * mix( rb0, IRIS_R, t );
+		rb = min( rb, IRIS_SHOW * 0.95 );
+		float t = saturate( ( rr - rb ) / ( IRIS_SHOW - rb ) );
+		eUv = ec + cs * mix( rb0, IRIS_EDGE, t );
 	}
 	vec4 sampledDiffuseColor = texture2D( map, eUv );
 	diffuseColor *= sampledDiffuseColor;
@@ -60,6 +60,10 @@ const PARALLAX = /* glsl */ `
 /** 동공 모양 (눈 UV 단위. 눈 원판 가운데 = 동공 가운데, 홍채 반지름 ≈ 0.146) */
 const PUPIL_DEFINES = {
   IRIS_R: '0.146',
+  // 화면에 보일 홍채 반지름, 그 가장자리에서 읽을 그림의 자리, 가장자리 색을 이어 칠할 데까지. 홍채를 눈구멍만큼 넓힐 때 바꾼다
+  IRIS_SHOW: 'IRIS_R',
+  IRIS_EDGE: 'IRIS_R',
+  IRIS_FILL: 'IRIS_SHOW',
   // 텍스처를 그릴 때의 동공(지금은 홍채로 채워 둠) — 홍채 무늬를 이 경계 기준으로 늘이고 줄인다
   PUPIL_TEX_W: '0.033',
   PUPIL_TEX_H: '0.083',
