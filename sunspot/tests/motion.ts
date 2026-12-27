@@ -680,6 +680,28 @@ export function squash(glb:Uint8Array,pose:'sit'|'loaf',seed=1){
   return {points:sole.size,pressed:pressed*1e3,most:most*1e3,sunk:sunk*1e3,near:near*1e3,shake:shake*1e3,mark:mark*1e3,brush:brush*1e3,clear:clear*1e3,dip:dip*1e3,tremble,under:under*1e3,laid,tails,left:cat.chest.x,finite};
  }finally{Math.random=old}
 }
+/** 식빵을 구운 몸의 겉모습 (mm). round 는 엉덩이 뒤가 꼬리 밑(9cm)과 바닥(5mm)을 잇는 곧은 금보다 볼록한 정도(칼로 자른 듯하면 0 에 가깝다), paws 는 뒷발이 같은 높이의 몸 밖으로 나온 거리, gap 은 배와 바닥 사이 */
+export function bread(glb:Uint8Array,seed=1){
+ const old=Math.random;Math.random=seeded(seed);
+ try{
+  const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true}),run=(t:number)=>{for(let k=0;k<t*60;k++)cat.update(1/60)};
+  cat.clipWalk=false;cat.placeAt(-.111,.018,.936);run(.5);cat.sitDown('sit');run(3.5);cat.shiftRest('loaf');run(4);cat.skel.root.updateMatrixWorld(true);
+  const mesh=pelt(glb,cat.skel),{bones,boneInverses}=mesh.skeleton,{position:P,skinIndex:J,skinWeight:W}=mesh.geometry.attributes;mould(mesh,0,0,0,cat.sit);
+  const M=bones.map((b,i)=>new Matrix4().multiplyMatrices(b.matrixWorld,boneInverses[i])),forms=mesh.geometry.morphAttributes.position!,on=mesh.morphTargetInfluences!,v=new Vector3(),w=new Vector3(),at=cat.skel.bone('spine_02').getWorldPosition(new Vector3()),floor=room.heightAt(at.x,at.z);
+  const body:number[][]=[],feet:number[][]=[];
+  for(let i=0;i<P.count;i++){
+   v.fromBufferAttribute(P as BufferAttribute,i);on.forEach((k,f)=>{if(k)v.addScaledVector(w.fromBufferAttribute(forms[f] as BufferAttribute,i),k)});
+   const q=new Vector3();let foot=0,other=0;for(let c=0;c<4;c++){const j=J.getComponent(i,c),k=W.getComponent(i,c);if(!k)continue;q.addScaledVector(w.copy(v).applyMatrix4(M[j]),k);if(/^(foot|toes)_/.test(bones[j].name))foot+=k;if(/^(tail|head|jaw|ear|eye|neck)/.test(bones[j].name))other+=k}
+   q.sub(at);const x=q.x*Math.cos(cat.yaw)-q.z*Math.sin(cat.yaw),z=q.x*Math.sin(cat.yaw)+q.z*Math.cos(cat.yaw),one=[x*1e3,(q.y+at.y-floor)*1e3,z*1e3];
+   if(foot>.5)feet.push(one);else if(other<.2)body.push(one);
+  }
+  const rear=(y:number)=>Math.min(...body.filter(p=>Math.abs(p[1]-y)<4&&Math.abs(p[0])<25).map(p=>p[2]));
+  // 앞뒤 1cm, 위아래 6mm 안의 몸통보다 옆으로 더 나온 발
+  const paws=Math.max(...feet.map(f=>{const near=body.filter(p=>Math.abs(p[2]-f[2])<10&&Math.abs(p[1]-f[1])<6&&p[0]*f[0]>0);return near.length?Math.abs(f[0])-Math.max(...near.map(p=>Math.abs(p[0]))):99}));
+  const line=(y:number)=>rear(5)+(rear(90)-rear(5))*(y-5)/85;
+  return {round:Math.min(...[30,45,60].map(y=>line(y)-rear(y))),paws,gap:Math.min(...body.filter(p=>Math.abs(p[2])<40).map(p=>p[1]))};
+ }finally{Math.random=old}
+}
 /** 아무도 없는 방석의 모양: 크기, 딛는 높이보다 도톰한 정도(mm), 뒤집힌 윗면의 수, 이음매 */
 export function plump(){
  return makeCushions().map(c=>{

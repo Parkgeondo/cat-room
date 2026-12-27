@@ -7,18 +7,18 @@ export function rigTransform(code,id){
   code=code.replace(before,after);
  }
  if(file.endsWith('/src/cat/pose.ts')){
-  edit('c.tailRest = wr;', 'c.tailRest = smoothstep(w);');  edit('rear: 0.118','rear: 0.096');
+  edit('c.tailRest = wr;', 'c.tailRest = smoothstep(w);');  edit('rear: 0.118','rear: 0.098');
   edit('c.swingPos(leg, u, leg.pos);',`leg.pos.lerpVectors(leg.liftPos,s.target,smoothstep(u));
     leg.pos.y+=Math.sin(Math.PI*u)**2*(leg.front?.019:.014);`);  edit('rear: 0.078','rear: 0.056');
   edit('frontPawBehindChest: 0.04','frontPawBehindChest: -0.016');
   edit('frontPawSide: 0.024','frontPawSide: 0.029');
   edit('pelvisBehindHindPaw: 0.115','pelvisBehindHindPaw: 0.116');
   edit('hindAlpha: 1.42','hindAlpha: 1.46');
-  edit('hindPawAhead: 0.075','hindPawAhead: 0.105');
-  edit('hindPawSide: 0.032','hindPawSide: 0.043');
-  edit('frontPawBehindChest: 0.08','frontPawBehindChest: -0.020');
-  edit('frontPawSide: 0.008','frontPawSide: 0.032');
-  edit('frontAlpha: -1.5','frontAlpha: -1.19');
+  edit('hindPawAhead: 0.075','hindPawAhead: 0.09');
+  edit('hindPawSide: 0.032','hindPawSide: 0.034');
+  edit('frontPawBehindChest: 0.08','frontPawBehindChest: 0.02');
+  edit('frontPawSide: 0.008','frontPawSide: 0.026');
+  edit('frontAlpha: -1.5','frontAlpha: -1.4');
   edit('c.poseHind = { alpha: cfg.hindAlpha, w: wr };', `const flex=this.kind==='sit'&&!this.rising&&!this.from? .09*Math.sin(Math.PI*smoothstep((w-.35)/.65))**2:0;
     c.poseHind = {alpha:cfg.hindAlpha-flex,w:wr};`);  return code;
  }
@@ -74,12 +74,14 @@ export function rigTransform(code,id){
       // 엉덩이에서 바닥까지 하나의 곡선으로 이어지게 하고 바닥에 닿을 때 기울기를 없앤다.
       const pts = _restPts;
       const height=Math.max(0,base.y-fy);
-      const extent=.065+.22*height;
+      // 식빵일 때는 둥근 엉덩이를 타고 내려와 옆구리에 붙여 감는다.
+      const loaf=smoothstep(this.sit?.weight('loaf')??0);
+      const extent=lerp(.065+.22*height,.067,loaf), fore=lerp(.057,.068,loaf), wide=lerp(.057,.042,loaf), low=lerp(.36+height*1.8,.38,loaf);
       for(let k=0;k<=60;k++){
         const u=k/60, phi=3.45*u;
-        const back=extent*Math.sin(phi)-.057*(1-Math.cos(phi));
-        const side=.057*(1-Math.cos(phi))+.032*Math.sin(phi);
-        const h=height*Math.pow(1-Math.min(1,u/(.36+height*1.8)),1.7);
+        const back=extent*Math.sin(phi)-fore*(1-Math.cos(phi));
+        const side=wide*(1-Math.cos(phi))+.032*Math.sin(phi);
+        const h=height*Math.pow(1-Math.min(1,u/low),1.7);
         (pts[k]??=new THREE.Vector3()).set(base.x-fx*back+sx*side,fy+h,base.z-fz*back+sz*side);
       }
       `+code.slice(end);
