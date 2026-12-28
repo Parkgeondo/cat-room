@@ -21,6 +21,8 @@ test('이어 온 날은 오늘 아직 하지 않았으면 어제까지를 세고
  const old={id:at(28,0),end:at(28,0),min:75,goal:75,coins:75};assert.deepEqual(sums([old],at(28)),{min:75,full:0,run:1});
  // 이어받은 하루가 5분이 안 되면 이어 온 날로 치지 않는다
  assert.deepEqual(sums([{...old,min:3,goal:3,coins:3}],at(28)),{min:3,full:0,run:0});
+ // 5분이 안 되게 맞춰 두던 예전 시계는 끝까지 셌어도 횟수로 세지 않는다
+ assert.equal(sums([...log,{...row(at(28),3,3),coins:8}],at(28)).full,3);
  assert.equal(first(log,at(28)),at(24));assert.equal(first([row(at(2),3)],at(28)),at(28));assert.deepEqual([0,59,60,125].map(spell),['0분','59분','1시간','2시간 5분']);
 });
 test('끝난 순간을 한 번만 알리고, 그만두거나 이미 끝난 채로 열면 알리지 않는다',()=>{
@@ -77,6 +79,22 @@ test('다른 창을 보고 있을 때만 창 밖에 알리고, 늦게 알았거�
  {const z=make(shared(),{hidden:true});await z.run('focus',5);await z.run('break',6);await z.run('focus',7);await z.run('break',8);assert.deepEqual(z.said,[]);z.doc.hidden=false;z.news();z.toast('사진');assert.deepEqual(z.said,['50분 동안 함께했어요. 코인 60개를 받았어요. 쉬는 시간도 끝났어요']);z.pass(4000);assert.equal(z.said.at(-1),'사진');z.pass(4000);z.news();assert.equal(z.said.length,2)}
  // 한 창에서 다 보였으면 다른 창에서 또 알리지 않는다
  {const many=shared(),y=make(many,{hidden:true}),z=make(many);await y.run('focus',5);await z.run('focus',5);z.pass(4000);y.doc.hidden=false;y.news();assert.deepEqual([z.said.length,y.said.length],[1,0])}
+ // 다른 창이 쉬는 시간만 보였으면, 이 창이 아직 못 알린 집중은 남는다
+ {const many=shared({...on}),y=make(many);y.panel.open=true;await y.run('focus',5);const z=make(many);await z.run('break',6);await y.run('break',6);z.pass(4000);y.panel.open=false;y.news();assert.deepEqual(y.said,['25분 동안 함께했어요. 코인 30개를 받았어요']);assert.deepEqual(z.said,['쉬는 시간이 끝났어요']);
+  // 다른 창이 이미 보인 것을 늦게 알아챘으면 다시 알리지 않는다
+  const late=make(many,{hidden:true});await z.run('focus',7);z.pass(4000);await late.run('focus',7);late.doc.hidden=false;late.news();assert.deepEqual([late.said.length,late.tolls.length,late.posts.length],[0,0,0])}
+ // 안내가 거의 끝난 때 또 끝났으면, 늘어난 글을 처음부터 다시 보인다
+ {const z=make(shared());await z.run('break',6);z.pass(3400);assert.equal(z.bar.hidden,false);z.panel.open=true;await z.run('focus',7);z.pass(9000);z.panel.open=false;z.pass(3400);assert.equal(z.bar.hidden,false);assert.equal(z.said.at(-1),'쉬는 시간이 끝났고, 25분 동안 함께했어요. 코인 30개를 받았어요');z.pass(400);assert.equal(z.bar.hidden,true);z.news();assert.equal(z.bar.hidden,true)}
+ // 안내하는 도중에 창을 숨겼고 다른 창이 그것을 다 보였으면, 돌아와도 잠깐이라도 다시 보이지 않는다
+ {const many=shared(),z=make(many);await z.run('focus',5);z.pass(1000);z.doc.hidden=true;new many.Line().postMessage([5]);assert.equal(z.bar.hidden,true);z.doc.hidden=false;z.news();assert.equal(z.bar.hidden,true)}
+ // 거의 끝난 때 다른 창이 쉬는 시간만 보였다고 해도, 남은 집중 안내가 앞당겨 끝나지 않는다
+ {const many=shared(),z=make(many),got=[];new many.Line().onmessage=({data})=>got.push(data);z.panel.open=true;await z.run('focus',5);await z.run('break',6);z.panel.open=false;z.news();z.pass(3400);const l=new many.Line();l.postMessage([6]);l.postMessage([6]);assert.equal(z.bar.hidden,false);assert.equal(z.said.at(-1),'25분 동안 함께했어요. 코인 30개를 받았어요');z.pass(400);assert.equal(z.bar.hidden,true);assert.deepEqual(got.filter(d=>Array.isArray(d)).at(-1),[5])}
+ // 누가 맡을지 정해지는 사이 이 창에서 다 보았으면, 다시 나가 있어도 창 밖에 띄우지 않는다
+ {const many=shared({...on});let give;many.locks.request=(n,o,f)=>new Promise(r=>{give=()=>r(f({}))});const x=make(many,{away:true});await x.run('focus',5);x.o.away=false;x.pass(4000);x.o.away=true;give();await rest();assert.equal(x.posts.length,0)}
+ // 누가 맡을지 기다리는 사이 다른 창에서 알림을 껐으면 띄우지 않는다
+ {const many=shared({...on}),x=make(many,{hidden:true}),done=x.run('focus',5);many.saved['sunspot:notify:v1']='0';await done;assert.equal(x.posts.length,0);
+  // 그사이 다른 창에서 다 보인 것도 띄우지 않는다
+  many.saved['sunspot:notify:v1']='1';const next=x.run('focus',6);new many.Line().postMessage([6]);await next;assert.equal(x.posts.length,0)}
 });
 test('켬과 끔은 다른 창에서 바꾼 것을 따르고, 저장하지 못하면 이 창에서 고른 것이 남는다',()=>{
  const {saved,box}=shared(),a=new Flag('k',box),b=new Flag('k',box);assert.equal(a.on,false);b.set(true);assert.equal(a.heed(),true);a.set(false);assert.equal(b.heed(),false);assert.equal(saved.k,'0');
@@ -88,8 +106,8 @@ test('종은 소리를 낼 수 있는 한 창에서만 울리고, 끄면 남은 
  const make=(many,o={})=>{
   const out={rung:0,cut:0,cries:0,heard:null},box=many.box();
   const audio={state:'suspended',currentTime:0,resume:()=>{if(o.locked)return new Promise(()=>{});audio.state='running';return Promise.resolve()}},quiet=new Flag('sunspot:quiet:v1',()=>box);
-  const w={on:false,muted:quiet.on,voice:{has:()=>true,play(){out.cries++}},quiet,notify:new Flag('n',()=>box),wake:()=>audio,master:{},chime(){out.rung++;return {long:5,stop(){out.cut++}}},rangKey:'r',mine:(k,id)=>claim(k,id,many.locks,()=>box),window:{addEventListener:(_,f)=>{out.heard=f}},loudKey:'l',gauge(){},measure(v){out.loud=v},level:60,switches(){},still(){},view:{hush(){}},yard:{open(){},shut(){}},audio:{suspend:async()=>{}},setInterval(){},toast(){},icon(){},volume(){},q:()=>({setAttribute(){}})};
-  return Object.assign(out,piece('/** 종이 다 울리는 때와','/** 소리 크기를 고르는 막대를',w,'{toll,listen,muted:()=>muted}'))};
+  const w={on:false,muted:quiet.on,voice:{has:()=>true,play(){out.cries++}},quiet,known:new Set(),notify:new Flag('n',()=>box),wake:()=>audio,master:{},chime(){out.rung++;return {long:5,stop(){out.cut++}}},rangKey:'r',mine:(k,id)=>claim(k,id,many.locks,()=>box),window:{addEventListener:(_,f)=>{out.heard=f}},loudKey:'l',gauge(){},measure(v){out.loud=v},level:60,switches(){},still(){},view:{hush(){}},yard:{open(){},shut(){}},audio:{suspend:async()=>{}},setInterval(){},toast(){},icon(){},volume(){},q:()=>({setAttribute(){}})};
+  out.audio=audio;return Object.assign(out,piece('/** 종이 다 울리는 때와','/** 소리 크기를 고르는 막대를',w,'{toll,listen,muted:()=>muted,until:()=>tolling}'))};
  // 두 창에서 함께 알아챘다
  {const many=shared({},true),a=make(many),b=make(many);a.toll('focus',5);b.toll('focus',5);await rest();assert.equal(a.rung+b.rung,1);t.mock.timers.tick(4600);assert.equal(a.cries+b.cries,1)}
  // 한 번도 누르지 않아 소리를 낼 수 없는 창이 먼저 알아챘으면 다른 창이 울린다
@@ -99,6 +117,10 @@ test('종은 소리를 낼 수 있는 한 창에서만 울리고, 끄면 남은 
   void a.listen(false);b.toll('focus',6);await rest();assert.equal(b.rung,1);assert.ok(b.muted())}
  // 울리는 도중에 이 창에서 끄든 다른 창에서 끄든 남은 음이 나중에 울리지 않는다
  for(const far of [false,true]){const many=shared(),a=make(many),b=make(many);a.toll('focus',5);await rest();assert.equal(a.rung,1);if(far){void b.listen(false);a.heard({key:'sunspot:quiet:v1'})}else void a.listen(false);assert.equal(a.cut,1);void a.listen(true);t.mock.timers.tick(9000);assert.equal(a.cries,0)}
+ // 누가 맡을지 정해질 때까지는 소리를 재우지 않고, 맡지 않게 되면 바로 재울 수 있다
+ for(const ok of [true,false]){let give;const many=shared();many.locks.request=(n,o,f)=>new Promise(r=>{give=()=>r(f(ok?{}:null))});const a=make(many);a.toll('focus',5);await rest();assert.deepEqual([a.until(),a.rung],[Infinity,0]);give();await rest();assert.deepEqual([a.until(),a.rung],ok?[6,1]:[0,0])}
+ // 정해지는 사이 껐다 켜서 소리가 자고 있으면, 깨워서 울리거나 깨우지 못하면 그만둔다
+ for(const wakes of [true,false]){let give;const many=shared();many.locks.request=(n,o,f)=>new Promise(r=>{give=()=>r(f({}))});const o={},a=make(many,o);a.toll('focus',5);await rest();void a.listen(false);void a.listen(true);await rest();a.audio.state='suspended';o.locked=!wakes;give();await rest();t.mock.timers.tick(1600);await rest();assert.equal(a.rung,wakes?1:0)}
  // 거둔 종은 이어진 곳을 끊고 예약한 음도 모두 멈춘다
  const node=[],ctx={currentTime:0,createOscillator(){const o={frequency:{},connect:x=>x,start(){},stop(t){o.end=t},end:0};node.push(o);return o},createGain:()=>({gain:{setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}},connect:x=>x,disconnect(){node.cut=true}})};
  const {long,stop}=chime(ctx,{},'focus');assert.ok(long>3&&node.length===18&&node.every(o=>o.end>0));stop();assert.ok(node.cut&&node.every(o=>o.end===undefined));
@@ -106,12 +128,14 @@ test('종은 소리를 낼 수 있는 한 창에서만 울리고, 끄면 남은 
 test('알림을 켤 때 정말 떴는지 보고, 켜지 못하면 까닭을 그 창 안에 적는다',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});
  const make=(answer,sign)=>{
-  const box=shared().box(),notify=new Flag('n',()=>box),b={setAttribute(k,v){b[k]=v}},p={},w={notify,switches:undefined,title:'가 | 나 — 다',allows:()=>answer==='granted',shown,document:{querySelector:()=>b},q:()=>p,Notification:{requestPermission:async()=>answer},post(head){assert.equal(head,'가');if(sign==='none')return;const n={};setImmediate(()=>sign&&n[sign]?.());return n}};delete w.switches;
-  return {notify,b,p,bell:piece('/** 알림을 켜는 일이 끝나기를','/** 집중 시간을 고르는 창 아래에',w,'bell')}};
+  const box=shared().box(),notify=new Flag('n',()=>box),b={setAttribute(k,v){b[k]=v}},p={setAttribute(){}},panel={open:true},w={notify,panel,window:{Notification:1},add:(_,tag)=>tag==='button'?b:p,switches:undefined,title:'가 | 나 — 다',allows:()=>answer==='granted',shown,document:{querySelector:()=>b},q:()=>p,Notification:{requestPermission:async()=>answer},post(head){assert.equal(head,'가');if(sign==='none')return;const n={};setImmediate(()=>sign&&n[sign]?.());return n}};delete w.switches;
+  return {notify,b,p,panel,...piece('/** 알림을 켜는 일이 끝나기를','/** 목록을 다시 그려도',w,'{bell,bells}')}};
  for(const [answer,sign,want,say] of [['granted','onshow',true,/시험 삼아/],['granted','onerror',false,/컴퓨터의 알림 설정/],['granted','none',false,/띄울 수 없어요/],['denied','',false,/막아 두었어요/],['default','',false,/허용을 골라/]]){
   const m=make(answer,sign),done=m.bell(true);assert.equal(m.b['aria-busy'],'true');void m.bell(true);await done;assert.equal(m.notify.on,want,answer+sign);assert.match(m.p.textContent,say);assert.equal(m.b['aria-checked'],String(want));assert.equal(m.b['aria-busy'],'false')}
  // 떴는지 알려 주지 않는 브라우저에서는 켜 두고, 보이지 않으면 볼 곳을 적는다
- const m=make('granted',''),done=m.bell(true);await rest();t.mock.timers.tick(5000);await done;assert.equal(m.notify.on,true);assert.match(m.p.textContent,/보이지 않으면/);await m.bell(false);assert.equal(m.notify.on,false);assert.equal(m.p.textContent,'')
+ const m=make('granted',''),done=m.bell(true);await rest();t.mock.timers.tick(5000);await done;assert.equal(m.notify.on,true);assert.match(m.p.textContent,/보이지 않으면/);await m.bell(false);assert.equal(m.notify.on,false);assert.equal(m.p.textContent,'');
+ // 답을 기다리다 창을 닫았으면, 켜지 못한 까닭을 다음에 열 때 보이고 그다음에는 지운다
+ const f=make('granted','onerror'),wait=f.bell(true);f.panel.open=false;await wait;f.panel.open=true;f.bells();assert.match(f.p.textContent,/컴퓨터의 알림 설정/);f.bells();assert.equal(f.p.textContent,'')
 });
 test('자정에 서머타임이 시작하는 곳에서도 날이 어긋나지 않고, 고른 날이 사라지면 새로 고른 날을 짚는다',()=>{
  const was=process.env.TZ;try{

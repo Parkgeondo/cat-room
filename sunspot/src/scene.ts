@@ -9,7 +9,7 @@ import {PupilDriver} from './cat/pupil';
 import {Roam,homeSpot,leaving} from './cat/roam';
 import {DOOR,clearAisle} from './world/things';
 import {Drawer,SETS,type Tag} from './world/drawer';
-import {Closeup} from './closeup';
+import {Closeup,BESIDE} from './closeup';
 import {Acts} from './cat/acts';
 import {Petting} from './cat/petting';
 import {createHand} from './hand';
@@ -63,6 +63,11 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  }
  /** 꾸미는 중인지와, 화면이 거기에 맞춰진 정도 */
  let posing=false,posed=0;
+ /** 꾸미는 판이 가리는 화면의 비율에 맞춘 물러나는 배율과, 고양이를 위로 올리는 정도. 판이 화면의 4할을 넘으면 남은 높이에 온몸이 들어가게 한다 */
+ let roomy=1,lifted=.115;
+ function cover(share:number){const c=T.MathUtils.clamp(share,0,.75);roomy=Math.max(1,.545/(.93-c));lifted=Math.max(.115,.573*(.275/roomy+c-.48))}
+ /** settle 이 켜져 있으면 시선이 돌아가는 방향. before 는 꾸미기를 열기 전에 보던 곳 */
+ let facing={a:0,p:level},before={...close.spot,...facing};
  function camera(dt:number){
   // 쓰다듬는 동안에는 화면이 움직이지 않는다
   if(petting())return;
@@ -73,12 +78,12 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   if(mode===2&&close.on)resetCamera();
   if(subject)close.update(dt,subject.root,subject.head.getWorldPosition(headAt));
   if(close.on!==wasNear){wasNear=close.on;onNear(wasNear)}
-  const r=close.distance(goal.back,ratio)*(1+(.2+.16*T.MathUtils.smoothstep(ratio,.6,1))*posed);
+  const r=close.distance(goal.back,ratio)*(1+(.2+.16*T.MathUtils.smoothstep(ratio,.6,1))*posed)*(1+(roomy-1)*posed);
   elevation=T.MathUtils.damp(elevation,goal.elevation,3,dt);
   aim.set(pan,elevation,0).lerp(close.at,close.pull);
   // 꾸미는 동안에는 아래쪽 판이 가리지 않게 고양이를 위로 올려 보인다
-  posed=T.MathUtils.damp(posed,posing?1:0,3.4,dt);aim.y-=.115*r*posed;
-  if(settle){azimuth=T.MathUtils.damp(azimuth,0,4,dt);pitch=T.MathUtils.damp(pitch,level,4,dt)}
+  posed=T.MathUtils.damp(posed,posing?1:0,3.4,dt);aim.y-=lifted*r*posed;
+  if(settle){azimuth=T.MathUtils.damp(azimuth,facing.a,4,dt);pitch=T.MathUtils.damp(pitch,facing.p,4,dt)}
   azimuth=T.MathUtils.clamp(azimuth,-.36-close.turn,.38+close.turn);
   const a=azimuth-.065;
   // 가까이에서는 눈높이로 내려간다
@@ -241,8 +246,8 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
    shoot(e);
    pointer.copy(cam.position).addScaledVector(ray.ray.direction,cam.position.distanceTo(aim)*.56);attentionEnd=clock+2.8
  }
- /** 광선이 이 고양이에 닿는 거리. 비껴가면 Infinity. three 는 살갗을 감싸는 공을 한 번만 재 두므로, 옮겨 간 자리에서 다시 재게 한다 */
- function aimed(a:typeof own){if(!a.cat.object.visible)return Infinity;for(const m of a.model.meshes)m.computeBoundingSphere();return ray.intersectObjects(a.model.meshes,false)[0]?.distance??Infinity}
+ /** 광선이 이 고양이에 닿는 거리. 비껴가면 Infinity. 숨긴 털과 수염에는 닿지 않는다. three 는 살갗을 감싸는 공을 한 번만 재 두므로, 옮겨 간 자리에서 다시 재게 한다 */
+ function aimed(a:typeof own){if(!a.cat.object.visible)return Infinity;const seen=a.model.meshes.filter(m=>m.visible);for(const m of seen)m.computeBoundingSphere();return ray.intersectObjects(seen,false)[0]?.distance??Infinity}
  /** 서랍을 보는 동안의 손가락. 톡 누르면 물건을 고르고, 꺼내 든 물건은 끌어서 돌린다 */
  let grip:{id:number,x:number,last:number,on:string|null,tap:boolean}|null=null;
  canvas.onpointerdown=e=>{
@@ -313,7 +318,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  };
  canvas.onwheel=e=>{e.preventDefault();if(!offering&&!drawer?.moving)close.move(e.deltaY*.0005,mode!==2)};
  /** 방 전체를 보던 처음 자리로 천천히 돌아간다 */
- function resetCamera(){close.reset();settle=true}
+ function resetCamera(){close.reset();facing={a:0,p:level};settle=true}
  canvas.ondblclick=e=>{
   if(drawer?.moving)return;
   own.pet.stop();
@@ -396,8 +401,15 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   hush(){own.noises?.hush()},
   /** 화면을 떠날 때 부른다. 누르고 있던 손가락을 모두 뗀 것으로 친다. 뗀 것을 듣지 못하면 다음 손가락이 둘째 손가락이 된다 */
   away(){fingers.clear();down=null;grip=null;own.pet.stop();own.noises?.hush()},
-  /** 꾸미기를 열고 닫는다. 여는 동안에는 고양이가 제자리에 머문다 */
-  pose(on:boolean){posing=on;own.pet.stop()},
+  /** 꾸미기를 열고 닫는다. 여는 동안에는 고양이가 제자리에 머문다. 얼마나 다가가 있었든 온몸이 보이는 거리와 처음 방향으로 가고, 닫으면 열기 전에 보던 배율과 방향으로 돌아온다 */
+  pose(on:boolean){
+   if(on===posing)return;posing=on;own.pet.stop();down=null;fingers.clear();spread=0;
+   if(on){before={...close.spot,...settle?facing:{a:azimuth,p:pitch}};facing={a:0,p:level};if(mode!==2)close.go({want:BESIDE,zoom:1})}
+   else{close.go(before);facing={a:before.a,p:before.p}}
+   settle=true
+  },
+  /** 꾸미는 판이 아래에서부터 화면의 얼마를 가리는지 알린다 */
+  cover,
   /** 털과 체형을 바꾼다 */
   wear(l:Look){own.wear(l)},
   /** 호두 곁으로 가거나 방 전체로 돌아온다. 호두가 놀러 나가 없으면 false */

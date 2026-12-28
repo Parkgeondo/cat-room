@@ -14,11 +14,11 @@ export function week(log:Focus[],from:number):Day[]{
   return {at,min:list.reduce((n,f)=>n+f.min,0),list};
  });
 }
-/** 모두 함께한 분, 끝까지 마친 횟수, 하루도 거르지 않고 이어 온 날. 오늘 아직 하지 않았으면 어제까지 이어 온 날을 센다. 예전 판에서 이어받은 하루가 5분이 안 되면 시간만 더한다 */
+/** 모두 함께한 분, 끝까지 마친 횟수(5분이 안 되는 예전 시계는 뺀다), 하루도 거르지 않고 이어 온 날. 오늘 아직 하지 않았으면 어제까지 이어 온 날을 센다. 예전 판에서 이어받은 하루가 5분이 안 되면 시간만 더한다 */
 export function sums(log:Focus[],now:number){
  const all=counted(log),days=new Set(all.filter(f=>f.min>=LEAST).map(f=>dawn(f.end)));let run=0;
  for(let i=days.has(dawn(now))?0:-1;days.has(dawn(now,i));i--)run++;
- return {min:all.reduce((n,f)=>n+f.min,0),full:all.filter(f=>!carried(f)&&f.min>=f.goal).length,run};
+ return {min:all.reduce((n,f)=>n+f.min,0),full:all.filter(f=>!carried(f)&&f.min>=LEAST&&f.min>=f.goal).length,run};
 }
 /** 집중마다 따로 적기 전 판에서 하루치를 한 줄로 이어받은 것 */
 export const carried=(f:Focus)=>f.id===f.end;
