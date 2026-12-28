@@ -64,8 +64,8 @@ export interface Slot{id:string;name:string;room:number;wall?:boolean;hang?:bool
 export const BONUS=5,LEAST=5;
 const SMALL=.06;
 export const wares:Ware[]=[
- {id:'walnut',name:'호두 한 알',price:25,about:'이름이 같은 친구예요'},
- {id:'yarn',name:'털실 뭉치',price:60,about:'호두가 자꾸 쳐다봐요'},
+ {id:'walnut',name:'호두 한 알',price:25,about:'껍데기가 반들반들해요'},
+ {id:'yarn',name:'털실 뭉치',price:60,about:'고양이가 자꾸 쳐다봐요'},
  {id:'jar',name:'낙엽 유리병',price:150,about:'지난가을을 담아 두었어요'},
  {id:'frame',name:'사진 액자',price:300,about:'찍은 사진이 들어가요',wall:true},
  {id:'clock',name:'탁상시계',price:500,about:'지금 시각을 가리켜요'},

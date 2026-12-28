@@ -51,7 +51,7 @@ test('다른 창을 보고 있을 때만 창 밖에 알리고, 늦게 알았거�
  const make=(many,o={})=>{
   const out={said:[],posts:[],tolls:[],shut:0,see:{},wait:[],bar:{hidden:true,set textContent(s){out.said.push(s)}}},panel={open:false},timer=new Timer(),log=[],box=many.box();
   class Notification{static permission=o.permission??'granted';constructor(head,{body}){if(o.phone)throw new TypeError('x');out.posts.push(head+'/'+body)}close(){out.shut++}}
-  const listen=(k,f)=>{const g=out.see[k];out.see[k]=()=>{g?.();f()}},document={title:'볕자리',hidden:!!o.hidden,hasFocus:()=>!o.away,addEventListener:listen};
+  const listen=(k,f)=>{const g=out.see[k];out.see[k]=()=>{g?.();f()}},document={title:'내 곁의 고양이',hidden:!!o.hidden,hasFocus:()=>!o.away,addEventListener:listen};
   const w={document,q:s=>s==='#loading'?{}:out.bar,getComputedStyle:()=>({visibility:'hidden'}),panel,thing:id=>({name:id}),clearTimeout(){out.wait=[]},window:{setTimeout(f){out.wait=[f];return 1},Notification,BroadcastChannel:1,focus(){},addEventListener:listen},BroadcastChannel:many.Line,Notification,navigator:{locks:o.old?undefined:many.locks},localStorage:box,Watch,Flag,claim,timer,store:{book:{log,has:()=>null},bumped:new Map()},spell,toll:k=>out.tolls.push(k),Date:{now:()=>out.now}};
   const kit=piece('const title=document.title','/** 알림을 켜는 일이 끝나기를',w,'{ended,news,toast}',`let to=0;${notices}`),f=()=>{kit.ended();kit.news()};out.toast=kit.toast;out.panel=panel;
   out.pass=ms=>{for(let i=0;i<ms/200&&out.wait.length;i++)out.wait.shift()()};

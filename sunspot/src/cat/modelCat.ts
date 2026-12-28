@@ -21,7 +21,7 @@ export class ModelCat {
 
   private constructor() {}
 
-  static async load(bytes: ArrayBuffer, skel: CatSkeleton, parent: THREE.Object3D, guest=false): Promise<ModelCat> {
+  static async load(bytes: ArrayBuffer, skel: CatSkeleton, parent: THREE.Object3D): Promise<ModelCat> {
     const gltf=await new GLTFLoader().parseAsync(bytes,'');
     const mc = new ModelCat();
     const found: THREE.SkinnedMesh[] = [];
@@ -51,7 +51,7 @@ export class ModelCat {
       m.castShadow = true;
       m.receiveShadow = true;
       // 모델 재질(PBR) → 방과 같은 부드러운 셰이딩 (색 텍스처만 넘겨받고, 털 느낌은 테두리빛으로)
-      const mats = (Array.isArray(m.material) ? m.material : [m.material]).map((mat) => mc.soften(mat,guest));
+      const mats = (Array.isArray(m.material) ? m.material : [m.material]).map((mat) => mc.soften(mat));
       m.material = Array.isArray(m.material) ? mats : mats[0];
       mc.meshes.push(m);
     }
@@ -59,7 +59,7 @@ export class ModelCat {
     return mc;
   }
 
-  private soften(src: THREE.Material, guest:boolean): THREE.Material {
+  private soften(src: THREE.Material): THREE.Material {
     let out = this.swapped.get(src);
     if (out) return out;
     const std = src as THREE.MeshStandardMaterial;
@@ -80,19 +80,6 @@ export class ModelCat {
       return out;
     }
     const soft = softMat({ color: std.color, map: std.map, rim: 0.32, side: std.side });
-    if(guest){
-      // 원래 텍스처의 흰 털은 살리고 주황색을 먹색으로 변환한다.
-      const before=soft.onBeforeCompile;
-      soft.onBeforeCompile=(shader,renderer)=>{
-        before.call(soft,shader,renderer);
-        shader.fragmentShader=shader.fragmentShader.replace('vec3 col = alb * Lt;',`
-          float warmth = smoothstep(.023, .19, alb.r-alb.b);
-          vec3 ink = vec3(.042,.046,.058) * (.32+alb.g*2.2);
-          alb=mix(ink,alb*.86,(1.-warmth)*smoothstep(.16,.46,alb.b));
-          vec3 col = alb * Lt;`);
-      };
-      soft.customProgramCacheKey=()=> 'tuxedo';
-    }
     soft.alphaTest = std.alphaTest;
     soft.vertexColors = std.vertexColors;
     soft.name = std.name;

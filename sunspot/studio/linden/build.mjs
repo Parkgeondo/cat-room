@@ -29,7 +29,7 @@ const bundle=await rolldown({input:'src/main.ts',platform:'browser',plugins:[{
 const {output}=await bundle.generate({format:'iife',minify:true});
 await bundle.close();
 if(output.length!==1)throw Error('스크립트 묶음 오류');
-let page=file('index.html').replace('볕자리 3D','볕자리 | 호두의 서재 4').replace('/*STYLE*/',()=>file('src/style.css'))
+let page=file('index.html').replace('/*STYLE*/',()=>file('src/style.css'))
  .replace('<script id="model"',()=>'<script id="atelier" type="application/octet-stream">'+asset('room')+'</script><script id="model"')
  .replace('_BASE64_',()=>asset('cat')).replace('/*SCRIPT*/',()=>output[0].code.replaceAll('</script','<\\/script'));
 writeFileSync('../docs/index.html',page);

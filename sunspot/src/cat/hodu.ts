@@ -1,23 +1,49 @@
 import * as T from 'three';
 import type {ModelCat} from './modelCat';
 import {shapeMouth} from './mouth';
+import {COATS,IRIS,frame,type Look} from './looks';
 export const shapeNames=['HeadSize','Cheeks','EyeSize','EarSize','BodySize'] as const;
-export const shapeLabels=['머리 크기','볼살','눈 크기','귀 크기','체형'];
 export const newShape=()=>shapeNames.map(()=>0);
-export const storage='sunspot:hodu:v1';
-export function readAppearance(){
- const values=newShape();
- try{
-  const data=new URLSearchParams(location.hash.slice(1)).get('shape')||localStorage.getItem(storage);
-  if(data)data.split(',').forEach((s,i)=>{if(i<values.length&&Number.isFinite(+s))values[i]=T.MathUtils.clamp(+s,-1,1)});
- }catch{}
- return values;
-}
-
 /** 털 겹 수. 겹마다 털끝 쪽으로 조금씩 나간 같은 몸을 한 번에 그린다 (휴대폰은 절반) */
 const LAYERS=typeof matchMedia!=='undefined'&&(matchMedia('(pointer: coarse)').matches||innerWidth<570)?7:14;
 /** 털 한 올의 굵기를 정하는 칸 수 (털 그림 한 변) */
 const HAIRS=620;
+
+/**
+ * 모델에 있던 살집 변형(BodySize)은 한쪽에 6mm 남짓이고 꼬리와 다리까지 굵어진다.
+ * 살이 붙는 배와 옆구리, 엉덩이, 목덜미만 살갗의 바깥쪽으로 부풀게 다시 만든다. 1 이면 통통하고 음수면 홀쭉하다.
+ */
+function flesh(mesh:T.SkinnedMesh){
+ const g=mesh.geometry,pos=g.attributes.position,nor=g.attributes.normal,fade=T.MathUtils.smoothstep,to=g.morphAttributes.position![mesh.morphTargetDictionary!.BodySize] as T.BufferAttribute;
+ // 그림의 이음매에서 갈라지지 않게, 같은 자리의 점은 하나로 보고 함께 옮긴다
+ const seat=new Map<string,number>(),one=new Int32Array(pos.count),sum=new Float32Array(pos.count*3);
+ for(let i=0;i<pos.count;i++){
+  const key=[pos.getX(i),pos.getY(i),pos.getZ(i)].map(v=>Math.round(v*1e6)).join();if(!seat.has(key))seat.set(key,i);
+  one[i]=seat.get(key)!;for(let c=0;c<3;c++)sum[one[i]*3+c]+=nor.getComponent(i,c)
+ }
+ const n=new T.Vector3();let by=new Float32Array(pos.count*3);
+ for(let i=0;i<pos.count;i++){
+  if(one[i]!==i)continue;
+  const x=Math.abs(pos.getX(i)),y=pos.getY(i),z=pos.getZ(i);n.fromArray(sum,i*3).normalize();
+  // 몸통이면 1. 다리로 내려가거나 꼬리와 머리로 가면 0. 두 뒷다리 사이의 오목한 곳은 부풀리면 살이 겹치므로 뺀다
+  const cleft=1-(1-fade(z,-.12,-.07))*(1-fade(x,.018,.045))*(1-fade(y,.2,.25));
+  const trunk=cleft*fade(z,-.165,-.115)*(1-fade(z+.4*(y-.27),.035,.135))*fade(y,.105,.185),nape=.28*fade(y,.2,.25)*(1-fade(y,.27,.30))*fade(z,.08,.13)*(1-fade(z,.17,.2));
+  const low=1-fade(y,.19,.27),fat=.026*trunk*(1-.62*Math.max(0,n.y))+.019*nape,sag=.011*trunk*low*Math.max(0,-n.y)*(1-fade(x,.03,.07));
+  by[i*3]=n.x*fat;by[i*3+1]=n.y*fat-sag;by[i*3+2]=n.z*fat*.6
+ }
+ // 오목한 곳에서 살이 서로 뚫지 않게 이웃한 점끼리 고르게 한다
+ const ix=g.index!;
+ for(let pass=0;pass<12;pass++){
+  const to=new Float32Array(by.length),count=new Uint16Array(pos.count);
+  for(let t=0;t<ix.count;t+=3)for(let c=0;c<3;c++){
+   const a=one[ix.getX(t+c)],b=one[ix.getX(t+(c+1)%3)];
+   for(let k=0;k<3;k++){to[a*3+k]+=by[b*3+k];to[b*3+k]+=by[a*3+k]}count[a]++;count[b]++
+  }
+  for(let i=0;i<pos.count;i++)if(count[i])for(let k=0;k<3;k++)to[i*3+k]=.35*by[i*3+k]+.65*to[i*3+k]/count[i];
+  by=to
+ }
+ for(let i=0;i<pos.count;i++)to.setXYZ(i,by[one[i]*3],by[one[i]*3+1],by[one[i]*3+2])
+}
 
 // 앉거나 눈을 감는 자세 변형에는 위치만 들어 있다. 면 방향의 변화를 계산해 넣어 빛과 털이 돌아간 살갗을 따라가게 한다.
 function morphNormals(g:T.BufferGeometry){
@@ -151,7 +177,7 @@ function coat(mesh:T.SkinnedMesh,m:T.MeshLambertMaterial,eyes:T.Vector3[]){
  const fur=new T.SkinnedMesh(g,down);
  fur.frustumCulled=false;fur.receiveShadow=true;fur.name='Hodu_Coat';
  fur.bind(mesh.skeleton,mesh.bindMatrix);fur.morphTargetInfluences=mesh.morphTargetInfluences;
- mesh.add(fur);
+ mesh.add(fur);return fur;
 }
 
 /** 눈 가운데 두 곳 (왼쪽, 오른쪽) */
@@ -203,14 +229,15 @@ function seatEye(mesh:T.SkinnedMesh){
  for(let i=0;i<count;i++)lid.setZ(i,-.0038);
 }
 
-function fur(m:T.MeshLambertMaterial,guest:boolean){
+function fur(m:T.MeshLambertMaterial,kind:{value:number}){
  const base=m.onBeforeCompile;
  m.userData.uRim.value=.18;
- m.customProgramCacheKey=()=>guest?'hodu-guest':'hodu-fur';
+ m.customProgramCacheKey=()=>'hodu-fur';
  m.onBeforeCompile=(shader,r)=>{
   base.call(m,shader,r);
+  shader.uniforms.uCoat=kind;
   shader.vertexShader='attribute float aMouth;attribute vec3 aPaint;varying float vMouth;varying vec3 vHodu;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvHodu=aPaint*1000.;vMouth=aMouth;');
-  shader.fragmentShader=`varying float vMouth;varying vec3 vHodu;uniform vec3 uSH[9];
+  shader.fragmentShader=`varying float vMouth;varying vec3 vHodu;uniform vec3 uSH[9];uniform int uCoat;
    #ifdef COAT
    varying float vH;varying vec3 vComb;varying vec2 vRoot;varying float vLong;
    #endif
@@ -221,7 +248,52 @@ function fur(m:T.MeshLambertMaterial,guest:boolean){
    vec2 hair=mix(vec2(p.y+.26*p.x+.19*p.z,p.z-.6*p.y),vec2(atan(q.y,q.x)*37.,length(q)-.35*p.z),face);
    float fibers=vnoise(hair*vec2(2.12,.34))+.55*vnoise(hair*vec2(4.07,.69));
    float orange=smoothstep(.025,.26,alb.r-alb.b);
-   ${guest?'':`alb=pow(max(alb,vec3(.00005)),vec3(.86,.84,.83))*vec3(1.15,1.09,1.02);
+   vec3 raw=alb;
+   // 그림의 주황 털과 흰 털을 가른다. 잔결은 그림에서 가져와 무늬에 입힌다
+   float warm=smoothstep(.023,.19,raw.r-raw.b),white=(1.-warm)*smoothstep(.16,.46,raw.b),shade=dot(raw,vec3(.35,.45,.2));
+   float side=abs(p.x),skull=smoothstep(236.,262.,p.y)*smoothstep(140.,176.,p.z),tail=1.-smoothstep(-182.,-160.,p.z);
+   if(uCoat==1){
+    // 고등어: 회갈색 바탕에 등줄기, 옆구리의 가는 세로줄, 다리와 꼬리의 고리, 이마의 M
+    float drift=vnoise(p.yz*.043+side*.02)*2.-1.,grain=vnoise(p.yz*.16+p.x*.09);
+    vec3 fawn=mix(vec3(.115,.092,.068),vec3(.40,.345,.27),smoothstep(.05,.40,shade));
+    fawn=mix(fawn,vec3(.50,.43,.34),.45*(1.-smoothstep(120.,190.,p.y))*(1.-smoothstep(20.,55.,side))*smoothstep(-150.,-120.,p.z));
+    float rib=sin((p.z+9.*drift+.16*(p.y-200.))*.262),ribs=smoothstep(.12,.72,rib-.35*grain+.15)*smoothstep(112.,150.,p.y)*(1.-smoothstep(128.,152.,p.z))*(1.-tail)*mix(1.,smoothstep(16.,40.,side),1.-smoothstep(165.,200.,p.y));
+    float spine=(1.-smoothstep(5.,13.,side+4.*drift))*smoothstep(232.,250.,p.y)*(1.-skull)*(1.-tail);
+    float ring=smoothstep(.1,.75,sin((p.y+7.*drift)*.30))*(1.-smoothstep(118.,142.,p.y))*smoothstep(24.,40.,p.y)*(1.-tail);
+    float loop=smoothstep(-.05,.6,sin(p.z*.21+.5*drift))*tail,tip=(1.-smoothstep(-368.,-352.,p.z));
+    // 이마는 두 눈 사이에서 뒤로 뻗는 줄, 뺨은 눈꼬리에서 귀 밑으로 흐르는 줄
+    float open=1.+.022*max(0.,p.y-338.)+.007*max(0.,232.-p.z),brow=smoothstep(.15,.8,cos(side/open*.72+.9))*smoothstep(334.,346.,p.y)*(1.-smoothstep(17.,23.,side/open));
+    float cheek=smoothstep(.25,.85,sin((p.y-.30*(p.z-230.)+3.*drift)*.40))*smoothstep(29.,38.,side)*(1.-smoothstep(334.,342.,p.y))*smoothstep(268.,284.,p.y);
+    float dark=max(max(max(ribs*.86,spine),max(ring*.8,max(loop*.9,tip))),skull*max(brow*.95,cheek*.8));
+    // 얼굴은 그림에 있는 줄무늬도 살린다
+    dark=max(dark,skull*(1.-smoothstep(.10,.27,shade))*.8*warm);
+    vec3 ink=vec3(.030,.025,.021)*(.7+1.6*shade);
+    alb=mix(mix(fawn,ink,clamp(dark,0.,1.)),raw*vec3(.98,.98,1.),white);
+    float muzzle=length(vec2((side-11.)/17.,(p.y-291.)/12.));
+    alb=mix(alb,vec3(.80,.73,.63),.8*(1.-smoothstep(.5,1.2,muzzle))*smoothstep(258.,274.,p.z));
+    alb=mix(alb,vec3(.66,.58,.48),.6*(1.-smoothstep(3.,8.,abs(length(vec2(side-26.,(p.y-327.)*1.1))-19.)))*smoothstep(225.,245.,p.z));
+   }else if(uCoat==2){
+    // 턱시도: 검은 털에 흰 주둥이와 콧등 줄, 가슴받이, 배, 양말
+    float edge=(vnoise(p.xy*.10+p.z*.05)*2.-1.)*4.;
+    float blaze=1.-smoothstep(2.,6.,side-1.6*max(0.,324.-p.y)*.55+edge*.4),face=skull*smoothstep(206.,232.,p.z);
+    float mask=face*max(blaze*(1.-smoothstep(340.,358.,p.y)),1.-smoothstep(.85,1.1,length(vec2(side/29.,(p.y-289.)/16.))+edge*.012));
+    float bib=(1.-smoothstep(24.,33.,side+edge-.12*max(0.,250.-p.y)))*smoothstep(112.,150.,p.z)*smoothstep(128.,150.,p.y)*(1.-smoothstep(284.,300.,p.y));
+    float belly=(1.-smoothstep(20.,32.,side+edge))*(1.-smoothstep(150.,172.,p.y))*smoothstep(118.,132.,p.y)*smoothstep(-135.,-110.,p.z);
+    float sock=1.-smoothstep(38.,46.,p.y+edge+(p.z<0.?-10.:14.));
+    float pure=clamp(max(max(mask,bib),max(belly,sock)),0.,1.)*(1.-tail);
+    vec3 snow=vec3(.80,.77,.72)*(.72+.5*smoothstep(.05,.6,shade)),coal=vec3(.020,.019,.021)*(.55+2.2*shade);
+    alb=mix(coal,snow,pure);
+   }else if(uCoat==3){
+    // 생닭: 털 없는 살갗. 분홍빛 살에 옅은 얼룩과 주름
+    float mott=vnoise(p.yz*.035+p.x*.02),pore=vnoise(p.xy*.9+p.z*.7);
+    vec3 skin=mix(vec3(.50,.275,.205),vec3(.61,.375,.295),mott);
+    skin=mix(skin,vec3(.42,.27,.24),.35*smoothstep(.52,.8,vnoise(p.zy*.022+7.)));
+    // 살이 얇은 귀, 코, 발, 꼬리 끝은 더 붉다
+    float thin=max(smoothstep(350.,380.,p.y)*skull,max(1.-smoothstep(18.,46.,p.y),(1.-smoothstep(-380.,-290.,p.z))));
+    alb=mix(skin,vec3(.60,.235,.19),.55*thin)*(.94+.10*pore);
+    // 눈 둘레의 짙은 테
+    alb*=mix(1.,.45,(1.-smoothstep(.012,.06,shade))*skull*smoothstep(225.,245.,p.z));
+   }else{   alb=pow(max(alb,vec3(.00005)),vec3(.86,.84,.83))*vec3(1.15,1.09,1.02);
    alb+=vec3(.066,.035,.012)*orange;
    float pale=smoothstep(.29,.72,alb.b);
    alb=mix(alb,alb*vec3(1.06,1.,.98),pale);
@@ -232,13 +304,34 @@ function fur(m:T.MeshLambertMaterial,guest:boolean){
    float cupid=(1.-smoothstep(.20,.94,abs(p.x)))*smoothstep(287.,289.,p.y)*(1.-smoothstep(296.,302.,p.y))*smoothstep(269.,274.,p.z);
    alb=mix(alb,vec3(.089,.027,.014),max(crease*.88,cupid*.62));
    float nose=length(vec2(p.x/8.5,(p.y-305.)/5.8));
-   alb=mix(alb,alb*vec3(1.14,.88,.93)+vec3(.15,.025,.031),.75*(1.-smoothstep(.45,1.12,nose))*smoothstep(277.,283.,p.z));`}
+   alb=mix(alb,alb*vec3(1.14,.88,.93)+vec3(.15,.025,.031),.75*(1.-smoothstep(.45,1.12,nose))*smoothstep(277.,283.,p.z));
+   }
+   if(uCoat!=0){
+    float lip2=abs(p.y-287.6+1.65*sin(min(side,17.)*.185)),line2=(1.-smoothstep(.33,1.22,lip2))*(1.-smoothstep(11.,19.,side))*smoothstep(263.,271.,p.z);
+    float split=(1.-smoothstep(.20,.94,side))*smoothstep(287.,289.,p.y)*(1.-smoothstep(296.,302.,p.y))*smoothstep(269.,274.,p.z);
+    alb=mix(alb,vec3(.07,.026,.018),max(line2*.8,split*.6));
+    float nose2=(1.-smoothstep(.55,1.05,length(vec2(p.x/7.6,(p.y-305.)/5.))))*smoothstep(277.,283.,p.z);
+    alb=mix(alb,(uCoat==2?vec3(.055,.040,.042):uCoat==3?vec3(.66,.27,.24):vec3(.40,.15,.12))*(.6+1.2*shade),nose2*.9);
+   }
    // 사진 털결을 조금 더 또렷하게
    vec3 blur=texture2D(map,vMapUv,3.2).rgb;
    float lum=dot(blur,vec3(.4,.4,.2));
    // 그림 조각 가장자리는 검은 바탕이 섞이므로 보정하지 않는다
-   alb*=1.+clamp(.7*dot(diffuseColor.rgb-blur,vec3(.4,.4,.2))/max(lum,.05),-.22,.22)*smoothstep(.1,.2,lum);
-   alb*=.95+.06*fibers;
+   if(uCoat!=3)alb*=(1.+clamp(.7*dot(diffuseColor.rgb-blur,vec3(.4,.4,.2))/max(lum,.05),-.22,.22)*smoothstep(.1,.2,lum))*(.95+.06*fibers);
+   // 털이 없으면 살갗이 접힌 주름이 보인다. 이마와 목, 어깨, 옆구리에 결을 달리해 빛의 방향을 조금 튼다
+   if(uCoat==3){
+    // 자세 변형으로 살이 눌린 자리에서는 점의 면 방향이 뒤집혀 흰 점이 생긴다. 그런 곳은 실제 면의 방향을 쓴다
+    vec3 flat3=normalize(cross(dFdx(vWPos),dFdy(vWPos)));flat3*=dot(flat3,cameraPosition-vWPos)<0.?-1.:1.;wN=normalize(mix(flat3,wN,smoothstep(0.,.45,dot(flat3,wN))));
+    float fold=skull>.5?p.y+.35*side-.5*p.z:p.z*.9+.35*p.y,wave=vnoise(p.yz*.06+p.x*.03)*7.;
+    // 몸통은 매끈하고, 살이 모이는 목덜미와 어깨, 다리 뿌리에만 드문드문 접힌다
+    float neck=smoothstep(70.,125.,p.z)*(1.-skull)*smoothstep(150.,190.,p.y),hip=(1.-smoothstep(16.,44.,abs(p.z+95.)))*smoothstep(95.,125.,p.y)*(1.-smoothstep(185.,215.,p.y));
+    float deep=max(max(.85*neck,.45*hip),skull*smoothstep(318.,336.,p.y+.35*side))*smoothstep(.25,.6,vnoise(p.yz*.03+3.))*(1.-.75*smoothstep(228.,262.,p.z))*(1.-tail);
+    float h1=sin((fold+wave)*.62),h2=sin((fold*.8+wave*1.7+side*.5)*1.05);
+    float bump=(smoothstep(-.9,.4,h1)+.45*smoothstep(-.8,.5,h2))*deep*.55;
+    vec3 dx=dFdx(vWPos),dy=dFdy(vWPos);vec3 r1=cross(dy,wN),r2=cross(wN,dx);float det=dot(dx,r1);
+    wN=normalize(wN-clamp(1./(abs(det)+1e-9),0.,4e6)*sign(det)*(dFdx(bump)*r1+dFdy(bump)*r2)*.0011);
+    alb*=mix(vec3(1.),vec3(.84,.72,.68),deep*(1.-smoothstep(-.95,-.1,h1))*.8);
+   }
    // 방에서 재어 둔 주변 빛 (방 가구와 같은 빛) + 방석에 가까운 아래쪽 그늘
    vec3 room=uSH[0]*.282095+uSH[1]*(.488603*wN.y)+uSH[2]*(.488603*wN.z)+uSH[3]*(.488603*wN.x)
     +uSH[4]*(1.092548*wN.x*wN.y)+uSH[5]*(1.092548*wN.y*wN.z)+uSH[6]*(.315392*(3.*wN.z*wN.z-1.))+uSH[7]*(1.092548*wN.x*wN.z)+uSH[8]*(.546274*(wN.x*wN.x-wN.y*wN.y));
@@ -274,6 +367,8 @@ function fur(m:T.MeshLambertMaterial,guest:boolean){
    Lt*=.97;
    #endif
    float glow=pow(1.-saturate(dot(sN,V)),2.);
+   // 털이 없으면 접힌 살 속에서 등을 돌린 면이 하얗게 빛나 보인다
+   if(uCoat==3)glow*=smoothstep(-.12,.02,dot(sN,V));
    // 입안: 축축한 분홍빛이 목구멍으로 갈수록 어두워진다
    float gum=smoothstep(.35,.9,vMouth),throat=smoothstep(246.,277.,p.z)*(1.-.45*smoothstep(4.,9.,abs(p.x))*(1.-smoothstep(268.,277.,p.z)));
    alb=mix(alb,mix(vec3(.07,.012,.013),vec3(.48,.16,.15),throat),gum);Lt*=mix(1.,.30+.55*throat,gum);glow*=1.-gum;
@@ -295,7 +390,7 @@ function fur(m:T.MeshLambertMaterial,guest:boolean){
   `);
  };
 }
-function eyes(m:T.MeshLambertMaterial,closed:{value:number}){
+function eyes(m:T.MeshLambertMaterial,closed:{value:number},tint:{value:T.Vector3}){
  const base=m.onBeforeCompile;
  const iris=m.name==='CAT_Eye';
  if(iris){
@@ -307,16 +402,16 @@ function eyes(m:T.MeshLambertMaterial,closed:{value:number}){
  m.customProgramCacheKey=()=>iris?'hodu-iris':'hodu-glass';
  m.onBeforeCompile=(shader,r)=>{
   base.call(m,shader,r);
-  shader.uniforms.uClose=closed;
+  shader.uniforms.uClose=closed;shader.uniforms.uTint=tint;
   shader.vertexShader='uniform float uClose;attribute vec2 aLidA;'+(iris?'attribute vec2 aLidB;':'')+'\n'+(iris
    ?shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\n vMapUv+=(aLidA+aLidB*uClose)*uClose;')
    :shader.vertexShader.replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\n objectNormal=normalize(objectNormal+vec3(aLidA*uClose,0.));'));
-  let f='uniform float uClose;\n'+shader.fragmentShader;
+  let f='uniform float uClose;uniform vec3 uTint;\n'+shader.fragmentShader;
   if(iris)f=f.replace('vec2 d = eUv - ec;','vec2 d = eUv - ec; d.x += (ec.x < .5 ? .002 : -.002);').replace('float pf =',`
    float radial=length(d)/IRIS_SHOW;
    float streak=sin(atan(d.y,d.x)*71.+radial*9.);
    float gleam=smoothstep(-.06,.12,d.y);
-   vec3 green=vec3(.63,.80,.32)*dot(diffuseColor.rgb,vec3(.57,.32,.11))*1.94;
+   vec3 green=vec3(.63,.80,.32)*dot(diffuseColor.rgb,vec3(.57,.32,.11))*1.94*uTint;
    diffuseColor.rgb=mix(diffuseColor.rgb,green,.64)*(.72+.32*gleam+.05*streak);
    diffuseColor.rgb*=1.-.45*smoothstep(.70,1.05,radial);
    float pf =`).replace('vec3( 0.012, 0.010, 0.010 )','vec3(.006,.006,.009)').replace('vec3 col = alb * Lt;', `vec3 col=alb*(.23+Lt*.84);
@@ -342,28 +437,32 @@ export function mould({morphTargetDictionary:k,morphTargetInfluences:v}:T.Mesh,c
  shapeNames.forEach((n,i)=>{v[k[n]]=shape[i]});
  v[k.Blink]=close;v[k.Smiling]=smile;v[k.Breath]=.5+.5*Math.sin(clock*Math.PI*.9+late);
  v[k.Fold]=sit?ease(sit.weight('loaf'),.41,1):0;v[k.Seated]=sit?ease(sit.weight('sit'),.58,1):0;
+ // 엎드리면 몸이 이미 옆으로 퍼지므로, 덧붙인 살이 겹쳐 접히지 않게 조금 줄인다
+ if(v[k.BodySize]>0)v[k.BodySize]*=1-.35*v[k.Fold];
  // 앉거나 엎드리는 도중에 살이 접히지 않게 받친다
  v[k.Support]=1-(1-up('sit',.58))*(1-up('loaf',.49));
 }
-export function animateHodu(model:ModelCat,guest=false,shape=readAppearance()){
- const closed={value:0},eyeAt=eyeCenters(model);
+/** 고양이의 털과 체형을 입히고 움직일 준비를 한다. wear 로 언제든 갈아입힌다. late 는 숨이 어긋난 정도 */
+export function animateHodu(model:ModelCat,look:Look,late=0){
+ const closed={value:0},eyeAt=eyeCenters(model),kind={value:0},tint={value:new T.Vector3(1,1,1)},hairs:T.Object3D[]=[];let shape=newShape();
  for(const mesh of model.meshes){
   const m=mesh.material as T.MeshLambertMaterial;
   if(m.name==='CAT_Fur'){
    // 입술 선, 콧등, 털 길이는 처음 빚은 얼굴의 자리로 정한다. 모델에서 얼굴을 고치면 그 자리(_PAINT)가 살갗을 따라온다
    const at=mesh.geometry.attributes;mesh.geometry.setAttribute('aPaint',at._paint??at.position);
-   shapeMouth(mesh);fur(m,guest);coat(mesh,m,eyeAt)}
+   shapeMouth(mesh);flesh(mesh);fur(m,kind);hairs.push(coat(mesh,m,eyeAt))}
   else if(m.name==='CAT_Eye'||m.name==='CAT_Cornea'){
-   seatEye(mesh);eyes(m,closed);mesh.castShadow=false;
+   seatEye(mesh);eyes(m,closed,tint);mesh.castShadow=false;
   }else if(m.name==='Hodu_Whiskers'){
-   mesh.castShadow=false;
+   mesh.castShadow=false;hairs.push(mesh);
    m.transparent=true;m.depthWrite=false;m.opacity=.66;m.side=T.DoubleSide;
   }
  }
- return (close:number,size:number,clock:number,smile=0,sit?:Seat|null)=>{
+ const wear=(l:Look)=>{kind.value=COATS.findIndex(x=>x.id===l.coat);tint.value.fromArray(IRIS[l.coat]);shape=frame(l);for(const h of hairs)h.visible=l.coat!=='sphynx'};
+ wear(look);
+ return {wear,express(close:number,size:number,clock:number,smile=0,sit?:Seat|null){
   closed.value=close;
   model.setPupil(Math.max(.28,size+.18+.035*smile));
-  for(const mesh of model.meshes)mould(mesh,close,clock,smile,sit,guest?[-.3,-.3,.12,.24,-.28]:shape,guest?2.2:0);
- };
+  for(const mesh of model.meshes)mould(mesh,close,clock,smile,sit,shape,late);
+ }};
 }
-

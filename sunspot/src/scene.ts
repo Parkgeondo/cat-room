@@ -2,6 +2,7 @@ import * as T from 'three';
 import {Cat} from './cat/cat';
 import {animateBori} from './cat/bori';
 import {animateHodu} from './cat/hodu';
+import {parse,type Look} from './cat/looks';
 import {tailContact} from './cat/contact';
 import {ModelCat,bonesFromJson} from './cat/modelCat';
 import {PupilDriver} from './cat/pupil';
@@ -28,7 +29,7 @@ const step=1/120;
 /** 서랍의 물건을 눌렀을 때(빈 이름이면 빈 곳), 옆으로 쓸어 넘겼을 때(1 은 다음, -1 은 앞 세트), 이름표의 자리가 달라졌을 때 부른다 */
 export interface Counter{pick(id:string):void;swipe(by:number):void;tags(list:Tag[],shown:number):void}
 /** onNear 는 카메라가 호두 곁으로 가거나 돌아올 때, onThing 은 책상 위 물건을, onSlot 은 놓을 자리를 눌렀을 때 부른다. stage 는 여는 화면에 얼마나 되었는지 알리고, ears 는 호두가 내는 소리를 듣는다 */
-export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNear:(on:boolean)=>void=()=>{},onThing:(id:string)=>void=()=>{},onSlot:(slot:string)=>void=()=>{},stage:(done:number,say?:string,slow?:number)=>Promise<void>=async()=>{},ears?:Ears,counter?:Counter){
+export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNear:(on:boolean)=>void=()=>{},onThing:(id:string)=>void=()=>{},onSlot:(slot:string)=>void=()=>{},stage:(done:number,say?:string,slow?:number)=>Promise<void>=async()=>{},ears?:Ears,counter?:Counter,look:Look=parse(null)){
  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'high-performance'});
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
  renderer.toneMapping=T.NeutralToneMapping;renderer.toneMappingExposure=1.03;
@@ -60,6 +61,8 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   const ratio=cam.aspect,portrait=ratio<1;
   return {pan:mode===1?.195:mode===2?-.14:portrait?-.135:.012,back:Math.max(.902+.025*wide,(.698+.64*wide)/ratio)/(2*Math.tan(cam.fov*Math.PI/360)),elevation:(focus?.244:.316)+(portrait?.014:0)};
  }
+ /** 꾸미는 중인지와, 화면이 거기에 맞춰진 정도 */
+ let posing=false,posed=0;
  function camera(dt:number){
   // 쓰다듬는 동안에는 화면이 움직이지 않는다
   if(petting())return;
@@ -70,9 +73,11 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   if(mode===2&&close.on)resetCamera();
   if(subject)close.update(dt,subject.root,subject.head.getWorldPosition(headAt));
   if(close.on!==wasNear){wasNear=close.on;onNear(wasNear)}
-  const r=close.distance(goal.back,ratio);
+  const r=close.distance(goal.back,ratio)*(1+(.2+.16*T.MathUtils.smoothstep(ratio,.6,1))*posed);
   elevation=T.MathUtils.damp(elevation,goal.elevation,3,dt);
   aim.set(pan,elevation,0).lerp(close.at,close.pull);
+  // 꾸미는 동안에는 아래쪽 판이 가리지 않게 고양이를 위로 올려 보인다
+  posed=T.MathUtils.damp(posed,posing?1:0,3.4,dt);aim.y-=.115*r*posed;
   if(settle){azimuth=T.MathUtils.damp(azimuth,0,4,dt);pitch=T.MathUtils.damp(pitch,level,4,dt)}
   azimuth=T.MathUtils.clamp(azimuth,-.36-close.turn,.38+close.turn);
   const a=azimuth-.065;
@@ -87,9 +92,9 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  async function actor(guest:boolean){
   const cat=new Cat(room,nav,{defs:bonesFromJson(rig),probeScale:1.5,clips:true});
   cat.clipWalk=true;cat.viewer.copy(cam.position);if(soft)cat.cloth=(x,z)=>Math.max(...cushions.map(c=>c.top(x,z)));
-  const model=await ModelCat.load(bytes.slice(0),cat.skel,cat.object,guest);
+  const model=await ModelCat.load(bytes.slice(0),cat.skel,cat.object);
   const isHodu=model.meshes.some(m=>m.morphTargetDictionary?.Cheeks!==undefined);
-  const expression=isHodu?animateHodu(model,guest):animateBori(model);
+  const body=isHodu?animateHodu(model,guest?{coat:'tuxedo',build:'plain'}:look,guest?2.2:0):null,expression=body?body.express:animateBori(model);
   const tail=isHodu?tailContact(scene,cat,room,soft):null;
   const sole=soft?new Sole(model.meshes):null;
   scene.add(cat.object);
@@ -153,6 +158,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
    }
    if(!guest&&isHodu)habits.rest(clock,free&&clock>petEnd+1.5);
    roam?.watch(free,dt);
+   if(posing&&free)roam?.stay(clock,3);
    if(acts.kind){roam?.stay(clock,3);linger=0}
    else if(wanted&&!cat.isWalking){
     linger+=dt;
@@ -202,7 +208,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   function press(){if(visible)sole?.each(.145,(x,y,z,light)=>{for(const c of cushions)c.touch(x,y,z,light)})}
   /** 첫 장면 전에 자세만 나아가게 한다. 표정이 살갗의 모양을 바꾸므로, 천을 누르기 전에 함께 입힌다 */
   function settle(dt:number){cat.update(dt);expression(cat.eyeClose,pupil.value,0,0,cat.sit&&lying)}
-  return {cat,acts,pet,noises,praise(){petEnd=clock+1.1},model,root,walk,home,update,settle,shadow,toggle,press,calm}
+  return {cat,acts,pet,noises,wear:(l:Look)=>body?.wear(l),praise(){petEnd=clock+1.1},model,root,walk,home,update,settle,shadow,toggle,press,calm}
  }
  await stage(.89,undefined,2);
  const [own,friend]=await Promise.all([actor(false),actor(true)]);
@@ -390,6 +396,10 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   hush(){own.noises?.hush()},
   /** 화면을 떠날 때 부른다. 누르고 있던 손가락을 모두 뗀 것으로 친다. 뗀 것을 듣지 못하면 다음 손가락이 둘째 손가락이 된다 */
   away(){fingers.clear();down=null;grip=null;own.pet.stop();own.noises?.hush()},
+  /** 꾸미기를 열고 닫는다. 여는 동안에는 고양이가 제자리에 머문다 */
+  pose(on:boolean){posing=on;own.pet.stop()},
+  /** 털과 체형을 바꾼다 */
+  wear(l:Look){own.wear(l)},
   /** 호두 곁으로 가거나 방 전체로 돌아온다. 호두가 놀러 나가 없으면 false */
   approach(){own.pet.stop();if(mode===2)return false;if(close.on)resetCamera();else close.set(true);return true},
   photo(){show();return canvas.toDataURL('image/jpeg',.95)},
