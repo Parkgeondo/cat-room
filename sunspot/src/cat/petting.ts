@@ -18,8 +18,14 @@ const STROKE=1.35,DOWN=.68;
 const AHEAD=.045,BEHIND=-.10;
 /** 배를 누른 채 이보다 작게 움직인 것은 떨림으로 본다 (rad) */
 const TREMBLE=.006;
+/** 가만히 누르고 있을 때 살갗이 손가락에서 이만큼(m) 더 벗어나면 손가락 밑을 다시 찾는다. 숨결과 뒤척임은 이보다 작다 */
+const SLIP=.015;
+/** 앉거나 엎드려 쉬는 동안에도 저 혼자 크게 움직이는 곳 (고개를 돌리고 꼬리를 흔든다) */
+const LIVELY=/^(neck|tail)/;
 /** 이만큼 가까이 누르면 머리를 만진 것으로 본다 (m) */
 const REACH=.078;
+/** 붙잡혔다 놓인 손을 붙여 둘 몸통의 뼈 */
+const BODY=['pelvis','spine_01','spine_02','spine_03','chest'];
 const V=T.Vector3,{clamp,lerp,smoothstep,damp}=T.MathUtils;
 
 /**
@@ -71,7 +77,7 @@ export class Petting{
   // 배를 톡 만져 붙잡히기를 기다리는 손과 붙잡힌 손은 놓아줄 때까지 배에 있다
   if(this.caught)return;
   const fresh=this.shown<.05;
-  this.marks++;this.begin();this.held_=0;this.brief=this.moved=false;this.ray=ray.clone();this.still=0;this.times=Infinity;this.zone='head';this.find(this.ray);
+  this.marks++;this.begin();this.held_=0;this.brief=this.moved=false;this.ray=ray.clone();this.still=0;this.times=Infinity;this.zone='head';this.find(this.ray,true);
   this.start=this.spot;
   if(fresh){this.body=this.zone==='head'?0:1;if(this.spot)this.follow(1)}else if(this.zone!=='head')this.leave();
  }
@@ -89,15 +95,19 @@ export class Petting{
  /** 누른 지 얼마 안 되어 뗐으면 두 번 쓰다듬고 간다. 끌다가 뗐으면(tap 이 false) 짧아도 바로 거둔다 */
  release(tap=true){
   if(!this.on||this.brief)return;
-  // 붙잡혀 있으면 호두가 조금 더 차다가 놓아줄 때까지 손을 둔다. 배를 톡 만졌을 때도 손이 닿기를 기다려 붙잡힌다
+  // 붙잡혀 있으면 호두가 조금 더 차다가 놓아줄 때까지 손을 둔다. 끌지 않고 배를 눌렀다가 손이 닿기 전에 뗐을 때도, 누른 시간과 상관없이 닿기를 기다려 붙잡힌다
   if(this.acts?.hold){this.acts.free();this.loose=true;return}
   if(!tap){this.stop();return}
-  if(this.held_<.28&&this.zone==='belly'){this.brief=true;return}
-  if(this.held_<.28&&this.zone!=='belly')this.pat(2,true);else this.stop();
+  if(this.zone==='belly'){this.brief=true;this.lifted?.();return}
+  if(this.held_<.28)this.pat(2,true);else this.stop();
  }
- stop(){this.settle();this.on=this.brief=this.loose=false;this.ray=null;this.long=0;this.acts?.drop()}
- /** 붙잡혀 있던 손을 지금 있는 살갗에 붙인다. 처음 누른 자리로 되돌아가지 않고 그 자리에서 거둔다 */
- private settle(){if(this.gripped&&this.spot){this.gripped=false;this.spot={...this.spot,at:this.spot.bone.worldToLocal(this.bodyAt.clone())}}}
+ stop(){const was=this.on;this.settle();this.on=this.brief=this.loose=false;this.ray=null;this.long=0;this.acts?.drop();if(was)this.lifted?.()}
+ /** 붙잡혀 있던 손을 지금 손에서 가장 가까운 몸통에 붙인다. 처음 누른 다리는 놓자마자 크게 움직이므로 따라가지 않고 그 자리에서 거둔다 */
+ private settle(){
+  if(!this.gripped||!this.spot)return;this.gripped=false;
+  const far=(b:T.Bone)=>b.getWorldPosition(new V()).distanceToSquared(this.bodyAt),bone=BODY.map(n=>this.cat.skel.bone(n)).reduce((a,b)=>far(b)<far(a)?b:a);
+  this.spot={...this.spot,bone,at:bone.worldToLocal(this.bodyAt.clone()),out:this.bodyOut.clone().applyQuaternion(bone.getWorldQuaternion(new T.Quaternion()).invert())};
+ }
  /** 지난 칸에 붙잡혀 있었는지 */
  private gripped=false;
  /** 호두가 방에서 사라질 때. 손과 덧씌운 자세를 바로 거둔다 */
@@ -107,6 +117,10 @@ export class Petting{
  /** 사람이 손을 댄 횟수. 저절로 이어지는 쓰다듬기는 세지 않는다 */
  marks=0;
  /** 붙잡혔거나 곧 붙잡힐 손인지 */
+ /** 배에서 손을 떼어 붙잡히기를 기다리는 참인지. 이미 손짓은 끝났다 */
+ get parted(){return this.brief}
+ /** 손을 떼는 바로 그때 부른다. 다음 화면을 그리기 전에 소리가 돌아올 수도 있다 */
+ lifted?:()=>void;
  private get caught(){return this.brief||!!this.acts?.hold}
  /** 배를 톡 만지고 손을 뗐다 */
  private brief=false;
@@ -121,13 +135,19 @@ export class Petting{
  get busy(){return this.on||this.shown>0||this.held.size>0}
  /** 머리에 닿은 정도 (0~1) */
  get touch(){return this.shown*(1-smoothstep(this.lift,.004,.03))}
- /** 가리킨 곳이 머리인지 몸인지 정하고, 몸이면 닿을 자리를 찾는다 */
- private find(ray:T.Ray){
-  const hit=this.pelt?.pick(ray,this.zone==='head'?.012:.10)??null;
-  if(!hit||hit.head){if(this.zone==='head'||hit?.head)this.zone='head';return}
-  this.spot=hit;
+ /** 가리킨 곳이 머리인지 몸인지 정하고, 몸이면 닿을 자리를 찾는다. 새로 누를 때(fresh)나 몸을 만지는 중에는 닿은 자리가 머리여야 머리이고,
+  *  머리를 쓰다듬다 끄는 중에는 눈길 가까이에 머리가 있는 동안 머리로 둔다. 머리와 목의 경계에서 손이 오가지 않는다 */
+ private find(ray:T.Ray,fresh=false){
+  const hit=this.pelt?.pick(ray,this.zone==='head'?.012:.10,false,this.zone!=='head'&&this.spot?this.skin:undefined)??null;
+  if(!hit||(this.zone==='head'&&!fresh?hit.head:hit.face)){if(hit)this.zone='head';return}
+  this.spot=hit;this.off=ray.distanceToPoint(this.skin);
   this.zone=hit.belly&&this.acts?.bare?'belly':'body';
  }
+ /** 누른 살갗이 지금 있는 자리와, 그것을 찾았을 때 손가락이 가리키는 곳에서 떨어져 있던 거리 */
+ private get skin(){return this.spot!.bone.localToWorld(this.spot!.at.clone())}
+ private off=0;
+ /** 앉거나 엎드린 채 아무 행동도 하지 않는지. 그 밖에는 몸이 크게 움직이고(걷기, 핥던 발 내리기, 하품, 드러누워 기지개), 배가 손가락 밑으로 와야 붙잡으므로 쉬는 것으로 치지 않는다 */
+ private get resting(){return this.cat.sit?.phase==='hold'&&!this.acts?.kind}
  /** 손을 몸에서 닿을 자리로 옮긴다 */
  private follow(k:number){
   const {bone,at,out}=this.spot!;
@@ -184,8 +204,10 @@ export class Petting{
   // 붙잡힌 동안에는 손을 끌어도 배에 그대로 있다
   if(this.on&&caught)this.t=0;
   else if(this.on&&this.ray&&this.still<.7&&!this.brief){
-   // 배를 가만히 누르고 있으면 숨과 뒤척임에 몸이 움직여도 처음 누른 살갗에 댄다
-   if(this.zone!=='belly'||this.moved)this.find(this.ray);this.moved=false;this.t=0;
+   // 몸을 가만히 누르고 있으면 숨과 뒤척임에 몸이 움직여도 처음 누른 살갗에 댄다. 화면마다 다시 찾으면 등의 가장자리에서 앞뒤 살갗을 오간다.
+   // 걷거나 자세를 바꾸거나 드러누운 동안과 목이나 꼬리를 누를 때는 손가락 밑으로 다른 살갗이 지나가므로 화면마다 찾는다
+   if(this.zone==='head'||this.moved||this.zone==='body'&&(!this.resting||LIVELY.test(this.spot!.bone.name)||this.ray.distanceToPoint(this.skin)>this.off+SLIP))this.find(this.ray);
+   this.moved=false;this.t=0;
    if(this.zone==='head')({front,left}=this.aim(this.ray));else this.start=this.spot;
   }else if(this.on&&this.zone==='belly')this.t=0;
   else if(this.on){

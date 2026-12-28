@@ -5,7 +5,7 @@ import {Outside} from './birds';
 import {Voice,unpack} from './voice';
 import type {Ears} from './cat/noises';
 import {Timer} from './timer';
-import {BONUS,type Book,LEAST,olds,slots,thing,wares} from './book';
+import {BONUS,LEAST,olds,slots,thing,wares} from './book';
 import {Store} from './store';
 import {Awake} from './awake';
 const q=(sel:string)=>document.querySelector<HTMLElement>(sel)!;
@@ -33,17 +33,40 @@ const note:Store['note']=change=>store.note(change);
 store.open(Date.now());
 const panel=q('#panel') as HTMLDialogElement;
 let view:Awaited<ReturnType<typeof createDesk>>|undefined,lastView='',to=0,page='';
-function toast(s:string){
- q('#toast').textContent=s;q('#toast').hidden=false;clearTimeout(to);to=window.setTimeout(()=>q('#toast').hidden=true,2400)
+/** 지금 떠 있는 안내가 꼭 보아야 하는 것인지와, 그 뒤에 이어서 띄울 보통 안내(그때도 맞는 말인지 함께) */
+let firm=false,later:[string|(()=>string),()=>boolean]|null=null,rest=0,said='',live:(()=>string)|null=null;
+/** 안내를 잠깐 띄운다. must 는 꼭 보아야 하는 안내라 뒤에 온 것이 덮지 못한다. 떠 있는 사이 글이 달라질 수 있으면 그때의 글을 주는 함수를 넣고, 빈 글이 되면 거둔다. 뒤에 온 것은 마지막 하나만, 그때도 맞는 말이면(still) 그다음에 뜬다. 기다리는 사이 글이 달라질 수 있으면 글 대신 그때의 글을 주는 함수를 넣는다 */
+function toast(s:string|(()=>string),must:boolean|(()=>string)=false,still=()=>true){
+ if(firm){later=[s,still];return}
+ firm=!!must;live=typeof must==='function'?must:null;rest=must?3600:2400;q('#toast').textContent=said=typeof s==='function'?s():s;q('#toast').hidden=false;clearTimeout(to);to=window.setTimeout(fade,200)
 }
+/** 기다리는 사이 한 번이라도 맞지 않게 된 안내는, 나중에 다시 맞게 되어도 다른 일의 것이므로 버린다. 다른 창의 알림을 들을 때마다도 살핀다 */
+function weed(){if(later&&!later[1]())later=null}
+/** 0.2초마다 남은 시간을 줄이다가, 다 보인 안내를 거두고 다음 것을 띄운다. 꼭 보아야 하는 안내는 가려진 동안의 시간을 치지 않는다 */
+function fade(){
+ weed();
+ if(live){const s=live();if(!s)rest=0;else if(s!==said)q('#toast').textContent=said=s}
+ if(!firm||!covered())rest-=200;if(rest>0){to=window.setTimeout(fade,200);return}
+ q('#toast').hidden=true;live=null;
+ // 기다리던 안내도 볼 수 있을 때까지 미룬다. 판 뒤에서 떴다가 사라지면 보지 못한다
+ if(later&&covered()){to=window.setTimeout(fade,200);return}
+ firm=false;moved();if(later&&!firm){const [s,still]=later;later=null;if(still())toast(s)}
+}
+/** 안내를 띄워도 볼 수 없는 때. 창이 가려졌거나, 판이 화면을 흐리게 덮고 있거나, 아직 여는 중이다. 여는 화면은 hidden 이 된 뒤에도 원이 다 커질 때까지 보이므로 실제로 보이는지를 본다 */
+const covered=()=>document.hidden||panel.open||getComputedStyle(q('#loading')).visibility!=='hidden';
 function button(sel:string,label:string,image:string){
  const b=q(sel);
  b.querySelector('span')!.textContent=label;b.querySelector('i')!.innerHTML=icon(image)
 }
-/** 다른 창과 한자리를 두고 겹쳐 상자로 밀려난 물건을 알린다. 가려진 창은 다시 보일 때 알린다 */
+/** 밀려났다고 지금 알리고 있는 물건과 그 밀림(store.bumped 의 것). boxed 는 밀려난 뒤로 다시 놓인 적 없이 아직 서랍에 있는 것. 알리는 사이에 다시 놓았다가 또 밀렸으면 다른 밀림이라 따로 알린다 */
+let told:[string,object][]=[];
+const boxed=()=>[...store.bumped].filter(([id])=>!store.book.has(id)?.slot);
+/** 다른 창과 한자리를 두고 겹쳐 상자로 밀려난 물건을 알린다. 볼 수 없거나 다른 것을 알리는 중이면 두었다가 알리고, 다 알린 것은 비운다 */
 function moved(){
- if(document.hidden||!store.bumped.length)return;
- toast(store.bumped.splice(0).map(id=>thing(id)!.name).join(', ')+', 다른 창에서 고른 자리와 겹쳐 서랍에 넣어 두었어요')
+ if(firm)return;for(const [id,at] of told)if(store.bumped.get(id)===at)store.bumped.delete(id);told=[];
+ if(covered()||!(told=boxed()).length)return;
+ const telling=()=>(told=told.filter(([id,at])=>boxed().some(b=>b[0]===id&&b[1]===at))).length?told.map(([id])=>thing(id)!.name).join(', ')+', 다른 창에서 고른 자리와 겹쳐 서랍에 넣어 두었어요':'';
+ toast(telling(),telling)
 }
 function update(){
  const t=timer;store.tick(Date.now());moved();
@@ -53,7 +76,7 @@ function update(){
  const sec=Math.ceil(t.left/1000),text=[Math.floor(sec/60),sec%60].map(n=>String(n).padStart(2,'0')).join(':');
  if(q('#clock').textContent!==text)q('#clock').textContent=text;
  q('#bar').style.width=(100-t.left*100/t.duration)+'%';
- const visit=visiting(),state=[t.mode,t.kind,t.phase,visit,store.book.today(Date.now()),store.book.coins,store.book.debt,store.owing].join('/');
+ const visit=visiting(),state=[t.mode,t.kind,t.phase,visit,store.book.today(Date.now()),store.book.coins,store.book.debt,store.owing,JSON.stringify(store.book.seats)].join('/');
  if(lastView===state)return;lastView=state;
  const done=t.phase==='done',ready=t.phase==='ready',paused=t.phase==='paused',demo=t.kind==='demo',rest=t.kind==='break';
  view?.setState(t.working&&!rest,visit);
@@ -61,7 +84,7 @@ function update(){
  q('#coins').textContent=String(store.book.coins);q('#shop').setAttribute('aria-label','코인 '+store.book.coins+'개, 가게 열기');
  arrange();
  // 가게를 열어 둔 채 코인이 늘거나 다른 창에서 물건을 옮기면 화면도 따라간다
- if(panel.open&&page){const o=q('#options'),top=o.scrollTop,n=[...o.querySelectorAll('button')].indexOf(document.activeElement as HTMLButtonElement);if(page==='shop')shop();else detail(page);o.scrollTop=top;if(n>=0)o.querySelectorAll('button')[n]?.focus()}
+ if(panel.open&&page){const o=q('#options'),top=o.scrollTop;hold(o,()=>{if(page==='shop')shop();else detail(page);o.scrollTop=top})}
  // 친구가 오가면 화면에 보이는 자리가 달라진다
  if(placing)again();
  if(drawn)counter();
@@ -80,9 +103,14 @@ function update(){
  document.querySelectorAll<HTMLElement>('.unsaved').forEach(p=>p.hidden=!store.owing);
 }
 function refresh(){lastView='';update()}
+/** 목록을 다시 그려도 짚고 있던 단추를 그대로 짚는다. 단추는 차례가 아니라 하는 일(data-key)로 찾고, 그 일이 없어졌으면 눌러도 장부가 바뀌지 않는 단추(data-safe)로 옮긴다 */
+function hold(o:HTMLElement,draw:()=>void,safe=()=>o.querySelector<HTMLButtonElement>('[data-safe]')){
+ const all=()=>[...o.querySelectorAll('button')],key=all().find(b=>b===document.activeElement)?.dataset.key;draw();
+ if(key)(all().find(b=>b.dataset.key===key&&!b.disabled)??safe())?.focus()
+}
 /** 시계를 고친다. was 를 본 뒤로 다른 창에서 시계를 고쳤거나 집중이 끝났으면 아무것도 바꾸지 않는다 */
 function turn(fn:(now:number)=>void,was=store.look){
- const ok=store.turn(fn,was);if(!ok)toast('그사이 시계가 바뀌었어요');
+ const ok=store.turn(fn,was),{rev,by}=store.stamp;if(!ok)toast('그사이 시계가 바뀌었어요',false,()=>store.stamp.rev===rev&&store.stamp.by===by);
  refresh();return ok
 }
 function dialog(title:string,description:string,items:[string,string,boolean,((was:Store['look'])=>void)?][]){
@@ -112,8 +140,8 @@ q('#short').onclick=()=>{
  if(timer.kind==='focus'&&timer.working){
   dialog('집중을 마칠까요?',LEAST+'분 이상 함께했으면 그만큼 기록과 코인이 남아요.',[[timer.phase==='paused'?'취소':'계속하기','',true],['그만하기','',false,was=>{
    const id=timer.id;if(!turn(now=>timer.quit(now),was))return;
-   const earned=store.book.earned(id);
-   if(store.owing)toast('저장하지 못해서 아직 다 그만두지 못했어요. 이 창을 닫지 말아 주세요');else if(earned)toast('함께한 만큼 코인 '+earned+'개를 받았어요')
+   const earned=store.book.earned(id),{spell}=store;
+   if(store.owing)toast('저장하지 못해서 아직 다 그만두지 못했어요. 이 창을 닫지 말아 주세요',false,()=>store.owing&&store.spell===spell&&!store.freed(id));else if(earned)toast(()=>'함께한 만큼 코인 '+store.book.earned(id)+'개를 받았어요',false,()=>store.book.earned(id)>0)
   }]]);return
  }
  turn(now=>{if(timer.phase==='ready')timer.start('demo',now);else timer.reset()})
@@ -137,7 +165,7 @@ function shop(){
  page='shop';
  q('h2').textContent='호두네 가게';const o=q('#options');o.replaceChildren();purse(o);
  for(const w of [...wares,...olds]){
-  const mine=store.book.has(w.id),b=add(o,'button','','ware'+(mine||store.book.coins>=w.price?'':' far'));picture(b,w.id);
+  const mine=store.book.has(w.id),b=add(o,'button','','ware'+(mine||store.book.coins>=w.price?'':' far'));b.dataset.key=w.id;picture(b,w.id);
   const d=add(b,'div',w.name);add(d,'small',w.about);
   add(b,'em',mine?(slots.find(s=>s.id===mine.slot)?.name??'서랍 안'):w.price+'코인');b.onclick=()=>detail(w.id)
  }
@@ -148,27 +176,32 @@ function detail(id:string){
  const w=thing(id)!,mine=store.book.has(id),short=w.price-store.book.coins+store.book.debt,o=q('#options');q('h2').textContent=w.name;o.replaceChildren();
  picture(o,id,'big');add(o,'p',w.about+(mine&&!w.home?'. '+date(mine.got)+'에 데려왔어요':''),'note');
  const main=add(o,'button',mine?(mine.slot?'자리 옮기기':'꺼내 놓기'):short>0?short+'코인 더 모으면 데려올 수 있어요':w.price+'코인으로 데려오기','main') as HTMLButtonElement;
- main.disabled=!mine&&short>0;
+ main.dataset.key=mine?(mine.slot?'move':'fetch'):'buy';main.disabled=!mine&&short>0;
  main.onclick=()=>{
   if(!mine){
-   if(!bring(id)){detail(id);return}
+   if(!bring(id)){hold(o,()=>detail(id));return}
   }
   panel.close();arrange();if(drawn)leave(id,!mine?.slot);refresh();place(id)
  };
- if(mine?.slot)add(o,'button','서랍에 넣어 두기','plain').onclick=()=>{note(b=>b.put(id,null));refresh()};
- add(o,'button','가게로 돌아가기','plain').onclick=shop;
+ if(mine?.slot){const b=add(o,'button','서랍에 넣어 두기','plain');b.dataset.key='stow';b.onclick=()=>{note(b=>b.put(id,null));refresh()}}
+ const back=add(o,'button','가게로 돌아가기','plain');back.dataset.key='back';back.dataset.safe='';back.onclick=shop;
  if(!panel.open)panel.showModal();q('#options').scrollTop=0
 }
 /** 이 물건을 놓을 수 있고 지금 화면에서 보이는 자리. 지금 놓인 자리와 원래 자리는 보이지 않아도 넣는다 */
 const open=(id:string,seen=view?.seen()??[])=>slots.filter(s=>store.book.fits(id,s.id)&&(seen.includes(s.id)||store.book.has(id)?.slot===s.id||thing(id)!.home===s.id));
+/** 자리 목록을 그린 때에 물건마다 놓여 있던 자리 */
+let drew:Record<string,string|null>={};
+/** 자리를 고르거나 목록을 여닫은 횟수. 그 뒤에 늘었으면 앞의 안내는 띄우지 않는다 */
+let picks=0;
 /** 자리 고르기를 연다. 빈 이름이면 닫는다 */
 function place(id:string){
- placing=id;document.body.classList.toggle('placing',!!id);q('#placing').hidden=!id;
+ if(id!==placing)picks++;placing=id;drew=store.book.seats;document.body.classList.toggle('placing',!!id);q('#placing').hidden=!id;
  if(!id){view?.offer(null);return}
  const at=store.book.has(id)?.slot??'',seen=view?.seen()??[],list=open(id,seen),o=q('#spots');
  q('#where').textContent=thing(id)!.name+', 어디에 둘까요?';o.replaceChildren();
  for(const s of list){
-  const other=store.book.at(s.id),b=add(o,'button',s.name);b.setAttribute('aria-pressed',String(s.id===at));
+  // 그 자리의 물건이나 이 물건의 자리가 바뀌면 눌렀을 때 하는 일도 달라지므로, 하는 일(key)에 함께 적는다
+  const other=store.book.at(s.id),b=add(o,'button',s.name);b.dataset.key=[s.id,other?.id??'',at].join('/');b.setAttribute('aria-pressed',String(s.id===at));
   if(other&&other.id!==id)add(b,'small',thing(other.id)!.name+' 있음');else if(!seen.includes(s.id))add(b,'small','화면 밖');
   b.onclick=()=>choose(s.id)
  }
@@ -179,13 +212,17 @@ function place(id:string){
  const row=o.querySelector<HTMLElement>('[aria-pressed=true]');if(row)o.scrollLeft=row.offsetLeft-o.offsetLeft-(o.clientWidth-row.offsetWidth)/2
 }
 /** 고르던 단추를 그대로 짚은 채 자리 목록을 다시 그린다 */
-function again(){const n=[...q('#spots').children].indexOf(document.activeElement!);place(store.book.has(placing)?placing:'');if(n>=0)(q('#spots').children[n] as HTMLElement)?.focus()}
+function again(){hold(q('#spots'),()=>place(store.book.has(placing)?placing:''),()=>q('#placed') as HTMLButtonElement)}
+/** 물건을 서랍에 넣었다고 알린다. 띄울 때까지 서랍에 있는 것만 알린다 */
+function stowed(id:string,s=thing(id)!.name+', 서랍에 넣어 두었어요'){const still=()=>store.book.has(id)?.slot===null;if(still())toast(s,false,still)}
 function choose(slot:string){
- if(!placing)return;
- // 고르는 사이 다른 창에서 옮겼으면 놓지 않는다. 보지 못한 물건을 말없이 치우게 되기 때문이다
- const look=(b:Book)=>[b.at(slot)?.id,b.has(placing)?.slot].join(),seen=look(store.book),was=store.book.at(slot),done=note(b=>look(b)===seen&&b.put(placing,slot));refresh();
- if(!done){toast('그사이 다른 창에서 자리가 바뀌었어요. 다시 골라 주세요');return}
- if(was&&was.id!==placing&&!store.book.has(was.id)?.slot)toast(thing(was.id)!.name+', 서랍에 넣어 두었어요')
+ if(!placing)return;const pick=++picks;
+ // 목록을 그린 뒤로 다른 창에서 옮겼으면 놓지 않는다. 보지 못한 물건을 말없이 치우게 되기 때문이다
+ const was=Object.keys(drew).find(id=>drew[id]===slot),on=q('#spots').contains(document.activeElement),done=note(b=>b.move(placing,slot,drew));refresh();
+ if(!done){toast('그사이 다른 창에서 자리가 바뀌었어요. 다시 골라 주세요',false,()=>pick===picks);return}
+ // 내가 고른 것이면 고른 자리를 그대로 짚는다. 다시 그리는 사이 다른 창에서 그 자리를 차지했으면 again 이 옮긴 곳에 둔다
+ if(on&&store.book.at(slot)?.id===placing)[...q('#spots').querySelectorAll('button')].find(b=>b.dataset.key!.startsWith(slot+'/'))?.focus();
+ if(was&&was!==placing)stowed(was)
 }
 q('#shop').onclick=()=>{if(drawn)leave();else if(view?.drawer&&!placing)enter();else shop()};
 
@@ -223,9 +260,12 @@ function counter(){
  const where=mine&&slots.find(s=>s.id===mine.slot)?.name;
  say('#name',w?w.name:'호두네 가게 '+(sheet+1)+'/'+SETS.length);
  say('#about',w?w.about+(where?'. 지금 있는 곳은 '+where:mine&&!w.home?'. '+date(mine.got)+'에 데려왔어요':''):book.debt?'먼저 쓴 '+book.debt+'코인을 채우는 중이에요':SETS[sheet].some(id=>book.has(id)?.slot)?'색이 빠진 물건은 지금 책상 위에 있어요':'물건을 누르면 꺼내서 볼 수 있어요');
+ // 짚고 있던 단추가 하는 일이 바뀌거나 사라지면, 눌러도 장부가 바뀌지 않는 단추로 옮긴다
+ const at=document.activeElement,stow=q('#stow'),does=!w?'':mine?(mine.slot?'move':'fetch'):'buy',kept=main.dataset.key===held+does;main.dataset.key=held+does;
  main.hidden=!w;main.disabled=!!w&&!mine&&short>0;
  say('#take',!w?'':mine?(mine.slot?'자리 옮기기':'책상에 놓기'):short>0?short+'코인 더 모으면 데려올 수 있어요':w.price+'코인으로 데려오기');
- say('#leave',w?(mine?.slot?'뒤로':'도로 넣기'):'서랍 닫기');q('#list').hidden=q('#next').hidden=!!w;q('#stow').hidden=!mine?.slot
+ say('#leave',w?(mine?.slot?'뒤로':'도로 넣기'):'서랍 닫기');q('#list').hidden=q('#next').hidden=!!w;
+ stow.hidden=!mine?.slot;if(at===main&&(!kept||main.disabled)||at===stow&&stow.hidden)q('#leave').focus({preventScroll:true})
 }
 /** 서랍을 닫았다가 다음(1)이나 앞(-1) 세트로 다시 연다. 끝에서는 처음으로 돌아간다 */
 function flip(by:number){
@@ -237,29 +277,33 @@ function pickUp(id:string){
  // 하나를 들고 있을 때 다른 곳을 누르면 도로 넣는다
  held=held===id?'':id;view?.drawer?.hold(held);counter();
  // 꺼내 들면 이름표를 걷으므로, 짚고 있던 곳을 안내판으로 옮기고 도로 넣으면 그 이름표로 돌려준다
- const take=q('#take') as HTMLButtonElement,to=held?(take.disabled?q('#leave'):take):q(`#tags [data-id=${id}]`);setTimeout(()=>{if(drawn)to.focus({preventScroll:true})},held?0:120)
+ const take=q('#take') as HTMLButtonElement,{key}=take.dataset,to=held?(take.disabled?q('#leave'):take):q(`#tags [data-id=${id}]`);
+ // 옮기기 직전에 다른 창에서 그 물건을 옮겨 단추가 하는 일이 바뀌었으면, 장부를 바꾸지 않는 단추로 간다. 집을 때 코인이 모자랐으면 그사이 코인을 받았어도 사는 단추로 가지 않는다
+ setTimeout(()=>{if(drawn)(to===take&&(take.disabled||take.dataset.key!==key)?q('#leave'):to).focus({preventScroll:true})},held?0:120)
 }
 q('#take').onclick=()=>{
  const id=held,fresh=!store.book.has(id)?.slot;if(!drawn||!id)return;
  if(fresh){
   if(!store.book.has(id)){if(!bring(id)){refresh();return}}
-  else{const free=open(id).find(s=>!store.book.at(s.id));if(free)note(b=>b.put(id,free.id))}
+  // 빈자리는 다른 창의 것까지 합친 뒤에 다시 찾는다. 놓을 곳이 없어 보이면 장부를 건드리지 않는다
+  else if(open(id).some(s=>!store.book.at(s.id)))note(b=>{const free=open(id).find(s=>!b.at(s.id));return !b.has(id)?.slot&&!!free&&b.put(id,free.id)})
  }
  // 서랍을 새로 채우기 전에 닫기 시작해야 데려온 물건이 손에서 날아간다
  arrange();leave(id,fresh);refresh();place(id)
 };
-q('#stow').onclick=()=>{const id=held;note(b=>b.put(id,null));refresh();toast(thing(id)!.name+', 서랍에 넣어 두었어요');view?.drawer?.hold(id)};
+q('#stow').onclick=()=>{const id=held;note(b=>b.put(id,null));refresh();stowed(id);view?.drawer?.hold(id)};
 q('#leave').onclick=()=>{if(held)pickUp(held);else leave()};
 q('#list').onclick=shop;q('#next').onclick=()=>flip(1);
 document.addEventListener('keydown',e=>{if(drawn&&(e.key==='ArrowRight'||e.key==='ArrowLeft'))flip(e.key==='ArrowRight'?1:-1);if(e.key==='Escape'&&drawn&&!panel.open){if(held)pickUp(held);else leave()}});
 q('#placed').onclick=()=>place('');
-q('#keep').onclick=()=>{note(b=>b.put(placing,null));refresh();place('');toast('서랍에 넣어 두었어요. 가게에서 다시 꺼낼 수 있어요')};
+q('#keep').onclick=()=>{const id=placing;note(b=>b.put(id,null));refresh();place('');stowed(id,'서랍에 넣어 두었어요. 가게에서 다시 꺼낼 수 있어요')};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&placing)place('')});
 /** 책상 위 물건을 누르면 이름과 데려온 날을 알려 준다 */
 function tell(id:string){
  const o=store.book.has(id);if(!o||placing)return;
  const w=thing(id)!;if(w.home){toast(w.name+', 처음부터 이 방에 있었어요');return}
- toast(w.name+', '+date(o.got)+'에 데려왔어요'+(id==='sprout'?'. '+store.book.since(o.got)+'분만큼 자랐어요':''))
+ // 띄울 때까지 기다리는 사이 다른 창에서 먼저 산 것이 합쳐질 수 있다
+ toast(()=>{const {got}=store.book.has(id)!;return w.name+', '+date(got)+'에 데려왔어요'+(id==='sprout'?'. '+store.book.since(got)+'분만큼 자랐어요':'')})
 }
 /** 창가 소리와 호두의 소리. on 은 단추로 켠 뒤, muted 는 단추로 끈 뒤다. 둘 다 아니면 쓰다듬을 때 나는 소리만 난다 */
 const quietKey='sunspot:quiet:v1',loudKey='sunspot:loud:v1';
@@ -298,7 +342,7 @@ async function utter(...[name,touched,loud,long]:Parameters<Ears['sound']>){
 const ears:Ears={
  hears:touched=>allowed(touched)&&!!voice?.ready&&voice.has('meow'),
  sound(...what){void utter(...what).catch(()=>{})},
- purr(k){try{(k?speak(true):voice)?.purr(muted||document.hidden?0:k)}catch{}},
+ purr(k,petted){try{(k&&petted?speak(true):voice)?.purr(muted||document.hidden?0:k,petted)}catch{}},
  place(x,near){voice?.place(x,near)}
 };
 // 손가락으로 처음 끌 때는 아직 소리를 낼 수 없으므로, 손을 뗄 때 한 번 더 깨운다. 호두가 조용해지면 다시 재운다
@@ -306,9 +350,11 @@ const ears:Ears={
 let begging=false;
 document.addEventListener('pointerup',()=>{if(!audio||muted||begging||audio.state==='running')return;begging=true;audio.resume().catch(()=>{}).finally(()=>{begging=false})});
 setInterval(()=>{if(audio?.state==='running'&&!on&&!voice?.busy)void audio.suspend()},1000);
+/** 켜고 끈 횟수. 브라우저의 답이 늦게 와도 마지막에 누른 것만 따른다 */
+let calls=0;
 /** 창가 소리와 호두의 소리를 켜거나 끄고 기억한다 */
 async function listen(want:boolean){
- const was=[on,muted] as const;
+ const was=[on,muted] as const,call=++calls;
  const set=(o:boolean,m:boolean)=>{
   on=o;muted=m;try{localStorage.setItem(quietKey,m?'1':'0')}catch{}
   const s=on?'소리 크기':'소리 켜기',b=q('#sound');
@@ -319,9 +365,9 @@ async function listen(want:boolean){
  if(!want){still();yard?.shut();await audio?.suspend();return}
  const a=wake();
  if(!yard){yard=new Outside(a,master!);setInterval(()=>{if(on&&a.state==='running')yard!.tick()},250)}
- await a.resume();if(on)yard.open();
+ await a.resume();if(call===calls)yard.open();
  // 켜지 못했으면 단추와 저장한 것도 누르기 전으로 되돌려, 다시 눌러 볼 수 있게 한다. 그사이 껐으면 그대로 둔다
- }catch{if(on&&want){yard?.shut();set(...was);toast('소리를 재생할 수 없어요')}}
+ }catch{if(want&&call===calls){yard?.shut();set(...was);toast('소리를 재생할 수 없어요',false,()=>call===calls)}}
 }
 /** 소리 크기를 고르는 막대를 열고 닫는다 */
 function volume(open:boolean){q('#volume').hidden=!open;q('#sound').setAttribute('aria-expanded',String(open));if(open)measure(level)}
@@ -332,7 +378,8 @@ slide.oninput=()=>measure(Number(slide.value));
 slide.onchange=()=>{const v=Number(slide.value);if(!v){void listen(false);q('#sound').focus();return}level=v;try{localStorage.setItem(loudKey,String(v))}catch{}};
 q('#sound').onclick=()=>{if(on)volume(!!q('#volume').hidden);else void listen(true)};
 q('#hush').onclick=()=>{void listen(false);q('#sound').focus()};
-document.addEventListener('pointerdown',e=>{if(!(e.target as Element).closest?.('#volume,#sound'))volume(false)},true);
+// 막대를 닫으면 가운데 단추가 올라간다. 누르는 순간에 닫으면 손을 뗄 때 단추가 그 자리에 없어 눌리지 않으므로, 단추는 다 누른 뒤에 닫는다
+for(const e of ['pointerdown','click'])document.addEventListener(e,({target})=>{if(!(target as Element).closest?.(e==='click'?'#volume,#sound':'#volume,#sound,main'))volume(false)},true);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!q('#volume').hidden){volume(false);q('#sound').focus()}});
 /** 여는 화면의 막대와 글을 바꾸고, 바뀐 것이 그려질 틈을 준다. index.html 에 있는 ready 는 파일을 받는 동안에도 쓴다 */
 declare function ready(done:number,say?:string,slow?:number):void;declare namespace ready{let begun:boolean}
@@ -340,7 +387,7 @@ declare function failed(why:string):void;
 const stage=(done:number,say?:string,slow?:number)=>{ready(done,say,slow);return new Promise<void>(r=>setTimeout(r,30))};
 async function init(){
  // 장면을 불러오는 동안 다른 창에서 바뀐 것도 놓치지 않는다
- window.addEventListener('storage',e=>{store.heard(e.key,e.newValue);refresh()});
+ window.addEventListener('storage',e=>{store.heard(e.key,e.newValue);weed();refresh()});
  await stage(.84,'호두를 깨우고 있어요',7);
  const bytes=Uint8Array.from(atob(take('model')!),c=>c.charCodeAt(0));
  view=await createDesk(q('#room') as HTMLCanvasElement,bytes.buffer,on=>{
@@ -351,7 +398,7 @@ async function init(){
   tags(list,shown){const o=q('#tags');o.classList.toggle('shown',!!shown);if(list.length)for(const b of o.children as HTMLCollectionOf<HTMLElement>){const t=list.find(t=>t.id===b.dataset.id);b.hidden=!t;if(t)b.style.translate=t.x+'px '+t.y+'px'}}
  });void unpack().catch(()=>{});
  try{const old=localStorage.getItem(photoKey);if(old)view.setPhoto(old)}catch{}
- window.addEventListener('resize',()=>{if(placing)place(placing);if(drawn){held='';view?.drawer?.hold('');counter()}});
+ window.addEventListener('resize',()=>{if(placing)again();if(drawn){held='';view?.drawer?.hold('');counter()}});
  // 다 열리기 전에는 뒤에 있는 단추를 누를 수 없다
  lastView='';update();q('#loading').hidden=true;q('footer').hidden=false;for(const e of ['header','main'])q(e).inert=false;
  window.addEventListener('pagehide',()=>store.leave(Date.now()));

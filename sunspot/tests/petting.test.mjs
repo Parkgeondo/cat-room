@@ -115,8 +115,8 @@ test('붙잡힌 손은 놓아줄 때까지 배에 보이고, 갑자기 그만두
 });
 test('배에 댄 손은 몸이 움직여도 처음 누른 자리를 따르고, 놓아주면 머리로 끌었던 손도 바로 거두며, 도중에 그만둬도 앞발이 튀지 않는다',()=>{
  const glb=new Uint8Array(readFileSync(root+'studio/linden/cat.glb'));
- // 몸이 저절로 움직여 다른 부위를 가리키게 되어도 처음 만진 배에 댄다
- {const r=app.rub(glb,{seed:3,side:-1,from:6.69,low:.65,lift:.03});assert.ok(r.zone==='belly'&&r.kicks.every(k=>k>1),JSON.stringify(r))}
+ // 몸이 저절로 움직여 다른 부위를 가리키게 되어도 처음 만진 배에 댄다. 정강이 바로 옆으로 보이는 아랫배도 가려진 것이 아니다
+ for(const low of [.45,.55,.65]){const r=app.rub(glb,{seed:3,side:-1,from:6.69,low,lift:.03});assert.ok(r.zone==='belly'&&r.kicks.every(k=>k>1),JSON.stringify(r))}
  // 머리를 톡 만진 손이 보이는 동안 등을 눌러도 손이 뛰지 않는다
  for(const wait of [.2,.5,.9]){const r=app.cross(glb,wait);assert.ok(r.zone==='body'&&r.shown>.05&&r.jump<.03,wait+JSON.stringify(r))}
  // 손을 떼지 않고 머리에서 등으로, 다시 머리로 끌어도 뛰지 않는다
@@ -161,4 +161,77 @@ test('붙잡혔던 손은 처음 누른 자리로 되돌아가지 않고 마지�
 test('쓰다듬는 동안에는 방석을 쉬는 때처럼 드문드문 고치지 않는다',()=>{
  const code=readFileSync(root+'src/scene.ts','utf8');assert.match(code,/const calm=\(\)=>[^;]*&&!pet\.busy;/);
  const glb=readFileSync(root+'studio/linden/cat.glb'),r=app.lull(glb);assert.ok(r.before===false&&r.during===true&&r.just===true&&r.later===false,JSON.stringify(r))
+});
+test('허벅지를 만지다 붙잡힌 손도 놓아주거나 그만둘 때 다리를 따라 튀지 않는다',()=>{
+ const glb=readFileSync(root+'studio/linden/cat.glb');let n=0;
+ // 거두는 손은 0.1초 동안 살갗에서 25mm 쯤 떠오른다. 처음 누른 다리에 붙어 있으면 95mm 를 움직인다
+ for(const seed of [1,3])for(const part of ['thigh_L','thigh_R'])for(const around of [-1,0,1,1.5])for(const how of [{lift:.6},{quit:1.2}]){
+  const r=app.rub(glb,{seed,part,around,from:4,...how});if(!r.held)continue;n++;assert.ok(r.leap>0&&r.leap<.04,JSON.stringify([seed,part,around,how,r]))}
+ assert.ok(n>=16,String(n));
+});
+test('머리를 만지던 손으로 배를 눌렀다 떼면, 누른 시간과 상관없이 붙잡고 찬다',()=>{
+ const glb=readFileSync(root+'studio/linden/cat.glb');
+ for(const seed of [1,2])for(const lift of [.1,.26,.28,.3,.32,.34,.36,.5]){const r=app.rub(glb,{seed,first:.5,low:.3,lift});assert.ok(r.zone==='belly'&&r.held>.8&&r.kicks.every(k=>k>1)&&!r.on,lift+JSON.stringify(r))}
+});
+test('어느 쪽에서 보고 발을 눌러도 그 뒤의 허벅지나 배를 만지지 않는다',()=>{
+ const glb=readFileSync(root+'studio/linden/cat.glb');
+ for(const seed of [1,2,3])for(const long of [3.5,7])for(const around of [-1.5,-1,0,1,1.5])for(const r of app.paws(glb,'belly',seed,1,around,long))assert.ok(r.behind<.015,`${seed} ${long} ${around} `+JSON.stringify(r))
+});
+test('몸을 가만히 누르고 있으면 숨결에 몸이 움직여도 손이 처음 누른 살갗에 머문다',()=>{
+ const glb=readFileSync(root+'studio/linden/cat.glb');
+ // 앉은 호두의 등 가장자리. 뒤로 허벅지가 겹쳐 보인다
+ for(const ray of [[-.088569,.50894,.846603,-.135391,-.413906,-.900195],[-.088569,.50894,.846603,-.133278,-.409692,-.902436]]){const r=app.linger(glb,ray);assert.ok(r.names.length===1&&r.leap<.004&&r.far<.03,JSON.stringify(r))}
+});
+test('드러눕는 도중에 배를 누르고 있어도, 다 누우면 앞발로 붙잡는다',()=>{
+ const glb=readFileSync(root+'studio/linden/cat.glb');
+ for(const from of [2.45,2.5,2.6]){const r=app.rub(glb,{seed:1,from,low:.3,lift:.3});assert.ok(r.held>.8,from+' '+JSON.stringify(r))}
+ // 눕는 도중에는 배가 아니던 자리도, 다 누운 순간에 배면 붙잡는다
+ for(const side of [-1,1]){const r=app.rub(glb,{seed:1,side,from:2.15,part:'pelvis',around:-.05,lift:.6});if(side<0)assert.ok(r.held>.8,JSON.stringify(r))}
+ // 누운 채 기지개를 켜며 몸이 굴러 배가 손가락 밑으로 와도 붙잡는다
+ {const r=app.rub(glb,{seed:1,side:-1,from:4.1,part:'pelvis',around:-.05,lift:.34});assert.ok(r.held>.8,JSON.stringify(r))}
+});
+test('걷는 호두를 가만히 누르고 있으면 손이 손가락 밑에 머문다',()=>{
+ const glb=readFileSync(root+'studio/linden/cat.glb');let went=0;
+ for(const around of [-.6,0,.6]){const r=app.chase(glb,around);assert.equal(r.zone,'body');assert.ok(r.off<.012,JSON.stringify(r));went=Math.max(went,r.went)}
+ assert.ok(went>.03,String(went));
+});
+test('핥거나 하품하는 호두를 가만히 눌러도 손이 손가락 밑에 머문다',()=>{
+ const glb=readFileSync(root+'studio/linden/cat.glb');
+ for(const [kind,seed,long,around,at] of [['lick',2,.4,-.3,['upperarm_R','forearm_R',.4]],['lick',1,2.4,-.25,['upperarm_R','forearm_R',.6]],['lick',2,1.6,-.3,['upperarm_R','forearm_R',.4]],['yawn',2,1.6,.3,['chest','spine_02',.3]]]){
+  const r=app.during(glb,kind,seed,long,around,at);assert.ok(r.began&&r.zone==='body'&&r.off<.012,JSON.stringify([kind,seed,long,r]))}
+});
+test('앉아서 옆을 보던 호두가 고개를 돌려도 목을 누른 손이 손가락 밑에 머문다',()=>{
+ const glb=readFileSync(root+'studio/linden/cat.glb');
+ // 머리 바로 밑의 목을 누르면, 가까이에 머리가 있어도 머리를 만진 것으로 보지 않는다
+ {const r=app.turned(glb,[-.086041,.758211,1.506191,-.0469633,-.2856045,-.95719617],[.4,.2,.5]);assert.ok(r.zone==='body'&&/^neck/.test(r.bone)&&r.off<.012,JSON.stringify(r))}
+ for(const one of [[.1,.75,1.5,-.1776046556,-.2804799433,-.9432855282],[.1,.75,1.5,-.17,-.26,-.94],[.1,.75,1.5,-.19,-.26,-.94]]){const r=app.turned(glb,one);assert.ok(r.zone==='body'&&r.off<.012&&r.leap<.006,JSON.stringify([one,r]))}
+});
+test('손가락을 조금 끌면 손도 조금만 움직이고, 몸의 가장자리를 넘나들어도 앞뒤로 튀지 않는다',()=>{
+ const glb=readFileSync(root+'studio/linden/cat.glb');let kept=0,over=0,off=0;
+ {const r=app.slide(glb,'belly',1,1,4,0,[-.088569,.50894,.846603,-.148301,-.309543,-.939091]);assert.ok(r.kept.length&&r.kept[0]<.0121,JSON.stringify(r))}
+ // 발끝까지 끌고 가도, 깊이만 비슷하고 옆으로 떨어진 허벅지로 치지 않는다
+ {const r=app.slide(glb,'belly',1,1,4,.4,undefined,[-.081,[.09,.099,.108,.117,.126,.13248]]);assert.ok(r.leap<.035,JSON.stringify(r.leap))}
+ for(const [pose,side,long,around] of [['sit',1,0,.4],['loaf',1,0,-.6],['belly',1,4,.4],['belly',-1,3.5,-.6]]){
+  const r=app.slide(glb,pose,1,side,long,around);kept+=r.kept.length;over+=r.over.length;off+=r.off.length;
+  assert.ok(r.kept[0]<.0121&&(r.over[0]??0)<.015,JSON.stringify([pose,side,r.kept[0],r.over[0]]));
+  // 끄는 앞뒤가 모두 몸을 비껴가도, 비슷하게 가까운 다른 살갗(꼬리와 허벅지)으로 건너뛰지 않는다
+  assert.ok((r.off[0]??0)<.031,JSON.stringify([pose,side,r.off[0]]))}
+ assert.ok(kept>150&&over>20&&off>300,[kept,over,off].join(' '));
+});
+test('앉거나 엎드리거나 누운 호두는 보이는 살갗이면 다 만져지고, 발을 누르면 그 뒤를 만지지 않는다',()=>{
+ const glb=readFileSync(root+'studio/linden/cat.glb');let paws=0,skin=0;
+ for(const seed of [1,3])for(const side of [-1,1])for(const long of [3.5,6.7]){const r=app.sight(glb,'belly',seed,side,long,0);paws+=r.paws;skin+=r.skin;assert.ok(!r.through&&!r.lost,JSON.stringify([seed,side,long,r]))}
+ for(const pose of ['sit','loaf'])for(const seed of [1,3])for(const around of [-1,0,1]){const r=app.sight(glb,pose,seed,1,0,around);paws+=r.paws;skin+=r.skin;assert.ok(!r.through&&!r.lost,JSON.stringify([pose,seed,around,r]))}
+ // 앉은 호두의 앞다리 바로 옆으로 보이는 옆구리
+ assert.equal(app.sight(glb,'sit',1,1,0,0,[-.234597,.508940,.849158,.023391,-.381040,-.924262]).lost,0);
+ // 등의 가장자리를 스쳐 그 뒤의 허벅지에 닿는 눈길이면, 앞쪽의 등이 아니라 허벅지를 만진다
+ {const r=app.sight(glb,'sit',1,1,0,0,[-.086041,.758211,1.506191,-.074536,-.388041,-.918623]);assert.match(r.bone,/^thigh/);assert.ok(Math.abs(r.far-1.7706)<.02,String(r.far))}
+ // 꼬리에 닿았으면, 눈길 가까이에 배가 보여도 배를 만진 것이 아니다
+ {const r=app.sight(glb,'belly',1,-1,5.5,0,[-.086041,.758211,1.506191,-.14775978,-.37325313,-.91588708]);assert.match(r.bone,/^tail/);assert.equal(r.belly,false)}
+ // 몸 가장자리를 살짝 비껴 눌렀을 때 거의 똑같이 가까운 두 살갗이 있으면 앞쪽을 만진다. 가슴 너머의 뒤쪽 살갗을 고르면 배를 만진 줄 모른다
+ {const eye=[-.088569,.50894,.846603,.0937233,-.4272083,-.8992825],r=app.slide(glb,'belly',1,1,5.5,0,eye),s=app.sight(glb,'belly',1,1,5.5,0,eye);assert.ok(r.over.length&&r.over[0]<.005,JSON.stringify(r.over));assert.equal(s.belly,true)}
+ // 허벅지와 깊이만 비슷하고 13mm 떨어진 정강이는 허벅지로 치지 않는다
+ {const r=app.sight(glb,'belly',1,-1,5.5,0,[-.662614,.75,1.363144,.198,-.378059,-.904360]);assert.equal(r.lost,1,JSON.stringify(r))}
+ // 자세마다 보이는 발의 수가 다르므로, 충분히 눌러 보았는지는 모두 합쳐서 본다
+ assert.ok(paws>100&&skin>300,paws+' '+skin)
 });

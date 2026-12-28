@@ -6,10 +6,10 @@ import type {Sound} from '../voice';
 
 /**
  * 호두가 내는 소리를 듣는 쪽. touched 는 쓰다듬는 손 때문에 난 소리인지, long 은 하품의 길이(초)다.
- * sound 의 null 은 하던 하품을 그만뒀다는 뜻, purr 는 골골거리는 정도(0~1), place 는 화면에서의 자리(-1~1)와 가까운 정도(0~1)다
+ * sound 의 null 은 하던 하품을 그만뒀다는 뜻, purr 는 골골거리는 정도(0~1)와 지금 쓰다듬는 중인지(petted), place 는 화면에서의 자리(-1~1)와 가까운 정도(0~1)다
  */
 /** hears 는 지금 야옹 소리를 낼 수 있는지다. 소리를 껐거나 아직 준비되지 않았는데 입만 벙긋하지 않게 한다 */
-export interface Ears{hears(touched:boolean):boolean;sound(name:Sound|null,touched:boolean,loud?:number,long?:number):void;purr(k:number):void;place(x:number,near:number):void}
+export interface Ears{hears(touched:boolean):boolean;sound(name:Sound|null,touched:boolean,loud?:number,long?:number):void;purr(k:number,petted:boolean):void;place(x:number,near:number):void}
 
 /** 오래 떨어져 있다가 만지면 반갑게 운다 (초) */
 const MISSED=25;
@@ -18,14 +18,14 @@ const LEAST=12,pause=(pet:boolean)=>pet?LEAST+Math.random()*18:45+Math.random()*
 
 /** 움직임을 지켜보다가 소리가 날 때를 알린다. 매 칸 자세를 다 만든 뒤에 부른다 */
 export class Noises{
- private planted:boolean[];private rest='';private seen=false;
+ private planted:boolean[];private lain='';private seen=false;
  private clock=0;private touch=-MISSED;private next=20+Math.random()*25;private cried=-Infinity;
  /** 쓰다듬느라 앞당기기 전의 때. 손을 떼면 이때로 되돌린다 */
  private usual:number|null=null;
  /** 기분이 좋은 정도. 쓰다듬는 동안 차오르고 손을 떼면 천천히 줄어든다 */
  joy=0;
  constructor(private cat:Cat,private acts:Acts,private pet:Petting,private room:Room,private ears:Ears,private guest=false){
-  this.planted=cat.legs.map(l=>l.planted);acts.onSound=(s,long)=>this.say(s,1,long);
+  this.planted=cat.legs.map(l=>l.planted);acts.onSound=(s,long)=>this.say(s,1,long);if(!guest)pet.lifted=()=>this.purr(false);
  }
  /** 손길 때문에 난 소리인지. 손을 뗀 뒤에도 잠깐은 그렇게 본다 */
  private get touched(){return !this.stale&&(this.pet.on||!!this.acts.hold)||this.clock-this.touch<2.5}
@@ -59,9 +59,9 @@ export class Noises{
    this.planted[i]=l.planted;
   });
   // 엉덩이를 붙이거나 엎드린 참
-  const rest=cat.sit?.phase==='hold'?cat.sit.kind:'';
-  if(visible&&rest&&rest!==this.rest&&this.clock>1)this.say('settle',.7);
-  this.rest=rest;
+  const lain=cat.sit?.phase==='hold'?cat.sit.kind:'';
+  if(visible&&lain&&lain!==this.lain&&this.clock>1)this.say('settle',.7);
+  this.lain=lain;
   if(this.guest)return;
   if(back)this.say('trill');
   if(!acts.hold)this.clung=false;this.past=this.stale;
@@ -77,6 +77,10 @@ export class Noises{
   if(!visible||acts.hold)this.joy=Math.max(0,this.joy-dt*1.2);
   else if(petted)this.joy=Math.min(1,Math.max(.4,this.joy)+dt*.11);
   else this.joy=Math.max(0,this.joy-dt*.2);
-  this.ears.purr(Math.round(this.joy*4)/4);
+  // 손을 뗀 뒤에 남은 기분은 이미 나던 골골송을 줄이는 데만 쓴다. 배에서 손을 떼고 붙잡히기를 기다리는 동안도 뗀 것이다
+  this.purr(petted&&!acts.hold&&!pet.parted);
  }
+ /** 서랍만 보는 동안처럼 셈을 쉴 때. 나던 골골송이 이어지지 않게 거둔다 */
+ rest(){this.ears.purr(0,false)}
+ private purr(petted:boolean){this.ears.purr(Math.round(this.joy*4)/4,petted)}
 }

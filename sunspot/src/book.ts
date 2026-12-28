@@ -39,6 +39,8 @@ export interface Owned{
  id:string;got:number;paid:number;slot:string|null;
  /** 마지막으로 옮긴 때. 두 창에서 옮겼으면 나중 것을 따른다 */
  when:number;
+ /** 상자에 있는 것에만 있다. 손으로 넣었는지, 자리를 두고 다투다 밀려 저절로 적혔는지를 가린다. 마지막으로 손으로 옮긴 때로, 놓은 것이면 그대로, 넣은 것이면 -1에서 그만큼 뺀 값이다 (hand) */
+ out?:number;
 }
 export interface Ware{
  id:string;name:string;price:number;about:string;
@@ -89,6 +91,10 @@ export const slots:Slot[]=[
 ];
 /** 가진 물건을 이름표로 찾는다 */
 export const thing=(id:string)=>wares.find(w=>w.id===id)??olds.find(w=>w.id===id);
+/** 마지막으로 손으로 옮긴 때. 놓은 것이면 0 이상, 넣은 것이면 -1에서 그만큼 뺀다. when 이 없던 예전 장부의 0 도 갈린다 */
+const hand=(o:Owned)=>o.out??(o.slot?o.when:-1-o.when);
+/** hand 에서 때만 */
+const time=(h:number)=>h<0?-1-h:h;
 /** 저장된 값이 0 이상의 정수인지 본다. 때는 8.64e15(다룰 수 있는 가장 먼 날)까지다 */
 export const whole=(v:unknown,most=8.64e15):v is number=>typeof v==='number'&&Number.isInteger(v)&&v>=0&&v<=most;
 const MIN=60000;
@@ -164,6 +170,10 @@ export class Book{
  private kept:Focus[]=[];
  private runs:Run[]=[];
  private things:Owned[]=olds.map(w=>({id:w.id,got:0,paid:0,slot:w.home!,when:0}));
+ /** out 이 있는 것을 이 창이 본 줄(물건과 상자에 적힌 때). 이 판은 상자에 넣을 때 늘 out 을 적으므로, 없으면 그것을 모르는 예전 판이 빼고 적은 것이다. 합칠 때 여기서 되살린다 */
+ private outs=new Set<string>();
+ /** 물건마다 이 창이 아는 마지막으로 손으로 한 일(hand). 합치는 차례와 상관없이 같은 것이 남는다 */
+ private hands=new Map<string,number>();
  /** 저장해 둔 글을 읽는다. 읽을 수 없는 줄은 버리고 나머지를 살린다 */
  static read(text:string|null){
   const b=new Book();let raw:{log?:unknown,kept?:unknown,owned?:unknown,runs?:unknown,clock?:unknown}|null=null;
@@ -190,7 +200,7 @@ export class Book{
   }
   if(Array.isArray(raw?.owned))for(const o of raw.owned as Owned[]){
    const w=o&&thing(o.id);if(!w||!whole(o.got)||!whole(o.paid))continue;
-   owned.push({id:o.id,got:w.home?0:o.got,paid:Math.min(o.paid,w.price),slot:typeof o.slot==='string'&&b.fits(o.id,o.slot)?o.slot:null,when:whole(o.when)?o.when:0});
+   owned.push({id:o.id,got:w.home?0:o.got,paid:Math.min(o.paid,w.price),slot:typeof o.slot==='string'&&b.fits(o.id,o.slot)?o.slot:null,when:whole(o.when)?o.when:0,...o.slot===null&&typeof o.out==='number'&&whole(time(o.out))&&whole(o.when)&&time(o.out)<=o.when&&{out:o.out}});
   }
   // 옮길 수 있게 되기 전에 적은 장부에는 원래 물건이 없다. 제자리가 비었으면 거기 놓인 것으로 본다.
   // 산 물건이 거기 있으면 상자에 있는 것으로 정해 둔다(when 1). 처음 상태(when 0)와 합쳐도 자리를 빼앗지 않는다
@@ -201,7 +211,8 @@ export class Book{
  toJSON(){return {log:this.log,kept:this.kept.map(f=>({...f,sum:mark(f)})),owned:this.things,runs:this.runs.map(r=>({...r,sum:sum(r)}))}}
  /** 적을 것이 같은지 */
  same(other:Book){
-  // 적힌 차례가 달라도 값이 같으면 같은 것이다. 그러지 않으면 두 창이 서로 다르다고 보고 끝없이 다시 적는다
+  // 적힌 차례가 달라도 값이 같으면 같은 것이다. 그러지 않으면 두 창이 서로 다르다고 보고 끝없이 다시 적는다.
+  // out 만 다른 것은 안내에만 쓰므로 그것 때문에 적지 않고, 다음에 다른 것을 적을 때 함께 적는다
   const all=(b:Book)=>JSON.stringify([b.kept.map(f=>[f.id,f.end,f.min,f.goal,f.coins]),b.runs.map(line),b.things.map(o=>[o.id,o.got,o.paid,o.slot,o.when])]);
   return all(this)===all(other)
  }
@@ -215,11 +226,18 @@ export class Book{
   for(const [id,r] of mine){const f=all.get(id);if(f){all.delete(id);if(f.min<f.goal&&f.goal===r.goal)mine.set(id,blend(r,frozen(f,f.end)))}}
   this.runs=[...mine.values()].sort((a,b)=>a.id-b.id);
   this.kept=[...all.values()].sort((a,b)=>a.end-b.end||a.id-b.id);this.count();
+  // out 이 빠진 줄은 손으로 넣은 것인지 알 수 없으므로 아무것도 짐작하지 않는다
+  for(const o of [...this.things,...owned]){
+   if(o.slot===null&&o.out===undefined)continue;const h=hand(o),seen=this.hands.get(o.id);
+   if(o.slot===null)this.outs.add(o.id+' '+o.when);if(seen===undefined||less([time(seen),seen],[time(h),h]))this.hands.set(o.id,h);
+  }
   for(const o of owned){
    const same=this.things.find(q=>q.id===o.id);if(!same){this.things.push({...o});continue}
    if(less([o.got,o.paid],[same.got,same.paid])){same.got=o.got;same.paid=o.paid}
    if(less([same.when,same.slot??''],[o.when,o.slot??''])){same.when=o.when;same.slot=o.slot}
   }
+  // 상자에 있는 것에는 마지막으로 손으로 한 일을 함께 남긴다
+  for(const o of this.things)if(o.slot===null&&this.outs.has(o.id+' '+o.when))o.out=this.hands.get(o.id);else delete o.out;
   this.things.sort((a,b)=>less([a.got,a.id],[b.got,b.id])?-1:1);
  }
  /** 끝난 집중을 셈한다 */
@@ -251,8 +269,8 @@ export class Book{
   }
   if(any)this.count();
  }
- /** 자리를 두고 다투다 밀려, 넣어 둔 적이 없는데 상자에 있는 물건들 */
- get pushed(){const seen=this.owned;return this.things.filter(o=>o.slot&&!seen.some(q=>q.id===o.id&&q.slot)).map(o=>o.id)}
+ /** 자리를 두고 다투다 밀려, 손으로 넣은 적이 없는데 상자에 있는 물건들과 밀리기 전에 놓았던 때(at), 밀린 때(by, 그 자리를 차지한 물건을 놓은 때). 장부만 보고 정해지므로 글을 읽은 차례와 상관없이 같다 */
+ get pushed(){const seen=this.owned;return this.things.flatMap(({id,slot,when,out})=>{const o=slot===null?undefined:seen.find(q=>q.slot===slot),at=slot===null?out??-1:o?.id===id?-1:when;return at<0?[]:[{id,at,by:o?.when??when-1}]})}
  /** 가진 물건들. 두 창에서 한자리에 놓은 물건은 나중에 놓은 것만 그 자리에 있고, 나머지는 상자에 있다 */
  get owned():Owned[]{
   const at=new Map<string,Owned>();
@@ -278,13 +296,20 @@ export class Book{
   if(!whole(id)||!(ms>=0&&ms<Infinity)||!whole(goal,LONG)||!goal||!whole(end))return 0;
   const min=Math.min(goal,Math.floor(ms/MIN+1e-6)),coins=pay(min,goal);this.merge([{id,end,min,goal,coins}],[]);return this.earned(id);
  }
+ /** 물건마다 지금 놓인 자리. 화면에 그린 때와 견주어 그사이 바뀌었는지 본다 */
+ get seats():Record<string,string|null>{return Object.fromEntries(this.owned.map(o=>[o.id,o.slot]))}
+ /** 화면에 그렸던 자리(seen)를 보고 고른 대로 놓는다. 그 자리의 물건이나 이 물건의 자리가 그사이 바뀌었으면 보지 못한 물건을 말없이 치우게 되므로 놓지 않고 false */
+ move(id:string,slot:string,seen:Record<string,string|null>,now=Date.now()){
+  const there=(s:Record<string,string|null>)=>Object.keys(s).find(k=>s[k]===slot),is=this.seats;
+  return is[id]===seen[id]&&there(is)===there(seen)&&this.put(id,slot,now);
+ }
  has(id:string){return this.owned.find(o=>o.id===id)}
  at(slot:string){return this.owned.find(o=>o.slot===slot)}
  fits(id:string,slot:string){const w=thing(id),s=slots.find(s=>s.id===slot);return !!w&&!!s&&(!s.wall||!!w.wall)&&(!w.hang||!!s.hang)&&(!w.leafy||!s.under)&&(!w.long||!s.tight)&&(w.size??SMALL)<=s.room}
  /** 산다. 코인이 모자라거나 이미 있으면 false */
  buy(id:string,now:number){
   const w=wares.find(w=>w.id===id);if(!w||this.has(id)||this.balance<w.price)return false;
-  this.merge([],[{id,got:now,paid:w.price,slot:null,when:now}]);return true;
+  this.merge([],[{id,got:now,paid:w.price,slot:null,when:now,out:-1-now}]);return true;
  }
  /** 사서, 앞에서부터 처음 비어 있는 맞는 자리에 놓는다. 한 번에 하므로 그사이 다른 창에서 놓은 물건을 밀어내지 않는다 */
  bring(id:string,to:string[],now:number){
@@ -296,10 +321,10 @@ export class Book{
   const seen=this.owned,o=seen.find(o=>o.id===id);if(!o||slot!==null&&!this.fits(id,slot))return false;
   const when=Math.min(8.64e15,Math.max(now,...seen.map(o=>o.when+1))),other=slot===null?undefined:seen.find(q=>q.slot===slot&&q!==o),back=other&&o.slot&&this.fits(other.id,o.slot)?o.slot:null;
   for(const q of this.things){
-   if(q.id===id||q.id===other?.id){q.slot=q.id===id?slot:back;q.when=when}
+   if(q.id===id||q.id===other?.id){q.slot=q.id===id?slot:back;q.when=when;if(q.slot)delete q.out;else q.out=-1-when}
    // 떠난 자리나 새 자리를 두고 다투다 밀려 있던 물건은 상자에 있던 것으로 적어, 자리가 비었다고 저절로 나오지 않게 한다.
    // 옮긴 때는 그 자리를 차지한 물건의 바로 뒤로 해서, 다른 창에서 그 뒤에 옮긴 것을 되돌리지 않는다
-   else{const held=q.slot&&(q.slot===o.slot?o:q.slot===other?.slot?other:undefined);if(held){q.slot=null;q.when=Math.min(8.64e15,held.when+1)}}
+   else{const held=q.slot&&(q.slot===o.slot?o:q.slot===other?.slot?other:undefined);if(held){q.out=hand(q);q.slot=null;q.when=Math.min(8.64e15,held.when+1)}}
   }
   return true;
  }

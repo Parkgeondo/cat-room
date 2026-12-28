@@ -12,6 +12,8 @@ const stateOf=({phase,kind,mode,returned,minutes,id,end,left}:Timer):State=>({ph
 const parse=(text:string|null):any=>{try{return JSON.parse(text??'null')}catch{}};
 /** 시계의 확인 숫자. 값 하나만 깨져도 알아챈다 */
 const seal=({rev,by,state:s}:Clock)=>hash([rev,by,s.phase,s.kind,s.mode,s.returned,s.minutes,s.id,s.end,s.left].join());
+/** 장부에서 다투다 밀려난 물건과, 밀리기 전에 놓았던 때. 밀린 때로 골라 볼 수 있다 */
+const shoved=(b:Book,only=(_by:number)=>true)=>new Map(b.pushed.flatMap(({id,at,by})=>only(by)?[[id,at]]:[]));
 const newer=(a:Stamp,b:Stamp)=>a.rev>b.rev||a.rev===b.rev&&a.by>b.by;
 
 /** 저장된 시계를 읽는다. 하나라도 말이 안 되는 값이 있으면 버린다. old 는 시계를 따로 적던 예전 판의 것으로, 없던 값을 채워 읽는다 */
@@ -38,6 +40,12 @@ export class Store{
  book=new Book();
  /** 읽거나 적지 못해 이 창에만 있는 것이 있다 */
  owing=false;
+ /** 저장이 밀린 것이 몇 번째인지. 한 번 저장되고 나서 다시 밀리면 다른 번호라, 앞의 일을 두고 한 말인지 가릴 수 있다 */
+ spell=0;
+ /** 마지막으로 본 저장된 장부 */
+ private stored?:Book;
+ /** 그 집중을 놓은 것이 저장된 것을 보았다. 이 창이 아니라 다른 창이 저장했어도, 다른 것의 저장이 아직 밀려 있어도 그렇다 */
+ freed(id:number){return this.stored?.run(id)?.until!==undefined}
  /** 이 창의 시계를 마지막으로 고친 때와 창. 아직 고친 적이 없으면 rev 가 0 */
  stamp:Stamp={rev:0,by:0};
  private readonly me=Math.floor(Math.random()*2**32);
@@ -49,20 +57,34 @@ export class Store{
  private ahead=-Infinity;private back=0;
  /** 컴퓨터의 시각이 뒤로 갔으면 시계의 끝날 때도 그만큼 당긴다. 화면이 멈춰 있던 사이에 되돌렸어도 흐른 만큼이 빠지지 않는다. 1초가 안 되는 것은 두 시계의 눈금이 다른 것으로 본다 */
  private see(now:number){
-  const gap=now-this.steady();this.ahead=Math.max(this.ahead,gap);const back=Math.round(this.ahead-gap),more=back-this.back;if(Math.abs(more)<1000)return;
+  const real=this.steady(),gap=now-real,last=this.spans.at(-1);
+  // 시각을 옮긴 것은 마지막으로 본 때와 지금 사이다. 그사이에 밀린 것도 들어가게 앞뒤 구간을 다 늘려 잡는다
+  if(!this.met){if(last)last.to=last.gap+real+1000;if(!last||Math.abs(gap-last.gap)>=1000)this.spans.push({gap,from:last?this.seen+gap:now,to:now+1000});this.seen=real}
+  this.ahead=Math.max(this.ahead,gap);const back=Math.round(this.ahead-gap),more=back-this.back;if(Math.abs(more)<1000)return;
   this.back=back;if(more>0&&this.timer.working)this.timer.end=Math.max(this.timer.phase==='paused'?this.timer.left:0,this.timer.end-more);
  }
- /** 자리를 두고 다른 창과 다투다 방금 상자로 밀려난 물건들. 화면이 알린 뒤 비운다 */
- bumped:string[]=[];
- /** 합치기 전에 어딘가 놓여 있던 물건들. 글을 잇달아 합치면 마지막까지 모은다 */
- private placed=new Set<string>();
+ /** 자리를 두고 다른 창과 다투다 상자로 밀려나, 아직 알리지 않은 물건들. 밀림마다 표가 다르다. 화면이 알린 뒤 뺀다 */
+ bumped=new Map<string,object>();
+ /** 이 창이 아는 밀림: 물건과, 밀리기 전에 놓았던 때. met 은 저장된 글을 한 번이라도 합쳤는지 */
+ private known=new Map<string,number>();private met=false;
+ /** 저장된 글을 처음 읽을 때까지 이 창이 본 컴퓨터의 시각. 시각을 되돌리거나 앞으로 옮길 때마다 한 구간(from 뒤 to 까지)이다. gap 은 그동안 시각이 steady 보다 앞선 만큼, seen 은 마지막으로 본 steady */
+ private spans:{gap:number,from:number,to:number}[]=[];private seen=0;
+ /** 이 창을 열기 전에 밀린 것인지. 이 창이 본 때가 아니면 그렇다. 시각을 되돌린 뒤에 열었으면 앞날로 적힌 것도 열기 전의 일이다 */
+ private past=(by:number)=>!this.spans.some(s=>by>s.from&&by<=s.to);
+ /** 장부가 바뀔 때마다 밀려난 물건을 살핀다. 새로 밀렸거나, 다시 놓였다가 또 밀렸으면 알릴 것에 넣고, 이제 밀려난 것이 아니면(다시 놓였거나 손으로 넣었으면) 뺀다 */
+ private notice(){
+  const now=shoved(this.book);
+  for(const id of this.known.keys())if(!now.has(id))this.bumped.delete(id);
+  for(const [id,at] of now)if(this.known.get(id)!==at)this.bumped.set(id,{});
+  this.known=now;
+ }
  constructor(private box:()=>Box,private timer:Timer,private steady=()=>performance.now()){}
  /** 화면에 보이는 시계. 고르는 창을 열 때 적어 두었다가 turn 에 준다 */
  get look(){return {...this.stamp,phase:this.timer.phase}}
  /** 저장된 글. 없으면 null, 읽지 못하면 undefined */
  private get(key:string){try{return this.box().getItem(key)}catch{return undefined}}
  /** 읽거나 적지 못했다. 2초를 쉬고 다시 해 본다 */
- private fail(){this.owing=true;this.retry=this.steady()+2000}
+ private fail(){if(!this.owing)this.spell++;this.owing=true;this.retry=this.steady()+2000}
  /** 저장된 장부. 장부에 시계가 없으면 예전 판의 시계도 한 번에 읽는다. 어느 하나라도 읽지 못하면 undefined */
  private load(now:number):{text:string|null,old:string|null}|undefined{
   const text=this.get(BOOK);if(text===undefined)return;
@@ -70,7 +92,7 @@ export class Store{
  }
  /** 저장된 글을 이 창에 합친다. 글과 똑같아졌으면 true. 이어서 더 합칠 글이 있으면 last 를 false 로 해서, 시계에 걸리지 않은 집중을 섣불리 마무리하지 않는다 */
  private take({text,old}:{text:string|null,old:string|null},now:number,last=true){
-  const saved=Book.read(text),kept=clockOf(parse(text)?.clock,now),{timer,book}=this;this.sync();
+  const saved=Book.read(text),kept=clockOf(parse(text)?.clock,now),{timer,book}=this;this.stored=saved;this.sync();
   // 읽지 못한 채 고친 집중을 다른 창에서도 고쳤다
   for(const [id,{at,stamp,state,run}] of this.guesses){
    const r=saved.run(id);if(!r)continue;
@@ -83,8 +105,9 @@ export class Store{
    // 시계를 따로 적던 예전 판의 것과, 거기 있던 오늘의 합계(분)를 이어받는다
    const raw=parse(old);clock=clockOf(raw,now,true);if(raw?.day===new Date(now).toDateString())book.carry(raw.total,now);
   }
-  for(const o of [...book.owned,...saved.owned])if(o.slot)this.placed.add(o.id);
-  book.join(saved);if(last){for(const id of book.pushed)if(this.placed.has(id)&&!this.bumped.includes(id))this.bumped.push(id);this.placed.clear()}
+  // 처음 읽은 글에 있던 밀림 가운데 이 창을 열기 전의 것은 아는 것으로 친다. 읽지 못하는 동안 겹친 것은 어느 창의 물건이든 알린다
+  if(!this.met){this.met=true;this.known=shoved(saved,this.past);this.spans=[]}
+  book.join(saved);this.notice();
   // 줄이 깨졌거나, 집중에 한 일을 따로 적지 않던 판의 시계
   if(clock&&!book.knows(clock.state.id))this.follow(clock,clock.state);
   if(clock&&newer(clock,this.stamp)){Object.assign(timer,clock.state);this.stamp={rev:clock.rev,by:clock.by}}
@@ -130,14 +153,14 @@ export class Store{
   // 읽는 데 오래 걸리면 그사이 집중이 끝날 수 있으므로, 고치는 때는 다 읽고 합친 뒤에 잰다
   this.see(at??Date.now());this.held=this.focus;const saved=this.load(at??Date.now());this.see(at??Date.now());
   this.blind=!saved;if(saved){this.take(saved,at??Date.now());this.guesses.clear()}
-  const out=fn(at??Date.now());if(saved)this.write();else this.fail();return out;
+  const out=fn(at??Date.now());this.notice();if(saved)this.write();else this.fail();return out;
  }
  /** 저장된 것을 읽지 못한 채 고치는 중인지와, 그 앞에 시계에 걸려 있던 집중 */
  private blind=false;private held=-1;
  /** 화면을 떠날 때. 지금까지 센 만큼을 적어 두어, 닫힌 사이 컴퓨터의 시각을 되돌려도 남은 시간이 늘지 않는다. 적지 못한 것이 있으면 한 번 더 적어 본다 */
  leave(now:number){if(this.timer.phase==='active'||this.owing)this.change(()=>this.pass(now),now)}
  /** 앱을 열 때 한 번 */
- open(now:number){this.see(now);const saved=this.load(now);if(!saved)this.fail();else if(!this.take(saved,now)&&(saved.text!==null||this.stamp.rev||this.book.log.length))this.write();this.bumped=[]}
+ open(now:number){this.see(now);const saved=this.load(now);if(!saved)this.fail();else if(!this.take(saved,now)&&(saved.text!==null||this.stamp.rev||this.book.log.length))this.write();this.bumped.clear()}
  /** 장부를 고친다 */
  note<R>(fn:(b:Book)=>R,at?:number){return this.change(()=>fn(this.book),at)}
  /** 시계를 고친다. fn 은 고치는 때를 받는다. was 를 본 뒤로 시계가 바뀌었거나 집중이 끝났으면 고치지 않고 false */

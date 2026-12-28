@@ -1,3 +1,4 @@
+import {stripTypeScriptTypes} from 'node:module';
 import {rolldown} from 'rolldown';
 const build=await rolldown({input:'tests/sim.ts'});
 const code=(await build.generate({format:'esm'})).output[0].code;
@@ -45,7 +46,7 @@ const opened=(d,at=d.time.wall)=>{
  const c=d.time,go=at=>{if(at>c.wall)c.real+=at-c.wall;c.wall=at;return at},t=new Timer(),s=new Store(()=>d,t,()=>c.real);s.open(go(at));
  const {note,leave}=s;s.note=(fn,at=c.wall)=>note.call(s,fn,go(at));s.leave=at=>leave.call(s,go(at));
  return {t,s,wait(ms){c.real+=ms},tick(at){s.tick(go(at))},do(fn,at=c.wall,was){return s.turn(()=>fn(t),was,go(at))},hear(text=d.all[BOOK],at=c.wall){s.heard(BOOK,text,go(at))}}};
-const M=60000,clockIn=d=>JSON.parse(d.all[BOOK]).clock;
+const M=60000,names=w=>[...w.s.bumped.keys()],clockIn=d=>JSON.parse(d.all[BOOK]).clock;
 test('저장하지 못한 집중은 이 창에 남아 있다가, 저장할 수 있게 되면 한 번만 적힌다',()=>{
  for(const how of ['full','off']){
   const d=drawer(),a=opened(d);a.do(t=>t.start('focus',now,now));d[how]=true;a.tick(now+25*M);
@@ -298,8 +299,9 @@ test('두 창에서 따로 그만뒀으면 먼저 그만둔 만큼만 남고, �
  for(const o of [a,b,opened(d.to(),now+12*M)]){assert.equal(o.t.phase,'ready');assert.equal(o.s.book.coins,7)}const n=JSON.stringify(d.all);a.hear(d.all[BOOK],now+12*M);b.hear(d.all[BOOK],now+12*M);assert.equal(JSON.stringify(d.all),n)
 });
 test('기록이 만 건이어도 멈칫하지 않고, 다시 적어 보는 일은 끝난 때부터 2초를 쉰다',()=>{
- const many=new Book(),d=drawer();many.track(...Array.from({length:10000},(_,i)=>{const at=now-(10001-i)*30*M;return {id:at,goal:25,rev:at,by:1,phase:'active',end:at+25*M,left:i%2?0:25*M,had:25*M}}));d.all[BOOK]=JSON.stringify(many);
- let t=performance.now();const a=opened(d);a.tick(now);assert.equal(a.s.book.coins,300000);assert.ok(performance.now()-t<700,'열기 '+(performance.now()-t));
+ const many=new Book(),d=drawer();many.track(...Array.from({length:10000},(_,i)=>{const at=now-(10001-i)*30*M;return {id:at,goal:25,rev:at,by:1,phase:'active',end:at+25*M,left:i%2?0:25*M,had:25*M}}));const text=JSON.stringify(many);
+ // 컴퓨터가 잠깐 바빠서 튄 값에 걸리지 않게, 정산하지 않은 같은 장부를 세 번 열어 가장 빠른 것으로 본다
+ let t=0,a;const took=[1,2,3].map(()=>{d.all[BOOK]=text;t=performance.now();a=opened(d);a.tick(now);const ms=performance.now()-t;assert.equal(a.s.book.coins,300000);return ms});assert.ok(Math.min(...took)<700,'열기 '+took);
  a.do(t=>t.start('focus',now,now));t=performance.now();d.full=true;a.s.note(b=>b.put('cup',null));for(let k=1;k<9;k++)a.tick(now+k*250);const once=performance.now()-t;assert.ok(once<900,'다시 적기 '+once);
  // 느린 저장소에서는 그만큼 뒤로 미룬다
  const e=drawer(),get=e.getItem;let reads=0;const b=opened(e);b.do(t=>t.start('focus',now,now));e.full=true;b.s.note(x=>x.put('cup',null));e.getItem=k=>{reads++;b.wait(60);return get(k)};b.tick(now+3000);const seen=reads;b.tick(now+4950);assert.equal(reads,seen);b.tick(now+5050);assert.ok(reads>seen)
@@ -441,13 +443,256 @@ test('끝까지 채운 날은 나중에 시각을 되돌려 마치거나 쉬어�
 });
 test('막힌 창에서 고른 자리에 다른 창의 물건이 있었으면, 밀려난 물건을 한 번만 알린다',()=>{
  const d=drawer(),a=opened(d);a.s.note(b=>b.put('glasses',null,now),now);const b=opened(d,now+1);
- a.s.note(o=>o.put('note','specs',now+M),now+M);d.off=true;b.s.note(o=>o.put('cup','specs',now+2*M),now+2*M);assert.deepEqual(b.s.bumped,[]);
- d.off=false;b.wait(3000);b.tick(now+3*M);assert.equal(b.s.book.at('specs').id,'cup');assert.equal(b.s.book.has('note').slot,null);assert.deepEqual(b.s.bumped,['note']);
+ a.s.note(o=>o.put('note','specs',now+M),now+M);d.off=true;b.s.note(o=>o.put('cup','specs',now+2*M),now+2*M);assert.deepEqual(names(b),[]);
+ d.off=false;b.wait(3000);b.tick(now+3*M);assert.equal(b.s.book.at('specs').id,'cup');assert.equal(b.s.book.has('note').slot,null);assert.deepEqual(names(b),['note']);
  // 물건이 밀린 창도 저장 소식을 들으면 알게 된다
- a.hear(d.all[BOOK],now+3*M);assert.deepEqual(a.s.bumped,['note']);
+ a.hear(d.all[BOOK],now+3*M);assert.deepEqual(names(a),['note']);
  // 화면이 알리고 비운 뒤에는 다시 알리지 않고, 새로 연 창이나 손으로 넣어 둔 물건도 알리지 않는다
- b.s.bumped.length=0;b.s.note(o=>o.put('cup',null,now+4*M),now+4*M);b.tick(now+5*M);b.hear(d.all[BOOK],now+5*M);assert.deepEqual(b.s.bumped,[]);assert.deepEqual(opened(d,now+6*M).s.bumped,[])
+ b.s.bumped.clear();b.s.note(o=>o.put('cup',null,now+4*M),now+4*M);b.tick(now+5*M);b.hear(d.all[BOOK],now+5*M);assert.deepEqual(names(b),[]);assert.deepEqual(names(opened(d,now+6*M)),[])
+});
+test('여러 창이 어떤 차례로 놓고 넣고 듣더라도, 손으로 넣은 것이 아닌데 서랍에 있는 물건만 모든 창이 알린다',()=>{
+ const spots=['tea','specs','note'],ids=['cup','glasses','note'];let shown=0,stowed=0;
+ for(let seed=1;seed<=400;seed++){
+  let s=seed*7919;const r=n=>{s=Math.imul(s^s>>>15,0x2c1b3c6d)+0x9e3779b9|0;return ((s^s>>>13)>>>0)%n},d=drawer(),w=[opened(d)],mail=[[],[],[]];d.off=seed%2>0;w.push(opened(d,now+1),opened(d,now+2));d.off=false;
+  // 물건마다 마지막으로 손으로 한 일의 때(놓은 것이면 +, 넣은 것이면 -)
+  const hands={};let t=now+M;
+  const write=(k,fn)=>{const was=d.all[BOOK];fn();if(d.all[BOOK]!==was)for(const i of [0,1,2])if(i!==k)mail[i].push(d.all[BOOK])};
+  const hear=(k,i)=>{const [text]=mail[k].splice(i,1);write(k,()=>w[k].hear(text,t))};
+  for(let n=0;n<14;n++){
+   const k=r(3),v=w[k];t+=1+r(900);
+   if(r(3)&&mail[k].length){hear(k,r(mail[k].length));continue}
+   const block=r(4);d.off=block===0;d.full=block===1;const id=ids[r(3)],slot=r(3)?spots[r(3)]:null;
+   write(k,()=>v.s.note(b=>{const before=b.toJSON().owned.map(o=>({...o}));b.put(id,slot,t);for(const o of b.toJSON().owned){const q=before.find(q=>q.id===o.id);if((o.out??-1)<0&&o.when!==q.when)if(o.when>Math.abs(hands[o.id]??0))hands[o.id]=o.slot?o.when:-o.when}},t));d.off=d.full=false;
+  }
+  // 막혔던 것을 다시 적고, 남은 알림을 아무 차례로나 모두 듣는다
+  for(let n=0;n<60;n++){t+=3000;for(const k of [0,1,2]){w[k].wait(3000);write(k,()=>w[k].tick(t));while(mail[k].length)hear(k,r(mail[k].length))}if(!mail.some(m=>m.length)&&!w.some(v=>v.s.owing))break}
+  const want=ids.filter(id=>hands[id]>0&&!w[0].s.book.has(id).slot).sort();shown+=want.length;stowed+=ids.filter(id=>hands[id]<0).length;
+  for(const v of w){assert.ok(v.s.book.same(w[0].s.book),'장부 '+seed);assert.deepEqual(names(v).sort(),want,'씨앗 '+seed)}
+ }
+ assert.ok(shown>40&&stowed>40,shown+' '+stowed);
+});
+test('밀려난 물건을 어느 창에서든 한 번 다시 놓으면, 바로 넣었거나 알림이 늦게 와도 밀려났다고 하지 않는다',()=>{
+ // 노트가 밀려난 것을 두 창이 모두 안 다음, a 에서 노트를 다시 놓았다가 넣는다
+ const setup=()=>{const d=drawer(),a=opened(d);a.s.note(b=>b.put('glasses',null,now),now);const b=opened(d,now+1);d.off=true;b.s.note(o=>o.put('cup','specs',now+2*M),now+2*M);d.off=false;a.s.note(o=>o.put('note','specs',now+M),now+2*M);b.wait(3000);b.tick(now+3*M);a.hear(d.all[BOOK],now+3*M);assert.deepEqual(names(b),['note']);assert.deepEqual(names(a),['note']);return {d,a,b}};
+ for(const how of ['잇달아','늦게','먼저 읽음','적지 못함']){
+  const {d,a,b}=setup(),at=now+4*M;if(how==='적지 못함')d.full=true;
+  a.s.note(o=>assert.ok(o.put('note','note',at)),at);const first=d.all[BOOK];if(how==='잇달아')b.hear(first,at);assert.deepEqual(names(a),[],how);
+  a.s.note(o=>o.put('note',null,at+130),at+130);assert.deepEqual(names(a),[],how);if(how==='적지 못함')continue;
+  // 늦게 오면 저장된 글은 이미 넣은 뒤다. 알림보다 먼저 저장된 글을 읽었어도 마찬가지다
+  if(how==='먼저 읽음')b.s.note(()=>{},at+140);b.hear(first,at+150);b.hear(d.all[BOOK],at+150);assert.equal(b.s.book.has('note').slot,null);assert.deepEqual(names(b),[],how)
+ }
+ // 다시 놓은 것은 적지 못하고 넣은 것만 적혔어도, 손으로 넣은 것이면 안다
+ {const {d,a,b}=setup();d.full=true;b.s.note(o=>o.put('note','note',now+4*M),now+4*M);d.full=false;b.s.note(o=>o.put('note',null,now+4*M+130),now+4*M+130);a.hear(d.all[BOOK],now+4*M+130);assert.deepEqual(names(a),[])}
+ // 알린 뒤에 밀리기 전의 글이 늦게 와도 다시 알리지 않는다
+ {const {a}=setup(),e=opened(drawer());e.s.note(b=>b.put('glasses',null,now),now);e.s.note(b=>b.put('note','specs',now+M),now+M);a.s.bumped.clear();a.hear(JSON.stringify(e.s.book),now+4*M);assert.deepEqual(names(a),[])}
+ // 자리를 차지한 물건이 떠났다가 다시 와서 또 밀렸으면, 옮긴 적이 없어도 새로 알린다
+ {const d=drawer(),a=opened(d);a.s.note(b=>b.put('glasses',null,now),now);const b=opened(d,now+1);d.off=true;a.s.note(o=>o.put('note','specs',now+M),now+M);d.off=false;
+  b.s.note(o=>o.put('cup','specs',now+2*M),now+2*M);d.full=true;a.hear(d.all[BOOK],now+2*M);assert.deepEqual(names(a),['note']);const one=a.s.bumped.get('note');d.full=false;
+  b.s.note(o=>o.put('cup','tea',now+3*M),now+3*M);d.full=true;a.hear(d.all[BOOK],now+3*M);assert.equal(a.s.book.has('note').slot,'specs');d.full=false;b.s.note(o=>o.put('cup','specs',now+4*M),now+4*M);d.full=true;a.hear(d.all[BOOK],now+4*M);
+  assert.deepEqual(names(a),['note']);assert.notEqual(a.s.bumped.get('note'),one)}
+ // 차지한 물건을 같은 자리에 다시 고른 글과 그 뒤에 치운 글이 잇달아 와도, 저절로 상자에 적힌 것을 손으로 넣은 것으로 보지 않는다
+ {const c=(...l)=>{const e=opened(drawer());for(const [id,slot,at] of l)e.s.note(b=>b.put(id,slot,at),at);return e},text=e=>JSON.stringify(e.s.book);
+  const d=drawer(),a=opened(d),first=c(['glasses',null,now],['cup','specs',now+2*M]),second=c(['glasses',null,now],['cup','specs',now+2*M],['cup','specs',now+3*M]);
+  a.s.note(b=>b.put('glasses',null,now),now);a.s.note(b=>b.put('note','specs',now+M),now+M);a.hear(text(first),now+3*M);assert.deepEqual(names(a),['note']);
+  const e=opened(d,now+3*M);d.off=true;e.s.note(()=>{},now+3*M);d.off=false;const f=drawer(),g=opened(f);g.s.book.join(e.s.book);g.s.book.join(second.s.book);g.s.note(o=>o.put('cup','tea',now+4*M),now+4*M);d.all[BOOK]=f.all[BOOK];a.hear(text(second),now+4*M);assert.equal(a.s.book.has('note').slot,null);assert.deepEqual(names(a),['note'])}
+ // 서랍에 있던 두 물건을 두 창에서 같은 빈자리에 놓았고, 이긴 창이 진 물건을 놓았다는 글보다 합쳐진 장부를 먼저 읽는다
+ {const d=drawer(),a=opened(d);for(const id of ['glasses','note','cup'])a.s.note(b=>b.put(id,null,now),now);const b=opened(d,now+1),box=d.all[BOOK];a.s.note(o=>o.put('note','specs',now+M),now+M);const placed=d.all[BOOK];d.all[BOOK]=box;b.s.note(o=>o.put('cup','specs',now+2*M),now+2*M);
+  a.hear(d.all[BOOK],now+2*M);b.s.note(()=>{},now+2*M);b.hear(placed,now+2*M);assert.equal(b.s.book.has('note').slot,null);assert.deepEqual(names(b),['note']);assert.deepEqual(names(a),['note'])}
+ // 충돌을 모르던 창이 차지한 자리를 다시 골랐고, 합친 뒤 그 물건을 옮긴 장부를 다시 고른 글보다 먼저 읽어도 안내가 남는다
+ {const {d,a,b}=setup(),old=opened(drawer());old.s.note(b=>b.put('glasses',null,now),now);old.s.note(b=>b.put('cup','specs',now+2*M),now+2*M);old.s.note(b=>b.put('cup','specs',now+4*M),now+4*M);const again=JSON.stringify(old.s.book);
+  old.s.book.join(a.s.book);old.s.note(b=>b.put('cup','tea',now+5*M),now+5*M);d.all[BOOK]=JSON.stringify(old.s.book);a.s.note(()=>{},now+5*M);assert.deepEqual(names(a),['note']);a.hear(again,now+5*M);assert.equal(a.s.book.has('note').slot,null);assert.deepEqual(names(a),['note'])}
+ // 한 창에서 손으로 넣은 것을 모르는 창이 저절로 밀린 것으로 적어도, 손으로 넣은 것으로 안다
+ {const {d,a,b}=setup();b.s.note(o=>o.put('note','note',now+4*M),now+4*M);const c=opened(drawer());c.s.book.join(a.s.book);b.s.note(o=>o.put('note',null,now+5*M),now+5*M);c.s.note(o=>o.put('cup','specs',now+6*M),now+6*M);c.s.note(o=>o.put('cup','tea',now+7*M),now+7*M);
+  assert.ok(c.s.book.has('note').out>0);a.hear(d.all[BOOK],now+7*M);a.hear(JSON.stringify(c.s.book),now+7*M);assert.deepEqual(names(a),[]);b.hear(JSON.stringify(c.s.book),now+7*M);assert.deepEqual(names(b),[])}
+ // 저장된 것을 읽지 못한 채 연 창에서 놓은 물건이, 그사이 다른 창이 놓은 물건을 처음 합칠 때 밀어내도 알린다. 그 전부터 밀려 있던 것은 알리지 않는다
+ for(const old of [false,true]){const d=drawer(),a=opened(d),far=opened(drawer()).s.book;
+  if(old){a.s.note(b=>b.put('glasses',null,now),now);a.s.note(b=>b.put('note','specs',now+1),now+1);far.put('glasses',null,now);far.put('cup','specs',now+2);a.s.book.join(far);a.s.note(()=>{},now+3)}
+  d.off=true;const b=opened(d,now+M);d.off=false;a.s.note(o=>assert.ok(o.put('vase','sill',now+2*M)),now+2*M);d.off=true;b.s.note(o=>assert.ok(o.put('pilea','sill',now+3*M)),now+3*M);assert.deepEqual(names(b),[]);d.off=false;
+  b.wait(3000);b.tick(now+4*M);assert.ok(!b.s.owing);assert.equal(b.s.book.at('sill').id,'pilea');assert.equal(b.s.book.has('vase').slot,null);if(old)assert.equal(b.s.book.has('note').slot,null);assert.deepEqual(names(b),['vase'])}
+ // 옮긴 때를 적지 않던 예전 장부(when 이 없음)의 물건이 밀려도 두 창 모두 알린다. 차지한 물건이 떠나 저절로 상자에 적힌 뒤에도 남는다
+ for(const leave of [false,true]){const d=drawer();d.all[BOOK]=JSON.stringify({log:[{id:1,end:now-M,min:100,goal:100,coins:105}],owned:[{id:'yarn',got:5,paid:60,slot:'sill'}]});const a=opened(d);assert.equal(a.s.book.at('sill').id,'yarn');
+  d.off=true;const b=opened(d,now+M);b.s.note(o=>assert.ok(o.put('vase','sill',now+2*M)),now+2*M);d.off=false;b.wait(3000);b.tick(now+3*M);a.hear(d.all[BOOK],now+3*M);assert.equal(a.s.book.has('yarn').slot,null);assert.deepEqual(names(a),['yarn']);assert.deepEqual(names(b),['yarn']);
+  if(leave){b.s.note(o=>o.put('vase','bloom',now+4*M),now+4*M);a.hear(d.all[BOOK],now+4*M);assert.deepEqual(names(a),['yarn']);assert.equal(a.s.book.has('yarn').slot,null);b.s.note(o=>{o.put('yarn','right',now+5*M);o.put('yarn',null,now+6*M)},now+6*M);a.hear(d.all[BOOK],now+6*M);assert.deepEqual(names(a),[]);assert.deepEqual(names(b),[])}}
+ // 읽지 못한 채 연 뒤 컴퓨터의 시각을 되돌려도, 그 뒤에 겹친 것을 열기 전의 일로 보지 않는다
+ {const d=drawer(),at=now+60*M,a=opened(d,at);d.off=true;const b=opened(d,at+1000);d.off=false;const back=ms=>{d.time.wall=at-60*M+ms;d.time.real+=1000;return d.time.wall};
+  const c=opened(d,back(5000));d.off=true;b.tick(back(6000));d.off=false;a.s.note(o=>assert.ok(o.put('vase','sill',back(7000))),back(7000));const one=d.all[BOOK];d.all[BOOK]=JSON.stringify(opened(drawer()).s.book);c.s.book.join(opened(drawer()).s.book);c.s.note(o=>assert.ok(o.put('pilea','sill',back(9000))),back(9000));c.hear(one,back(9500));
+  b.wait(3000);b.tick(back(10000));assert.equal(b.s.book.at('sill').id,'pilea');assert.deepEqual(names(b),['vase'])}
+ // 읽지 못한 채 연 뒤 시각을 되돌려도 열기 전에 겹친 것은 알리지 않고, 되돌린 동안 겹친 것은 시각을 도로 맞춘 뒤 읽어도 알린다
+ for(const during of [false,true]){const d=drawer(),at=now+600*M,set=(wall,ms=1000)=>{d.time.wall=wall;d.time.real+=ms;return wall};
+  const clash=t=>{const a=opened(drawer(),t).s.book,b=opened(drawer(),t).s.book;assert.ok(a.put('vase','sill',t+1000));assert.ok(b.put('pilea','sill',t+2000));a.join(b);d.all[BOOK]=JSON.stringify(a)};
+  if(!during)clash(at-5*M);d.off=true;const b=opened(d,set(at));b.tick(set(at+1000));b.tick(set(at-60*M));if(during)clash(at-60*M+1000);b.tick(set(at-60*M+5000,5000));
+  if(during)b.tick(set(at+8000));d.off=false;b.wait(3000);b.tick(set(d.time.wall+4000,1000));assert.ok(!b.s.owing);assert.equal(b.s.book.at('sill').id,'pilea');assert.deepEqual(names(b),during?['vase']:[])}
+ // 자리가 겹친 뒤 시각을 되돌리고 연 창에서는 그 일이 앞날로 적혀 있어도 열기 전의 일이다
+ {const d=drawer(),at=now+600*M,a=opened(d,at),b=opened(drawer(),at).s.book;assert.ok(b.put('pilea','sill',at+2000));a.s.note(o=>{assert.ok(o.put('vase','sill',at+1000));o.join(b)},at+3000);assert.deepEqual(names(a),['vase']);
+  d.time.wall=at-60*M;d.off=true;const late=opened(d);d.off=false;late.wait(3000);d.time.wall+=3000;late.tick(d.time.wall);assert.ok(!late.s.owing);assert.equal(late.s.book.at('sill').id,'pilea');assert.deepEqual(names(late),[])}
+ // 읽지 못한 채 집중을 시작한 뒤 장부를 합치는 데 오래 걸려도, 그 시간을 시각이 되돌아간 것으로 보아 더 센 것으로 치지 않는다
+ {const d=drawer(),box={getItem:k=>d.getItem(k),setItem:(k,v)=>d.setItem(k,v)};d.off=true;const t=new Timer();let wall=now,real=0;const s=new Store(()=>box,t,()=>real),pass=ms=>{wall+=ms;real+=ms};
+  s.open(wall);s.turn(()=>t.start('focus',wall,25),undefined,wall);const {read}=Book;Book.read=text=>{const b=read.call(Book,text);real+=1500;return b};
+  try{pass(4*M+59500);d.off=false;s.turn(()=>t.quit(wall),undefined,wall)}finally{Book.read=read}
+  assert.ok(!s.owing);assert.equal(s.book.coins,0)}
+ // 시각을 되돌려 손으로 넣은 때와 저절로 상자에 적힌 때가 같아져도, 손으로 넣은 것은 알리지 않는다
+ {const d=drawer(),at=now+600*M,a=opened(d,at),b=opened(d,at),far=opened(drawer(),at).s.book;assert.ok(far.put('pilea','sill',at+2000));a.s.note(o=>{assert.ok(o.put('vase','sill',at+1000));o.join(far)},at+3000);b.hear(d.all[BOOK],at+3000);assert.deepEqual(names(a),['vase']);assert.deepEqual(names(b),['vase']);
+  d.time.wall=at-60*M;d.off=true;a.s.note(o=>o.put('vase',null,d.time.wall),d.time.wall);d.off=false;assert.deepEqual(names(a),[]);b.s.note(o=>o.put('pilea','pot',d.time.wall),d.time.wall);
+  assert.equal(a.s.book.has('vase').when,b.s.book.has('vase').when);a.wait(3000);d.time.wall+=3000;a.tick(d.time.wall);b.hear(d.all[BOOK],d.time.wall);assert.ok(!a.s.owing);assert.deepEqual(names(a),[]);assert.deepEqual(names(b),[])}
+ // 산 물건이 곧바로 상자에 들어가도 손으로 넣은 것으로 적어, 때가 같은 밀림과 어떤 차례로 합쳐도 같다
+ {const b=Book.read(JSON.stringify({log:[{id:1,end:now-M,min:100,goal:100,coins:105}],owned:[]}));assert.ok(b.buy('yarn',now));assert.equal(b.has('yarn').out,-1-now);
+  const of=(when,out)=>Book.read(JSON.stringify({log:[],owned:[{id:'yarn',got:5,paid:60,slot:null,when,out}]})),all=[[201,-202],[201,100],[251,100]].map(o=>of(...o)),end=[];
+  for(const [i,j,k] of [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]){const c=new Book();for(const n of [i,j,k])c.join(all[n]);const {when,out}=c.has('yarn');end.push(when+' '+out)}assert.deepEqual([...new Set(end)],['251 -202'])}
+ // 예전 판이 이 창에 없는 때의 줄에서 out 을 빼고 다시 적어도, 전에 본 줄이면 알리던 것이 이어진다
+ {const row=(when,out)=>({id:'vase',got:0,paid:0,slot:null,when,...out===undefined?{}:{out}}),text=(...o)=>JSON.stringify({log:[],owned:o}),d=drawer(),a=opened(d);a.hear(text(row(201,100)),now);a.hear(text(row(251,100)),now+1);const mark=a.s.bumped.get('vase');assert.ok(mark);
+  a.hear(text(row(201)),now+2);assert.equal(a.s.bumped.get('vase'),mark);assert.equal(a.s.book.has('vase').out,100);a.hear(text(row(300)),now+3);assert.deepEqual(names(a),[]);
+  // 한 번도 본 적 없는 줄에서 빠졌어도, 넣었다고 짐작해 알리던 것을 지우지 않는다
+  const e=drawer(),b=opened(e);b.hear(text(row(251,110)),now);const kept=b.s.bumped.get('vase');assert.ok(kept);b.hear(text(row(201)),now+1);assert.equal(b.s.bumped.get('vase'),kept);b.hear(text(row(201,100)),now+2);assert.equal(b.s.bumped.get('vase'),kept);assert.equal(b.s.book.has('vase').out,110);
+  // 손으로 넣은 뒤의 줄에서 빠졌다가 늦게 와도, 앞서 손으로 넣은 것을 잊지 않는다
+  for(const l of [[[200,-201],[300],[300,100]],[[300],[200,-201],[300,100]],[[300,100],[300],[200,-201]]]){const w=opened(drawer());l.forEach((o,i)=>w.hear(text(row(...o)),now+i));assert.deepEqual(names(w),[]);assert.equal(w.s.book.has('vase').out,-201)}}
+ // 상자에 넣은 때보다 나중에 손으로 했다고 적힌 것은 깨진 것이다
+ for(const [out,left] of [[200,200],[201,undefined],[-201,-201],[-202,undefined]])assert.equal(Book.read(JSON.stringify({log:[],owned:[{id:'vase',got:0,paid:0,slot:null,when:200,out}]})).has('vase').out,left);
+ // 어느 자리가 어떤 값으로 깨져도 앱을 열 수 있고, 멀쩡한 집중의 코인은 남는다
+ {const d=drawer(),a=opened(d);a.do(t=>t.start('focus',now,25));a.do(t=>t.quit(now+6*M),now+6*M);a.s.note(b=>b.put('vase',null,now+6*M),now+6*M);a.do(t=>t.start('focus',now+7*M,25),now+7*M);
+  const good=d.all[BOOK],odd=[{toString:null},{valueOf:null,toString:null},[],[null],null,'x',-1,1e99,true,{}],paths=[],walk=(o,p)=>{for(const k of Object.keys(o)){paths.push([...p,k]);if(o[k]&&typeof o[k]==='object')walk(o[k],[...p,k])}};walk(JSON.parse(good),[]);assert.ok(paths.length>60);
+  for(const p of paths)for(const v of odd){const o=JSON.parse(good);let at=o;for(const k of p.slice(0,-1))at=at[k];at[p.at(-1)]=v;const e=drawer();e.all[BOOK]=JSON.stringify(o);let w;assert.doesNotThrow(()=>{w=opened(e,now+8*M);w.tick(now+9*M);w.hear(JSON.stringify(o),now+9*M)},p.join('.')+' '+JSON.stringify(v));if(p[0]==='owned')assert.equal(w.s.book.coins,6,p.join('.')+' '+JSON.stringify(v))}}
+ // out 을 모르는 예전 판의 창이 함께 열려 그것을 빼고 다시 적어도, 알리던 것은 그 안내 그대로 이어지고 손으로 넣은 것은 알리지 않는다
+ {const d=drawer(),a=opened(d),b=opened(drawer()).s.book;assert.ok(b.put('pilea','sill',now+2*M));a.s.note(o=>{assert.ok(o.put('vase','sill',now+M));o.join(b)},now+3*M);const mark=a.s.bumped.get('vase');assert.ok(mark);
+  a.s.note(o=>o.put('pilea','pot',now+4*M),now+4*M);assert.ok(a.s.book.has('vase').out);
+  const old=JSON.parse(d.all[BOOK]);for(const o of old.owned){delete o.out;if(o.id==='cup'){o.slot=null;o.when=now+5*M}}d.all[BOOK]=JSON.stringify(old);a.hear(d.all[BOOK],now+5*M);
+  assert.equal(a.s.bumped.get('vase'),mark);assert.deepEqual(names(a),['vase']);assert.equal(a.s.book.has('cup').slot,null);assert.ok(a.s.book.has('vase').out);
+  a.s.note(o=>{o.put('vase','bloom',now+6*M);o.put('vase',null,now+7*M)},now+7*M);assert.deepEqual(names(a),[])}
+ // 다른 물건을 옮겨 밀려난 것이 상자에 있던 것으로 적히거나, 밀리기 전의 글이 늦게 와도 알리는 것은 그대로다
+ {const {d,a,b}=setup(),old=opened(drawer()).s.book;b.hear(JSON.stringify(old),now+4*M);b.s.note(o=>assert.ok(o.put('cup','tea',now+5*M)),now+5*M);a.hear(d.all[BOOK],now+5*M);assert.deepEqual(names(b),['note']);assert.deepEqual(names(a),['note'])}
+});
+test('저장이 한 번 되고 나서 다시 밀린 것은 앞의 밀림과 구별된다',()=>{
+ // 읽기가 막힌 창에서 그만둔 집중을 다른 창이 저장했으면, 다른 물건의 저장이 밀려 있어도 그만둔 것은 저장된 것이다. 저장된 글을 읽어 볼 때까지 다시 해 보는 것은 그대로다
+ for(const more of [false,true]){const d=drawer(),a=opened(d);a.do(t=>t.start('focus',now,25));a.do(t=>t.toggle(now+6*M),now+6*M);const b=opened(d);
+  d.off=true;a.do(t=>t.quit(now+7*M),now+7*M);if(more)a.s.note(o=>o.put('glasses',null,now+7*M),now+7*M);assert.ok(a.s.owing);const {id}=b.t;assert.ok(!a.s.freed(id));d.off=false;b.do(t=>t.quit(now+7*M),now+7*M);
+  d.off=true;a.hear(d.all[BOOK],now+7*M);assert.ok(a.s.owing);assert.ok(a.s.freed(id));assert.equal(a.s.book.coins,6);d.off=false;a.wait(3000);a.tick(now+8*M);assert.ok(!a.s.owing);assert.equal(a.s.book.has('glasses').slot,more?null:'specs')}
+ // 밀린 것이 센 시간뿐이어도 적는다. 늦게 온 알림의 글과 장부가 같다고 그치지 않는다
+ {const d=drawer(),a=opened(d);a.do(t=>t.start('focus',now,25));const b=opened(d);b.tick(now+4.9*M);b.s.leave(now+4.9*M);const text=d.all[BOOK];a.tick(now+5*M);d.deaf=true;a.s.leave(now+5*M);assert.ok(a.s.owing);d.deaf=false;
+  a.hear(text,now+5*M);assert.ok(a.s.owing);a.wait(3000);a.tick(now+5*M+3000);assert.ok(!a.s.owing);const at=now-55*M,c=opened(d,at);c.do(t=>t.quit(at),at);assert.equal(c.s.book.coins,5)}
+ // 밀렸던 창이 알림을 듣고 읽은 글이 이 창의 것과 같으면 바로 적지 않는다. 읽은 바로 뒤에 다른 창이 그만둔 것을 덮지 않는다
+ for(const rest of [true,false]){const d=drawer(),a=opened(d);a.do(t=>t.start('focus',now,25));if(rest)a.do(t=>t.toggle(now+6*M),now+6*M);const b=opened(d),text=d.all[BOOK];d.deaf=true;a.hear(text,now+6*M);assert.ok(a.s.owing);d.deaf=false;
+  const {getItem}=d;d.getItem=k=>{const v=getItem(k);d.getItem=getItem;b.do(t=>t.quit(now+6*M),now+6*M);return v};a.hear(text,now+6*M);assert.equal(opened(d,now+30*M).s.book.coins,6)}
+ // 예전 판이 out 만 빼고 다시 적은 글을 들어도 적지 않는다. 읽은 바로 뒤에 그 창이 그만둔 것을 덮지 않고, 다음에 적을 때 함께 적는다
+ {const d=drawer(),a=opened(d);a.do(t=>t.start('focus',now,25));a.s.note(b=>b.put('cup',null,now+M),now+M);const lean=JSON.parse(d.all[BOOK]);for(const o of lean.owned)delete o.out;const text=d.all[BOOK]=JSON.stringify(lean),{puts}=d;
+  a.hear(text,now+M);assert.equal(d.puts,puts);assert.equal(d.all[BOOK],text);a.s.note(b=>b.put('glasses',null,now+2*M),now+2*M);assert.equal(JSON.parse(d.all[BOOK]).owned.find(o=>o.id==='cup').out,-1-now-M)}
+ // 읽기가 막힌 뒤로 센 시간도 그때까지 적는다
+ {const d=drawer(),a=opened(d);a.do(t=>t.start('focus',now,25));const b=opened(d);b.tick(now+4.9*M);b.s.leave(now+4.9*M);const text=d.all[BOOK],at=now+5*M-100;a.tick(at);d.deaf=true;a.s.leave(at);d.deaf=false;
+  a.hear(text,now+5*M+2200);a.tick(now+5*M+2200);assert.ok(!a.s.owing);const c=opened(d,now+5*M-800);c.do(t=>t.quit(now+5*M-800),now+5*M-800);assert.equal(c.s.book.coins,5)}
+ // 다른 창이 저장한 것을 이 창이 덮은 뒤에 읽기가 막힌 채 그 알림을 들었다. 읽을 수 있게 되면 다시 적는다
+ {const d=drawer(),a=opened(d);a.do(t=>t.start('focus',now,25));const b=opened(d),old=d.all[BOOK];a.do(t=>t.quit(now+6*M),now+6*M);const text=d.all[BOOK];d.all[BOOK]=old;
+  d.off=true;b.hear(text,now+6*M);assert.ok(b.s.owing);d.off=false;b.wait(3000);b.tick(now+7*M);assert.ok(!b.s.owing);const c=opened(d,now+30*M);assert.equal(c.s.book.coins,6);assert.equal(c.t.phase,'ready')}
+ const d=drawer(),a=opened(d);a.do(t=>t.start('focus',now,1));d.full=true;a.do(t=>t.quit(now+M),now+M);assert.ok(a.s.owing);const {spell}=a.s;a.wait(3000);a.tick(now+2*M);assert.equal(a.s.spell,spell);
+ d.full=false;a.wait(3000);a.tick(now+3*M);assert.ok(!a.s.owing);d.full=true;a.s.note(b=>b.put('glasses',null),now+3*M+50);assert.ok(a.s.owing);assert.notEqual(a.s.spell,spell)
 });
 test('코인을 주는 때를 알리는 글이 실제로 주는 것과 같다',()=>{
- const code=readFileSync('src/main.ts','utf8');assert.ok(!/1분 집중하면/.test(code));assert.ok(code.match(/LEAST\+'분 이상/g).length>=3)
+ const code=source();assert.ok(!/1분 집중하면/.test(code));assert.ok(code.match(/LEAST\+'분 이상/g).length>=3)
+});
+/** main.ts 의 글. 내려받을 때 줄바꿈이 CRLF 로 바뀌었어도 똑같이 찾게 한다 */
+const source=()=>readFileSync('src/main.ts','utf8').replaceAll('\r\n','\n');
+const piece=(from,to,names,out,w)=>{const code=source(),i=code.indexOf(from),j=code.indexOf(to,i);assert.ok(i>=0&&j>i,from);return new Function('w',`const {${names}}=w;let to=0,placing='';${stripTypeScriptTypes(code.slice(i,j))};return {${out}}`)(w)};
+test('화면에 그린 뒤로 자리가 바뀌었으면, 읽기가 막 풀린 창에서도 보지 못한 물건을 밀어내지 않는다',()=>{
+ const d=doors(),y=d.to(),a=opened(d.to());a.s.note(b=>b.put('glasses',null,now),now);const b=opened(y,now+1),seen=b.s.book.seats;y.deaf=true;a.s.note(o=>o.put('note','specs',now+M),now+M);
+ y.deaf=false;assert.equal(b.s.note(o=>o.move('cup','specs',seen,now+2*M),now+2*M),false);assert.equal(b.s.book.at('specs').id,'note');assert.equal(b.s.book.has('cup').slot,'tea');
+ assert.ok(b.s.note(o=>o.move('cup','specs',b.s.book.seats,now+3*M),now+3*M));assert.equal(b.s.book.at('specs').id,'cup');assert.equal(b.s.note(o=>o.move('cup','wall',b.s.book.seats),now+3*M),false)
+});
+test('자리가 겹쳤다는 안내는 뒤에 온 안내가 덮지 못하고, 볼 수 있을 때 그때의 자리를 보고 띄운다',()=>{
+ const shown=[],el={hidden:true,set textContent(s){shown.push(s)}},jobs=new Map();let n=0;const run=(k=1)=>{for(;k--;){const [[id,f]]=jobs;jobs.delete(id);f()}};
+ const load={visibility:'visible'},at={꽃병:'bloom'},w={q:s=>s==='#loading'?load:el,getComputedStyle:e=>e,document:{hidden:false},panel:{open:false},window:{setTimeout(f){jobs.set(++n,f);return n}},clearTimeout:k=>jobs.delete(k),thing:id=>({name:id}),store:{bumped:new Map([['노트',1],['꽃병',1]]),book:{has:id=>({slot:at[id]??null})}}};
+ const {toast,moved}=piece('let firm=false','function update()','q,getComputedStyle,document,panel,window,clearTimeout,thing,store','toast,moved',w);
+ // 여는 화면이 아직 보이거나, 판이 덮고 있거나, 창이 가려져 있으면 비우지 않는다
+ moved();load.visibility='hidden';w.panel.open=true;moved();w.panel.open=false;w.document.hidden=true;moved();assert.equal(shown.length,0);assert.equal(w.store.bumped.size,2);
+ // 기다리는 사이 맞지 않게 된 안내는 띄우지 않는다
+ {const said=[],e={hidden:true,set textContent(s){said.push(s)}},wait=new Map();let k=0,right=true;const v={...w,q:s=>s==='#loading'?{}:e,getComputedStyle:()=>({visibility:'hidden'}),document:{hidden:false},window:{setTimeout(f){wait.set(++k,f);return k}},clearTimeout:i=>wait.delete(i),store:{bumped:new Map(),book:w.store.book}},t=piece('let firm=false','function update()','q,getComputedStyle,document,panel,window,clearTimeout,thing,store','toast,moved,weed',v),all=()=>{while(wait.size){const [[i,f]]=wait;wait.delete(i);f()}};
+  // 밀려난 물건을 알리는 사이에 다시 맞게 되어도, 한 번 맞지 않게 된 것은 띄우지 않는다
+  const step=()=>{const [[i,f]]=wait;wait.delete(i);f()},go=()=>{v.store.bumped.set('노트',1);t.moved();said.length=0;t.toast('다시',false,()=>right)};
+  go();all();assert.deepEqual(said,['다시']);go();right=false;all();assert.deepEqual(said,[]);right=true;go();right=false;step();right=true;all();assert.deepEqual(said,[]);
+  // 다른 창의 알림을 들을 때마다 살피므로, 0.2초 사이에 풀렸다가 다시 밀려도 버린다
+  go();right=false;t.weed();right=true;all();assert.deepEqual(said,[]);assert.match(source(),/store\.heard\(e\.key,e\.newValue\);weed\(\);refresh\(\)/);
+  // 기다리는 사이 달라진 것은 띄울 때의 글로 알린다
+  let grown=0;go();t.toast(()=>grown+'분');grown=25;all();assert.deepEqual(said,['25분'])}
+ // 판이 덮은 사이에 하나를 다시 놓으면 글에서 빼고, 모두 놓으면 판을 닫아도 더 보이지 않는다
+ {const said=[],e={hidden:true,set textContent(s){said.push(s)}},wait=new Map(),seat={};let k=0;const v={...w,q:s=>s==='#loading'?{}:e,getComputedStyle:()=>({visibility:'hidden'}),document:{hidden:false},panel:{open:false},window:{setTimeout(f){wait.set(++k,f);return k}},clearTimeout:i=>wait.delete(i),store:{bumped:new Map([['노트',1],['컵',1]]),book:{has:id=>({slot:seat[id]??null})}}},t=piece('let firm=false','function update()','q,getComputedStyle,document,panel,window,clearTimeout,thing,store','toast,moved',v),step=()=>{const [[i,f]]=wait;wait.delete(i);f()};
+  t.moved();step();v.panel.open=true;step();seat.노트='note';step();assert.match(said.at(-1),/^컵, 다른 창/);assert.equal(e.hidden,false);seat.컵='tea';step();assert.equal(e.hidden,true);v.panel.open=false;assert.equal(wait.size,0);assert.equal(said.length,2);
+  // 기다리던 보통 안내는 판 뒤에서 뜨지 않고, 판을 닫은 뒤에 제 시간만큼 보인다
+  seat.노트=null;v.store.bumped.set('노트',1);t.moved();t.toast('저장 못 함');v.panel.open=true;step();seat.노트='note';for(let i=0;i<20;i++)step();assert.equal(e.hidden,true);assert.equal(said.length,3);
+  v.panel.open=false;step();assert.equal(said.at(-1),'저장 못 함');assert.equal(e.hidden,false);for(let i=0;i<11;i++)step();assert.equal(e.hidden,false);step();assert.equal(e.hidden,true);assert.equal(wait.size,0);
+  // 판이 덮은 사이 다시 놓았다가 손으로 넣어 둔 물건은, 판을 닫아도 밀려났다고 하지 않는다
+  seat.노트=null;v.store.bumped.set('노트',1);v.panel.open=true;t.moved();v.store.bumped.delete('노트');v.panel.open=false;t.moved();assert.equal(said.length,4);assert.equal(e.hidden,true);
+  // 알리는 사이에 0.2초보다 짧게 놓았다가 넣어도 거둔다
+  v.store.bumped.set('노트',1);t.moved();assert.equal(e.hidden,false);v.panel.open=true;step();v.store.bumped.delete('노트');step();assert.equal(e.hidden,true);v.panel.open=false;said.pop();
+  // 첫 안내가 거의 끝났을 때 다시 놓았다가 또 밀렸으면, 새로 밀린 것은 처음부터 따로 알린다
+  {const at=said.length;v.store.bumped.set('노트',5);t.moved();for(let i=0;i<17;i++)step();v.store.bumped.set('노트',9);step();assert.equal(e.hidden,false);assert.equal(said.length,at+2);for(let i=0;i<17;i++)step();assert.equal(e.hidden,false);step();assert.equal(e.hidden,true);assert.ok(!v.store.bumped.has('노트'));assert.equal(wait.size,0);said.length=at}
+  // 물건과 상관없는 꼭 보아야 하는 안내는 제 시간만큼 떠 있다
+  t.toast('끝났어요',true);for(let i=0;i<17;i++)step();assert.equal(e.hidden,false);step();assert.equal(e.hidden,true);assert.equal(said.length,5)}
+ // 그사이 다시 놓인 물건은 알리지 않는다
+ w.document.hidden=false;toast('먼저 뜬 안내');moved();assert.match(shown[1],/^노트, 다른 창/);
+ toast('하나');toast('넣어 두었어요');assert.equal(shown.length,2);
+ // 알리는 사이에 밀려난 것은 기다렸다가, 띄울 때에 아직 서랍에 있는 것만 알린다
+ w.store.bumped.set('커피',1).set('안경',1);moved();assert.equal(shown.length,2);at.커피='tea';
+ // 떠 있던 시간은 보인 만큼만 친다(3.6초를 0.2초씩)
+ run();w.panel.open=true;run(30);assert.equal(el.hidden,false);assert.equal(shown.length,2);w.panel.open=false;run(16);assert.equal(shown.length,2);run();assert.equal(shown.length,3);assert.match(shown[2],/^안경, 다른 창/);
+ // 보통 안내는 그다음에 마지막 하나만 뜬다
+ run(18);assert.deepEqual(shown.slice(3),['넣어 두었어요']);run(12);assert.equal(el.hidden,true);assert.equal(jobs.size,0);w.store.bumped.delete('커피');w.store.bumped.delete('꽃병');assert.equal(w.store.bumped.size,0);
+ // 모두 다시 놓였으면 띄우지 않는다
+ w.store.bumped.set('커피',1);moved();assert.equal(shown.length,4)
+});
+test('다 그만두지 못했다는 안내는 그 집중의 저장이 밀려 있을 때만 맞고, 다음 집중의 저장 실패로 되살아나지 않는다',()=>{
+ const els={},said=[],asked=[],timer=new Timer(),store={owing:false,spell:1,book:{earned:()=>0},freed:()=>false};
+ const w={q:s=>els[s]??={},timer,store,dialog:(a,b,l)=>asked.push(l),LEAST:5,turn:f=>{f(now);return true},toast:(...a)=>said.push(a)};
+ piece("q('#short').onclick=","q('#info').onclick",'q,timer,store,dialog,LEAST,turn,toast','x:0',w);
+ timer.start('focus',now,1);els['#short'].onclick();store.owing=true;asked[0][1][3]();assert.match(said[0][0],/다 그만두지 못했어요/);
+ const still=said[0][2];assert.ok(still());store.freed=()=>true;assert.ok(!still());store.freed=()=>false;store.owing=false;assert.ok(!still());store.owing=true;store.spell=2;assert.ok(!still());
+ // 받은 코인은 띄울 때의 장부로 알린다. 다른 창에서 먼저 그만둔 것이 합쳐졌으면 그 창의 것이다
+ let coins=7;store.book.earned=()=>coins;store.owing=false;timer.start('focus',now,25);els['#short'].onclick();asked[1][1][3]();const [say,,right]=said[1];coins=6;assert.match(say(),/코인 6개/);assert.ok(right());coins=0;assert.ok(!right());
+ // 물건을 데려온 날과 새싹이 자란 만큼도 그렇다
+ {let got=22;const said=[],{tell}=piece('function tell(','/** 창가 소리','store,thing,date,toast','tell',{store:{book:{has:()=>({got}),since:g=>g===21?25:0}},thing:()=>({name:'새싹'}),date:g=>g+'일',toast:s=>said.push(s)});tell('sprout');got=21;assert.equal(said[0](),'새싹, 21일에 데려왔어요. 25분만큼 자랐어요')}
+});
+test('목록을 다시 그리면 하던 일의 단추로 초점이 돌아가고, 그 일이 없어졌으면 장부를 바꾸지 않는 단추로 간다',()=>{
+ const document={activeElement:null},make=(key,o={})=>({dataset:{key},disabled:false,focus(){document.activeElement=this},...o});let list=[];
+ const back=()=>make('back',{dataset:{key:'back',safe:''}}),o={querySelectorAll:()=>list,querySelector:()=>list.find(b=>'safe' in b.dataset)};
+ const {hold}=piece('function hold(','/** 시계를 고친다. was','document','hold',{document});
+ const redraw=(from,to,at)=>{list=from;document.activeElement=from[at]??null;hold(o,()=>{list=to;document.activeElement=null});return document.activeElement?.dataset.key};
+ assert.equal(redraw([make('fetch'),back()],[make('move'),make('stow'),back()],1),'back');
+ assert.equal(redraw([make('fetch'),back()],[make('move'),make('stow'),back()],0),'back');assert.equal(redraw([make('move'),make('stow'),back()],[make('fetch'),back()],1),'back');
+ assert.equal(redraw([make('buy'),back()],[make('buy',{disabled:true}),back()],0),'back');assert.equal(redraw([make('left'),make('mid')],[make('mid')],1),'mid');assert.equal(redraw([back()],[back()],5),undefined);
+ // 저장하지 못했다거나 시계가 바뀌었다는 안내도 띄울 때까지 그럴 때만 맞다
+ {const code=source();assert.match(code,/시계가 바뀌었어요',false,\(\)=>store\.stamp\.rev===rev&&store\.stamp\.by===by\)/);assert.match(code,/take\.disabled\|\|take\.dataset\.key!==key\)\?q\('#leave'\):to\)\.focus/);assert.match(code,/to=held\?\(take\.disabled\?q\('#leave'\):take\):/);assert.doesNotMatch(code,/toast\([^\n]{0,40}서랍에 넣어 두었어요'\)/)}
+ // 화면의 단추마다 하는 일이 적혀 있고, 물건의 자리가 바뀌면 다시 그린다
+ const code=source();for(const s of ["hold(o,()=>detail(id));return","dataset.key=w.id","?'move':'fetch'):'buy'","dataset.key='stow'","dataset.key='back';back.dataset.safe=''","dataset.key=[s.id,other?.id??'',at].join('/')"])assert.ok(code.includes(s),s);
+ // 목록을 내려 둔 만큼은 초점을 맞추기 전에 되돌려, 짚은 단추가 화면 밖에 남지 않는다. 창 크기가 바뀌어도 짚은 것은 그대로다
+ assert.match(code,/hold\(o,\(\)=>\{[^\n]*o\.scrollTop=top\}\)/);assert.match(code,/'resize',\(\)=>\{if\(placing\)again\(\)/);
+ assert.match(code,/state=\[[^\n]*JSON\.stringify\(store\.book\.seats\)\]/);assert.match(code,/b\.move\(placing,slot,drew\)/)
+});
+test('서랍에서 짚고 있던 단추가 다른 일을 하게 되면 장부를 바꾸지 않는 단추로 옮긴다',()=>{
+ const code=source(),i=code.indexOf('function counter('),j=code.indexOf('/** 서랍을 닫았다가 다음',i);assert.ok(i>0&&j>i);
+ const document={activeElement:null},els={},q=s=>els[s]??={dataset:{},children:[],textContent:'',focus(){document.activeElement=this}},cup={slot:'tea'};q('#tags').children=[{}].slice(1);
+ const w={document,q,view:undefined,outside:()=>[],add:()=>({dataset:{},setAttribute(){}}),wares:[],olds:[],store:{book:{coins:0,debt:0,has:id=>id==='cup'?cup:undefined}},slots:[],thing:id=>id&&{name:id,about:'',price:id==='cup'?0:25,home:'x'},date:()=>'',LEAST:5,SETS:[[]]};
+ const run=new Function('w',`const {${Object.keys(w)}}=w;let held='cup',sheet=0;${stripTypeScriptTypes(code.slice(i,j))};return id=>{held=id;counter()}`)(w),main=q('#take'),go=el=>{document.activeElement=el};
+ run('cup');go(main);run('cup');assert.equal(document.activeElement,main);cup.slot=null;run('cup');assert.equal(document.activeElement,q('#leave'));go(main);run('cup');assert.equal(document.activeElement,main);
+ cup.slot='tea';run('cup');assert.equal(document.activeElement,q('#leave'));go(q('#stow'));cup.slot=null;run('cup');assert.equal(document.activeElement,q('#leave'));w.store.book.coins=30;run('yarn');go(main);w.store.book.coins=10;run('yarn');assert.equal(document.activeElement,q('#leave'))
+});
+test('소리 크기 막대는 가운데 단추를 다 누른 뒤에 닫혀, 누르는 사이 단추가 옮겨 가지 않는다',()=>{
+ const seen=[],on={},run=piece("for(const e of ['pointerdown','click'])",'document.addEventListener(\'keydown\'','document,volume','x:0',{document:{addEventListener:(e,f)=>on[e]=f},volume:o=>seen.push(o)}),at=(...l)=>({target:{closest:s=>s.split(',').some(k=>l.includes(k))}});
+ on.pointerdown(at('main'));assert.equal(seen.length,0);on.click(at('main'));assert.deepEqual(seen,[false]);on.pointerdown(at('canvas'));assert.equal(seen.length,2);for(const e of ['pointerdown','click'])on[e](at('#volume'));assert.equal(seen.length,2);assert.ok(run)
+});
+test('자리를 고르던 사이 그 자리의 물건이 바뀌면 초점이 거기 남지 않고, 내가 고른 자리는 그대로 짚는다',()=>{
+ const document={activeElement:null},make=(tag,key='')=>({dataset:{key},attrs:{},children:[],setAttribute(k,v){this.attrs[k]=v},append(b){this.children.push(b)},replaceChildren(){if(this.children.includes(document.activeElement))document.activeElement=null;this.children=[]},contains(b){return this.children.includes(b)},querySelectorAll(){return this.children},querySelector:()=>null,classList:{toggle(){}},focus(){document.activeElement=this}});
+ const els={},q=s=>els[s]??=make('div'),add=(o,tag,text)=>{const b=make(tag);b.text=text;if(tag==='button')o.append(b);return b},book=new Book(),said=[];book.put('cup',null,1);book.put('glasses',null,2);
+ const store={book},w={document,q,add,store,view:{seen:()=>['tea','specs','note'],offer(){}},slots:['tea','specs','note'].map(id=>({id,name:id})),thing:id=>({name:id}),toast(...a){said.push(a)},note:f=>f(book)};let late=()=>{};document.body=make('body');
+ const hold=piece('function hold(','/** 시계를 고친다. was','document','hold',{document}).hold,kit=piece("const open=(id:string","q('#shop').onclick",'document,q,add,store,view,slots,thing,toast,note,hold,refresh','place,again,choose,stowed',{...w,hold,refresh:()=>{late();kit.again()}});
+ kit.place('cup');const at=()=>document.activeElement===q('#placed')?'placed':document.activeElement?.dataset.key.split('/')[0];
+ q('#spots').children[1].focus();kit.again();assert.equal(at(),'specs');book.put('note','specs',9);kit.again();assert.equal(at(),'placed');
+ q('#spots').children[2].focus();kit.choose('note');assert.equal(book.at('note').id,'cup');assert.equal(at(),'note');
+ // 놓은 바로 뒤, 다시 그리는 사이 다른 창에서 그 자리를 차지했으면 초점을 거기로 되돌리지 않는다
+ {const all=JSON.stringify(book),t=Date.now();q('#spots').children[0].focus();late=()=>{book.put('walnut','tea',t+1);book.put('note','tea',t+2)};kit.choose('tea');late=()=>{};assert.equal(book.at('tea').id,'note');assert.notEqual(at(),'tea');
+  book.put('note','specs',t+3);book.put('cup','note',t+4);assert.equal(Book.read(all).at('note').id,'cup')}
+ // 서랍에서 꺼낼 때 빈자리가 없으면 장부를 다시 적지 않는다
+ {const els={},full={tea:'cup',specs:'note'},tried=[],w={q:s=>els[s]??={},store:{book:{has:id=>({slot:null,id}),at:s=>full[s]}},open:()=>[{id:'tea'},{id:'specs'}],note:f=>tried.push(f),bring(){},refresh(){},arrange(){},leave(){},place(){},drawn:true,held:'glasses'};
+  piece("q('#take').onclick=","q('#stow').onclick",Object.keys(w).join(),'x:0',w);els['#take'].onclick();assert.equal(tried.length,0);delete full.specs;els['#take'].onclick();assert.equal(tried.length,1)}
+ // 보지 못한 물건이 있어 놓지 못했다는 안내는, 다시 고르거나 목록을 닫으면 더는 맞지 않다
+ const again=()=>{said.length=0;kit.place('cup');book.put('glasses','tea',Date.now()+said.length);kit.choose('tea');const [,,still]=said[0];book.put('glasses',null,Date.now()+1);return still};
+ let still=again();assert.ok(still());kit.place('cup');kit.choose('specs');assert.ok(!still());still=again();assert.ok(still());kit.place('');assert.ok(!still());
+ // 같은 물건으로 목록을 다시 열어도 앞의 안내는 되살아나지 않고, 그대로 다시 그린 것만으로는 버리지 않는다
+ still=again();kit.place('');kit.place('cup');assert.ok(!still());still=again();kit.again();assert.ok(still());
+ // 서랍에 넣었다는 안내는 띄울 때까지 서랍에 있을 때만 맞다
+ said.length=0;kit.stowed('note');assert.equal(said.length,book.has('note').slot===null?1:0);book.put('vase',null,Date.now()+9);said.length=0;kit.stowed('vase');still=said[0][2];assert.ok(still());book.put('vase','bloom',Date.now()+10);assert.ok(!still());said.length=0;kit.stowed('vase');assert.equal(said.length,0)
 });

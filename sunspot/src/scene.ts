@@ -338,12 +338,14 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   own.cat.skel.bone('head').getWorldPosition(sharp);ears?.place(touched.copy(sharp).project(cam).x,close.near);
   renderer.render(scene,cam);lens.draw(cam,touched.copy(sharp).lerp(own.pet.at,own.pet.shown),close.near,dt);hand.draw(renderer,cam)
  }
+ /** 서랍만 보느라 셈을 쉬는 중인지 */
+ let hushed=false;
  function draw(now:number){
   const dt=Math.min((now-last)/1000,.5);
   last=now;adjustQuality(dt);
   // 서랍만 보고 있는 동안에는 호두와 방의 셈을 쉰다
   const alone=drawer?.alone??false;renderer.shadowMap.autoUpdate=!alone;
-  camera(dt);drawer?.tick(dt,cam,still.matches);label();
+  camera(dt);drawer?.tick(dt,cam,still.matches);label();if(alone&&!hushed)own.noises?.rest();hushed=alone;
   if(alone){show(dt);return}
   acc+=dt;
   while(acc>=step){

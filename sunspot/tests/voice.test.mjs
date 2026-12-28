@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readdirSync,readFileSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
+import {stripTypeScriptTypes} from 'node:module';
 import {rolldown} from 'rolldown';
 const build=await rolldown({input:'tests/motion.ts'});
 const code=(await build.generate({format:'esm'})).output[0].code;await build.close();
 const app=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 const {RATE}=app,dice=s=>()=>{s=(s+0x6D2B79F5)|0;let t=Math.imul(s^(s>>>15),1|s);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296};
+/** main.ts 의 글. 내려받을 때 줄바꿈이 CRLF 로 바뀌었어도 똑같이 찾게 한다 */
+const source=()=>readFileSync('src/main.ts','utf8').replaceAll('\r\n','\n');
 test('만든 소리는 튀거나 깨지지 않고 조용히 시작해 조용히 끝난다',()=>{
  const all={smack:app.smack,wipe:app.wipe,flop:d=>app.rustle(d,1),settle:d=>app.rustle(d,.25),grab:app.grab,kick:app.kick,wood:d=>app.pawStep(d,true),cloth:d=>app.pawStep(d,false)};
  for(const [name,make] of Object.entries(all))for(const seed of [1,2,3]){
@@ -65,18 +68,21 @@ test('야옹한 뒤 잠깐 만지고 두면 평소처럼 45초 넘게 있다가 
  for(const seed of [1,2,3,4]){const {out,from}=app.noises('touch',seed);assert.ok(out.length&&out[0].t-from>=44.9,seed+' '+(out[0]?.t-from))}
  const {joy,hum}=app.noises('hush');assert.ok(joy>.3&&hum.length>200&&hum.every(k=>k===0),joy)
 });
+// 고양이 소리를 미리 풀어 둔다. 시험 하나만 골라 돌려도 있어야 한다
+{
+ const had=['document','OfflineAudioContext'].map(k=>[k,globalThis[k]]);
+ globalThis.document={getElementById:()=>({textContent:JSON.stringify({purr:['AAAA'],meow:['AAAA','AAAA']}),remove(){}})};
+ globalThis.OfflineAudioContext=class{async decodeAudioData(){return {duration:4,sampleRate:RATE,getChannelData:()=>new Float32Array(RATE*4)}}createBuffer(_,n,rate){return {duration:n/rate,copyToChannel(){}}}};
+ try{await app.unpack()}finally{for(const [k,v] of had)if(v===undefined)delete globalThis[k];else globalThis[k]=v}
+}
 /** 소리 장치의 흉내. 무엇을 틀고 그쳤는지만 적는다 */
 function deck(state='running'){
- const param=()=>({value:0,setTargetAtTime(v){this.value=v},cancelScheduledValues(){}}),node=o=>Object.assign(o,{to:null,connect(n){this.to=n;return n},disconnect(){this.to=null}}),played=[];
+ const param=()=>({value:0,goal:0,at:0,slow:1,setTargetAtTime(v,t,slow){this.from=this.value;this.value=this.goal=v;this.at=t;this.slow=slow},setValueAtTime(v){this.value=v},cancelScheduledValues(){},now(t){return this.goal+(this.from-this.goal)*Math.exp((this.at-t)/this.slow)}}),node=o=>Object.assign(o,{to:null,connect(n){this.to=n;return n},disconnect(){this.to=null}}),played=[];
  const ctx={state,currentTime:0,destination:node({}),createGain:()=>node({gain:param()}),createStereoPanner:()=>node({pan:param()}),
   createBuffer:(_,n,rate)=>({duration:n/rate,copyToChannel(){}}),createBufferSource(){const s=node({playbackRate:param(),on:false,start(){this.on=true;played.push(this)},stop(){this.on=false}});return s}};
  return {ctx,played,going:()=>played.filter(s=>s.on&&s.to)};
 }
 test('소리를 낼 수 없을 때의 소리는 쌓이지 않고, 그치라고 하면 골골송까지 바로 그치며, 다시 켜면 새로 난다',async()=>{
- const had=['document','OfflineAudioContext'].map(k=>[k,globalThis[k]]);
- globalThis.document={getElementById:()=>({textContent:JSON.stringify({purr:['AAAA'],meow:['AAAA','AAAA']}),remove(){}})};
- globalThis.OfflineAudioContext=class{async decodeAudioData(){return {duration:4,sampleRate:RATE,getChannelData:()=>new Float32Array(RATE*4)}}createBuffer(_,n,rate){return {duration:n/rate,copyToChannel(){}}}};
- try{await app.unpack()}finally{for(const [k,v] of had)if(v===undefined)delete globalThis[k];else globalThis[k]=v}
  const {ctx,played,going}=deck('suspended'),v=new app.Voice(ctx,ctx.destination,dice(5));
  assert.ok(!v.ready&&v.has('meow')&&!v.has('trill'));
  for(let i=0;i<20;i++){v.play('meow');v.play('wood');v.purr(.5)}assert.equal(played.length,0);assert.ok(!v.busy);
@@ -115,5 +121,41 @@ test('소리를 좌우로 나누지 못하는 브라우저에서도 새소리와
  const b=new app.Birds(old,old.destination,dice(3)),seen=new Set(),go=n=>{if(!seen.has(n)){seen.add(n);n.to.forEach(go)}};b.sing('참새',0);go(tones[0]);assert.ok(seen.has(old.destination))
 });
 test('소리를 거절당하면 다시 누를 때까지 거듭 부탁하지 않는다',()=>{
- const code=readFileSync('src/main.ts','utf8');assert.match(code,/a\.state!=='running'&&!refused\)asking\?\?=a\.resume\(\)\.catch\(\(\)=>\{refused=true\}\)/);assert.match(code,/for\(const e of \['pointerdown','pointerup','keydown'\]\)document\.addEventListener\(e,\(\)=>\{refused=false\},true\)/)
+ const code=source();assert.match(code,/a\.state!=='running'&&!refused\)asking\?\?=a\.resume\(\)\.catch\(\(\)=>\{refused=true\}\)/);assert.match(code,/for\(const e of \['pointerdown','pointerup','keydown'\]\)document\.addEventListener\(e,\(\)=>\{refused=false\},true\)/)
+});
+test('재생이 막힌 동안 쓰다듬은 기분으로, 손을 뗀 뒤에 골골송을 새로 시작하지 않는다',()=>{
+ for(const seed of [1,2]){
+  const {joy,heard:[,late,pet,off]}=app.noises('refused',seed);assert.ok(joy>.2,String(joy));assert.ok(late.length>300&&late.every(k=>k===0));
+  assert.ok(Math.max(...pet)>=.25);assert.ok(off[30]>0&&off.at(-1)===0);for(let i=1;i<off.length;i++)assert.ok(off[i]<=off[i-1])
+ }
+ // 소리 장치도 같은 규칙을 따른다: 나던 것은 이어 줄이고, 그친 것은 다시 시작하지 않는다
+ const {ctx,going}=deck(),v=new app.Voice(ctx,ctx.destination,dice(5));v.purr(.75,false);assert.equal(going().length,0);assert.ok(!v.busy);
+ v.purr(.5,true);assert.equal(going().length,1);v.purr(.25,false);assert.ok(v.busy);v.purr(0,false);v.stop();v.purr(.5,false);assert.equal(going().length,0);
+ // 장치가 멈춘 사이 기분이 올랐어도, 손을 뗀 뒤에는 나던 것보다 커지지 않는다
+ v.purr(.5,true);ctx.currentTime+=30;const loud=going()[0].to.gain.value;assert.ok(loud>0);ctx.state='suspended';v.purr(1,true);ctx.state='running';v.purr(.75,false);assert.ok(going()[0].to.gain.value<=loud&&going()[0].to.gain.value>loud*.99);v.purr(.25,false);assert.ok(going()[0].to.gain.value<loud);
+ // 막 커지던 참에 장치가 멈췄다가 손을 뗀 뒤에 돌아와도, 그때 크기에서 줄어들기만 한다. 다시 만지면 다시 커진다
+ {const {ctx,going}=deck(),v=new app.Voice(ctx,ctx.destination,dice(5)),gain=()=>going()[0].to.gain;v.purr(.5,true);ctx.currentTime=.05;const was=gain().now(.05);assert.ok(was>0&&was<gain().goal*.2);
+  ctx.state='suspended';v.purr(.75,true);ctx.state='running';let last=was;for(let t=.05;t<4;t+=.1){ctx.currentTime=t;v.purr(t<2?.75:.25,false);const x=gain().now(t);assert.ok(x<=last+1e-9,t+' '+x);last=x}v.purr(.5,true);assert.ok(gain().now(9)>was*3)}
+ // 장치가 멈춘 사이에 손을 떼도 커지던 예약을 바로 거두어, 돌아와서 시간이 흘러도 커지지 않는다
+ {const {ctx,going}=deck(),v=new app.Voice(ctx,ctx.destination,dice(6)),gain=()=>going()[0].to.gain;v.purr(.5,true);ctx.currentTime=.05;const was=gain().now(.05);ctx.state='suspended';v.purr(.75,false);ctx.state='running';for(const t of [.067,.1,1])assert.ok(gain().now(t)<=was+1e-9)}
+ // 쓰다듬은 직후 서랍을 열면 호두의 셈을 쉰다. 그 앞에 골골송을 거두지 않으면 서랍을 닫을 때까지 이어진다
+ {const {joy,heard:[l]}=app.noises('rest');assert.ok(joy>.2);assert.deepEqual(l,[0,0]);assert.match(readFileSync('src/scene.ts','utf8'),/if\(alone&&!hushed\)own\.noises\?\.rest\(\);hushed=alone;/)}
+ // 손을 떼면 다음 화면을 기다리지 않고 바로 그렇게 전한다. 그사이 소리가 돌아오면 커지기 때문이다
+ {const {heard:[l],parted}=app.noises('lift');assert.deepEqual(l,[0,0]);assert.ok(parted)}
+ // 배에서 손을 떼고 붙잡히기를 기다리는 동안은 손길이 아니다
+ for(const seed of [1,2]){const {joy,heard:[l],parted}=app.noises('parted',seed);assert.ok(parted&&joy>.2);assert.equal(l.length,0)}
+});
+test('소리를 켜고 끄기를 빠르게 되풀이해도 마지막에 누른 대로 남는다',async()=>{
+ const main=source(),from=main.indexOf('let calls=0;'),to=main.indexOf('\n}\n',from)+2;assert.ok(from>0&&to>from);
+ const make=new Function('w',`let {on,muted,level,yard}=w;const {wake,view,audio,master,Outside,still,toast,q,icon,volume,quietKey,localStorage,setInterval}=w;${stripTypeScriptTypes(main.slice(from,to))};return {listen,state:()=>({on,muted})}`);
+ const world=()=>{
+  const asks=[],said=[],open=[],b={setAttribute(){}},audio={state:'suspended',resume:()=>new Promise((yes,no)=>asks.push({yes,no})),suspend:async()=>{}};
+  const w={on:false,muted:false,level:60,yard:undefined,wake:()=>audio,view:{hush(){}},audio,master:{},Outside:class{open(){open.push(1)}shut(){open.push(0)}tick(){}},still(){},toast:s=>said.push(s),q:()=>b,icon:()=>'',volume(){},quietKey:'',localStorage:{setItem(){}},setInterval(){}};
+  return {asks,said,open,...make(w)}};
+ const rest=()=>new Promise(r=>setImmediate(r));
+ // 첫 부탁의 답이 늦게 거절로 와도, 그 뒤에 켠 것은 그대로다
+ {const w=world();w.listen(true);w.listen(false);w.listen(true);w.asks[1].yes();await rest();w.asks[0].no(Error());await rest();assert.deepEqual(w.state(),{on:true,muted:false});assert.deepEqual(w.said,[]);assert.equal(w.open.at(-1),1)}
+ {const w=world();w.listen(true);w.listen(false);w.asks[0].yes();await rest();assert.deepEqual(w.state(),{on:false,muted:true});assert.ok(!w.open.includes(1))}
+ // 마지막 부탁이 거절되면 누르기 전으로 되돌리고 알린다
+ {const w=world();w.listen(true);w.asks[0].no(Error());await rest();assert.deepEqual(w.state(),{on:false,muted:false});assert.equal(w.said.length,1)}
 });
