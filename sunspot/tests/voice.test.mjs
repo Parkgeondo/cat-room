@@ -147,10 +147,10 @@ test('재생이 막힌 동안 쓰다듬은 기분으로, 손을 뗀 뒤에 골�
 });
 test('소리를 켜고 끄기를 빠르게 되풀이해도 마지막에 누른 대로 남는다',async()=>{
  const main=source(),from=main.indexOf('let calls=0;'),to=main.indexOf('\n}\n',from)+2;assert.ok(from>0&&to>from);
- const make=new Function('w',`let {on,muted,level,yard}=w;const {wake,view,audio,master,Outside,still,toast,q,icon,volume,quietKey,localStorage,setInterval}=w;${stripTypeScriptTypes(main.slice(from,to))};return {listen,state:()=>({on,muted})}`);
+ const make=new Function('w',`let {on,muted,level,yard}=w;const {wake,view,audio,master,Outside,still,toast,q,icon,volume,quiet,peal,setInterval}=w;${stripTypeScriptTypes(main.slice(from,to))};return {listen,state:()=>({on,muted})}`);
  const world=()=>{
   const asks=[],said=[],open=[],b={setAttribute(){}},audio={state:'suspended',resume:()=>new Promise((yes,no)=>asks.push({yes,no})),suspend:async()=>{}};
-  const w={on:false,muted:false,level:60,yard:undefined,wake:()=>audio,view:{hush(){}},audio,master:{},Outside:class{open(){open.push(1)}shut(){open.push(0)}tick(){}},still(){},toast:s=>said.push(s),q:()=>b,icon:()=>'',volume(){},quietKey:'',localStorage:{setItem(){}},setInterval(){}};
+  const w={on:false,muted:false,level:60,yard:undefined,wake:()=>audio,view:{hush(){}},audio,master:{},Outside:class{open(){open.push(1)}shut(){open.push(0)}tick(){}},still(){},toast:s=>said.push(s),q:()=>b,icon:()=>'',volume(){},quiet:{set(){}},peal:undefined,setInterval(){}};
   return {asks,said,open,...make(w)}};
  const rest=()=>new Promise(r=>setImmediate(r));
  // 첫 부탁의 답이 늦게 거절로 와도, 그 뒤에 켠 것은 그대로다

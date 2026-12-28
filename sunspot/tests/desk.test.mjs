@@ -659,7 +659,7 @@ test('목록을 다시 그리면 하던 일의 단추로 초점이 돌아가고,
  // 화면의 단추마다 하는 일이 적혀 있고, 물건의 자리가 바뀌면 다시 그린다
  const code=source();for(const s of ["hold(o,()=>detail(id));return","dataset.key=w.id","?'move':'fetch'):'buy'","dataset.key='stow'","dataset.key='back';back.dataset.safe=''","dataset.key=[s.id,other?.id??'',at].join('/')"])assert.ok(code.includes(s),s);
  // 목록을 내려 둔 만큼은 초점을 맞추기 전에 되돌려, 짚은 단추가 화면 밖에 남지 않는다. 창 크기가 바뀌어도 짚은 것은 그대로다
- assert.match(code,/hold\(o,\(\)=>\{[^\n]*o\.scrollTop=top\}\)/);assert.match(code,/'resize',\(\)=>\{if\(placing\)again\(\)/);
+ assert.match(code,/hold\(o,\(\)=>\{[^\n]*o\.scrollTop=top\}[,)]/);assert.match(code,/'resize',\(\)=>\{if\(placing\)again\(\)/);
  assert.match(code,/state=\[[^\n]*JSON\.stringify\(store\.book\.seats\)\]/);assert.match(code,/b\.move\(placing,slot,drew\)/)
 });
 test('서랍에서 짚고 있던 단추가 다른 일을 하게 되면 장부를 바꾸지 않는 단추로 옮긴다',()=>{
