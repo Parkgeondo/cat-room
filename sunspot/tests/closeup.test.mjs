@@ -60,3 +60,9 @@ test('털은 화면의 투명도를 건드리지 않는다 (웹페이지 바탕�
  const code=readFileSync(root+'src/cat/hodu.ts','utf8');
  assert.match(code,/blendSrcAlpha=T\.ZeroFactor;down\.blendDstAlpha=T\.OneFactor/);
 });
+test('보던 배율과 다가간 정도를 두었다가 그대로 돌아온다',()=>{
+ for(const step of [.06,-.02,-.4]){
+  const c=new app.Closeup();c.move(step,true);run(c,4);const spot=c.spot,far=c.distance(1.54,1.6),near=c.near;
+  c.go({want:app.BESIDE,zoom:1});run(c,4);assert.ok(Math.abs(c.near-app.BESIDE)<.002);c.go(spot);run(c,4);assert.deepEqual(c.spot,spot);assert.ok(Math.abs(c.near-near)<.002&&Math.abs(c.distance(1.54,1.6)-far)<.002);
+ }
+});

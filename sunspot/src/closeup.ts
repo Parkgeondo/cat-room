@@ -27,6 +27,9 @@ export class Closeup{
  get on(){return this.want>0}
  set(on:boolean){this.want=on?Math.max(this.want,BESIDE):0}
  reset(){this.want=0;this.zoom=1}
+ /** 지금 고른 배율과 다가간 정도. go 에 주면 그리로 돌아간다 */
+ get spot(){return {want:this.want,zoom:this.zoom}}
+ go({want,zoom}:{want:number,zoom:number}){this.want=want;this.zoom=zoom}
  /** 휠과 두 손가락. 양수면 멀어진다. 방 배율을 다 쓰면 호두에게 다가가고, 멀어질 때는 거꾸로 */
  move(step:number,allowed:boolean){
   if(step>0&&this.want>0){this.want=Math.max(0,this.want-step*2.2);return}

@@ -39,20 +39,21 @@ store.open(Date.now());
 const panel=q('#panel') as HTMLDialogElement;
 let view:Awaited<ReturnType<typeof createDesk>>|undefined,lastView='',to=0,page='';
 /** 지금 떠 있는 안내가 꼭 보아야 하는 것인지와, 그 뒤에 이어서 띄울 보통 안내(그때도 맞는 말인지 함께) */
-let firm=false,later:[string|(()=>string),()=>boolean]|null=null,rest=0,said='',live:(()=>string)|null=null;
+let firm=false,later:[string|(()=>string),()=>boolean]|null=null,left=0,said='',live:(()=>string)|null=null;
 /** 안내를 잠깐 띄운다. must 는 꼭 보아야 하는 안내라 뒤에 온 것이 덮지 못한다. 떠 있는 사이 글이 달라질 수 있으면 그때의 글을 주는 함수를 넣고, 빈 글이 되면 거둔다. 뒤에 온 것은 마지막 하나만, 그때도 맞는 말이면(still) 그다음에 뜬다. 기다리는 사이 글이 달라질 수 있으면 글 대신 그때의 글을 주는 함수를 넣는다 */
 function toast(s:string|(()=>string),must:boolean|(()=>string)=false,still=()=>true){
  if(firm){later=[s,still];return}
- firm=!!must;live=typeof must==='function'?must:null;rest=must?3600:2400;q('#toast').textContent=said=typeof s==='function'?s():s;q('#toast').hidden=false;clearTimeout(to);to=window.setTimeout(fade,200)
+ firm=!!must;live=typeof must==='function'?must:null;left=must?3600:2400;q('#toast').textContent=said=typeof s==='function'?s():s;q('#toast').hidden=false;clearTimeout(to);to=window.setTimeout(fade,200)
 }
 /** 기다리는 사이 한 번이라도 맞지 않게 된 안내는, 나중에 다시 맞게 되어도 다른 일의 것이므로 버린다. 다른 창의 알림을 들을 때마다도 살핀다 */
 function weed(){if(later&&!later[1]())later=null}
+/** 떠 있는 안내의 글을 지금에 맞춘다. 알릴 것이 없어졌으면 바로 거두게 한다 */
+function sync(){if(live){const s=live();if(!s)left=0;else if(s!==said)q('#toast').textContent=said=s}}
 /** 0.2초마다 남은 시간을 줄이다가, 다 보인 안내를 거두고 다음 것을 띄운다. 꼭 보아야 하는 안내는 가려진 동안의 시간을 치지 않는다 */
 function fade(){
- weed();
- if(live){const s=live();if(!s)rest=0;else if(s!==said)q('#toast').textContent=said=s}
- if(!firm||!covered()&&!(telling&&away()&&!met))rest-=200;if(rest>0){to=window.setTimeout(fade,200);return}
- q('#toast').hidden=true;live=null;
+ weed();sync();
+ if(!firm||!covered()&&!(telling&&away()&&!met))left-=200;if(left>0){to=window.setTimeout(fade,200);return}
+ q('#toast').hidden=true;live=null;read();
  // 기다리던 안내도 볼 수 있을 때까지 미룬다. 판 뒤에서 떴다가 사라지면 보지 못한다
  if(later&&covered()){to=window.setTimeout(fade,200);return}
  firm=false;news();moved();if(later&&!firm){const [s,still]=later;later=null;if(still())toast(s)}
@@ -64,14 +65,15 @@ function button(sel:string,label:string,image:string){
  b.querySelector('span')!.textContent=label;b.querySelector('i')!.innerHTML=icon(image)
 }
 /** 아직 보지 못한 끝남: 함께한 분과 받은 코인, 마지막에 끝난 것이 쉬는 시간인지. 여러 번 끝났으면 모아서 한 번에 알린다 */
-type Ends={min:number,coins:number,rest:boolean};
-/** telling 은 지금 그것을 알리고 있는지, met 는 알리는 사이 화면을 눌렀는지 */
-let ends:Ends|null=null,telling=false,met=false;
-const words=(e:Ends|null)=>!e?'':(e.min?spell(e.min)+' 동안 함께했어요'+(e.coins?'. 코인 '+e.coins+'개를 받았어요':''):'')+(e.rest?e.min?'. 쉬는 시간도 끝났어요':'쉬는 시간이 끝났어요':'');
-/** 끝났다고 알린다. 볼 수 없으면 두었다가 알리고, 다른 프로그램을 쓰는 동안에는 거두지 않는다. 다 알렸으면 다른 창에서 또 알리지 않게 한다 */
+type Ends={id:number,min:number,coins:number,rest:boolean};
+/** telling 은 지금 그것을 알리고 있는지, met 는 알리는 사이 화면을 눌렀는지, known 은 이 창이나 다른 창에서 이미 다 보인 것 */
+let ends:Ends[]=[],telling=false,met=false;const known=new Set<number>();
+const words=(l:Ends[])=>{const all=(k:'min'|'coins')=>l.reduce((n,e)=>n+e[k],0),min=all('min'),coins=all('coins');return (min&&l.some(e=>e.rest)&&!l.at(-1)!.rest?'쉬는 시간이 끝났고, ':'')+(min?spell(min)+' 동안 함께했어요'+(coins?'. 코인 '+coins+'개를 받았어요':''):'')+(l.at(-1)?.rest?min?'. 쉬는 시간도 끝났어요':'쉬는 시간이 끝났어요':'')};
+/** 다 알렸다. 다른 창에서는 여기에 보인 것만 거두게 한다 */
+function read(){if(!telling)return;telling=false;const ids=ends.map(e=>e.id);for(const id of ids)known.add(id);if(ids.length)line?.postMessage(ids);ends=[]}
+/** 끝났다고 알린다. 볼 수 없으면 두었다가 알리고, 다른 프로그램을 쓰는 동안에는 거두지 않는다 */
 function news(){
- if(firm)return;if(telling){telling=false;if(ends)line?.postMessage('told');ends=null}
- if(covered()||!ends)return;telling=true;met=false;toast(words(ends),()=>words(ends))
+ if(firm||covered()||!ends.length)return;telling=true;met=false;toast(words(ends),()=>words(ends))
 }
 /** 밀려났다고 지금 알리고 있는 물건과 그 밀림(store.bumped 의 것). boxed 는 밀려난 뒤로 다시 놓인 적 없이 아직 서랍에 있는 것. 알리는 사이에 다시 놓았다가 또 밀렸으면 다른 밀림이라 따로 알린다 */
 let told:[string,object][]=[];
@@ -132,27 +134,28 @@ function post(head:string,body:string){
 }
 /** 이 창을 보고 있지 않은지. 창이 보이더라도 다른 프로그램을 쓰고 있을 수 있다 */
 const away=()=>document.hidden||!document.hasFocus();
-/** 이 앱의 다른 창과 주고받는 말. up 은 창 밖 알림을 띄웠다, back 은 사용자가 이 앱을 보고 있다, told 는 끝났다는 안내를 다 보였다 */
+/** 이 앱의 다른 창과 주고받는 말. up 은 창 밖 알림을 띄웠다, back 은 사용자가 이 앱을 보고 있다, 숫자들은 끝났다는 안내를 다 보인 집중과 쉬는 시간의 id 다 */
 const line='BroadcastChannel' in window?new BroadcastChannel('sunspot'):undefined;
 /** 돌아왔으면 창 밖 알림을 거둔다. 다른 창이 띄운 것도 거두게 한다 */
 const drop=()=>{popup?.close();popup=undefined},clear=()=>{if(!away()){drop();line?.postMessage('back')}};
-if(line)line.onmessage=({data})=>{if(data==='back')drop();else if(data==='told')ends=null;else if(!away())line.postMessage('back')};
+if(line)line.onmessage=({data})=>{if(data==='back')drop();else if(Array.isArray(data)){for(const id of data)known.add(id);ends=ends.filter(e=>!known.has(e.id));if(telling){sync();if(!ends.length){clearTimeout(to);fade()}}}else if(!away())line.postMessage('back')};
 document.addEventListener('pointerdown',()=>{met=true},true);
 document.addEventListener('visibilitychange',clear);window.addEventListener('focus',clear);
 /** 여러 창을 열어 두었으면 한 창만 한다 */
 const mine=(key:string,id:number)=>claim(key,id,navigator.locks,()=>localStorage);
-async function knock(head:string,body:string,id:number){if(notify.heed()&&allows()&&away()&&await mine(toldKey,id)&&away()){popup=post(head,body);line?.postMessage('up')}}
+async function knock(head:string,body:string,id:number){if(notify.heed()&&allows()&&away()&&await mine(toldKey,id)&&notify.heed()&&allows()&&away()&&!known.has(id)){popup=post(head,body);line?.postMessage('up')}}
 /** 하던 집중이나 쉬는 시간이 막 끝났으면 소리와 창 밖 알림, 안내로 알린다 */
 function ended(){
  const e=watch.look(timer,Date.now());if(!e||e.kind==='demo')return;
- const rest=e.kind==='break',did=store.book.log.find(f=>f.id===e.id),one:Ends={min:rest?0:did?.min??timer.minutes,coins:rest?0:did?.coins??0,rest};
- ends={min:(ends?.min??0)+one.min,coins:(ends?.coins??0)+one.coins,rest};
- const head=rest?'쉬는 시간이 끝났어요':'집중이 끝났어요',body=rest?'고양이가 기다리고 있어요':words(one);
- if(e.late)return;
+ const rest=e.kind==='break',did=store.book.log.find(f=>f.id===e.id),one:Ends={id:e.id,min:rest?0:did?.min??timer.minutes,coins:rest?0:did?.coins??0,rest};
+ // 알리는 사이에 또 끝났으면 늘어난 글을 처음부터 다시 보인다
+ if(!known.has(e.id)){ends.push(one);if(telling){left=3600;met=false}}
+ const head=rest?'쉬는 시간이 끝났어요':'집중이 끝났어요',body=rest?'고양이가 기다리고 있어요':words([one]);
+ if(e.late||known.has(e.id))return;
  void toll(e.kind,e.id);navigator.vibrate?.([180,120,180]);void knock(head,body,e.id);
 }
-/** 알림을 켜는 일이 끝나기를 기다리는 중인지와, 단추 아래에 적을 답 */
-let asked=false,answer='';
+/** 알림을 켜는 일이 끝나기를 기다리는 중인지와, 단추 아래에 적을 답, 켜지 못한 까닭을 아직 보지 못했는지. 기다리는 사이 그 창을 닫았으면 다음에 열 때 보인다 */
+let asked=false,answer='',unread=false;
 /** 알림을 켜거나 끈다. 켤 때 한 번 띄워 보아, 이 브라우저에서 정말 되는지 확인한다 */
 async function bell(want:boolean){
  if(asked)return;asked=true;answer='';switches();
@@ -164,7 +167,7 @@ async function bell(want:boolean){
    :ok==='denied'?'브라우저가 이 페이지의 알림을 막아 두었어요. 주소창 옆의 사이트 설정에서 알림을 허용한 뒤 다시 켜 주세요'
    :'알림을 켜려면 브라우저가 물을 때 허용을 골라 주세요'
  }
- notify.set(want);asked=false;switches()
+ unread=!want&&!!answer&&!(panel.open&&document.querySelector('#options .switch'));notify.set(want);asked=false;switches()
 }
 /** 알림 단추가 보이면 지금에 맞춘다 */
 function switches(){
@@ -175,7 +178,7 @@ function switches(){
 function bells(){
  const o=q('#options');if(!('Notification' in window)){add(o,'p','끝나면 소리로 알려 드려요. 화면을 켜 두세요');return}
  const b=add(o,'button','','switch'),d=add(b,'span','다른 창을 보고 있어도 알리기');add(d,'small','집중과 쉬는 시간이 끝나면 화면 구석에 알림을 띄워요');add(b,'i');b.setAttribute('role','switch');
- add(o,'p','','answer').setAttribute('role','status');if(!asked)answer='';notify.heed();switches();b.onclick=()=>{void bell(!(notify.on&&allows()))}
+ add(o,'p','','answer').setAttribute('role','status');if(!asked){if(!unread)answer='';unread=false}notify.heed();switches();b.onclick=()=>{void bell(!(notify.on&&allows()))}
 }
 /** 목록을 다시 그려도 짚고 있던 단추를 그대로 짚는다. 단추는 차례가 아니라 하는 일(data-key)로 찾고, 그 일이 없어졌으면 눌러도 장부가 바뀌지 않는 단추(data-safe)로 옮긴다. reveal 이 아니면 그 단추가 보이게 넘기지 않고 읽던 곳에 둔다 */
 function hold(o:HTMLElement,draw:()=>void,safe=()=>o.querySelector<HTMLButtonElement>('[data-safe]'),reveal=true){
@@ -334,12 +337,14 @@ function choose(slot:string){
 q('#shop').onclick=()=>{if(drawn)leave();else if(view?.drawer&&!placing)enter();else shop()};
 
 // ---- 고양이 꾸미기 ----
-const saved=()=>{try{return parse(localStorage.getItem(lookKey))}catch{return parse(null)}};
-let look:Look=saved(),dressing=false,went=false;
+let wrote:string|null=null,look:Look=parse(null),dressing=false;
+/** 지금의 모습. 저장된 것이 그사이 바뀌었으면 그것을 따르고, 저장하지 못하는 브라우저에서는 이 창에서 고른 것이 남는다 */
+const fresh=()=>{try{const s=localStorage.getItem(lookKey);if(s!==wrote){wrote=s;look=parse(s)}}catch{}return look};
+fresh();
 /** 고른 모습을 바로 입히고 적어 둔다 */
 function wear(l:Look,keep=true){
  look=l;view?.wear(l);if(dressing)rack();
- if(keep)try{localStorage.setItem(lookKey,write(l))}catch{toast('고른 모습을 저장하지 못했어요. 다시 열면 처음 모습으로 돌아가요')}
+ if(keep)try{const s=write(l);localStorage.setItem(lookKey,s);wrote=s}catch{toast('고른 모습을 저장하지 못했어요. 다시 열면 처음 모습으로 돌아가요')}
 }
 /** 고를 것을 늘어놓는다 */
 function rack(){
@@ -348,14 +353,16 @@ function rack(){
    const g=add(o,'div','','rack'+(swatch?' coats':''));g.setAttribute('role','group');g.setAttribute('aria-label',title);add(g,'b',title);const s=add(g,'div');
    for(const {id,name} of list){const b=add(s,'button');b.dataset.key=id;b.setAttribute('aria-pressed',String(id===now));if(swatch)add(b,'i','',id);add(b,'span',name);b.onclick=()=>pick(id)}
   };
-  row('털',COATS,look.coat,id=>wear({...look,coat:id as Look['coat']}),true);row('체형',BUILDS,look.build,id=>wear({...look,build:id as Look['build']}))
+  row('털',COATS,look.coat,id=>wear({...fresh(),coat:id as Look['coat']}),true);row('체형',BUILDS,look.build,id=>wear({...fresh(),build:id as Look['build']}))
  },()=>q('#dressed') as HTMLButtonElement)
 }
+/** 꾸미는 판이 가리는 만큼 고양이를 위로 비켜 보이게 한다 */
+const shade=()=>{if(dressing)view?.cover(1-q('#dressing').getBoundingClientRect().top/innerHeight)};
 /** 꾸미기를 열고 닫는다. 여는 동안에는 고양이 곁으로 다가가고, 닫으면 있던 자리로 돌아온다 */
 function dress(open:boolean){
- if(open===dressing)return;dressing=open;view?.pose(open);document.body.classList.toggle('dressing',open);q('#dressing').hidden=!open;
- if(open){went=!document.body.classList.contains('near');if(went)view?.approach();rack();q('#dressed').focus({preventScroll:true})}
- else{if(went&&document.body.classList.contains('near'))view?.approach();q('#dress').focus({preventScroll:true})}
+ if(open===dressing)return;dressing=open;document.body.classList.toggle('dressing',open);q('#dressing').hidden=!open;
+ if(open){rack();shade();q('#dressed').focus({preventScroll:true})}else q('#dress').focus({preventScroll:true})
+ view?.pose(open)
 }
 q('#dress').onclick=()=>dress(true);q('#dressed').onclick=()=>dress(false);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&dressing&&!panel.open)dress(false)});
@@ -492,12 +499,15 @@ let tolling=0,peal:(()=>void)|undefined;
 async function toll(kind:'focus'|'break',id:number){
  heed();if(muted)return;
  try{
-  const a=wake();tolling=a.currentTime+5;await Promise.race([a.resume(),new Promise(r=>setTimeout(r,1500))]);heed();
+  // 이 창이 맡을지 정해지기 전에 소리를 재우면 종이 다음에 깨어날 때 울린다
+  const a=wake();tolling=Infinity;const rouse=()=>Promise.race([a.resume(),new Promise(r=>setTimeout(r,1500))]);await rouse();heed();
   // 소리를 낼 수 있는 창만 맡는다. 한 번도 누르지 않은 창은 소리를 낼 수 없으므로 다른 창에 맡긴다
-  if(a.state!=='running'||muted||!await mine(rangKey,id))return;heed();if(muted)return;
+  if(a.state!=='running'||muted||!await mine(rangKey,id)){tolling=0;return}
+  // 정해지는 사이 껐다 켰으면 소리가 자고 있다. 깨우지 못하면 종이 나중에 울리지 않게 그만둔다
+  await rouse();heed();if(a.state!=='running'||muted||known.has(id)){tolling=0;return}
   const {long,stop}=chime(a,master!,kind),cry=setTimeout(()=>{if(kind==='focus'&&!muted&&voice?.has('meow'))voice.play('meow')},long*1000-500);
   tolling=a.currentTime+long+1;peal=()=>{clearTimeout(cry);stop();tolling=0;peal=undefined};
- }catch{}
+ }catch{tolling=0}
 }
 /** 다른 창에서 소리를 껐으면 이 창도 끄고, 켰으면 이 창에서도 종과 호두의 소리를 다시 낸다. 창가 소리는 켠 창에서만 난다 */
 function heed(){const was=quiet.on;if(quiet.heed()===was)return;if(quiet.on)void listen(false,false);else{muted=false;measure(level)}}
@@ -539,7 +549,7 @@ declare function failed(why:string):void;
 const stage=(done:number,say?:string,slow?:number)=>{ready(done,say,slow);return new Promise<void>(r=>setTimeout(r,30))};
 async function init(){
  // 장면을 불러오는 동안 다른 창에서 바뀐 것도 놓치지 않는다
- window.addEventListener('storage',e=>{if(e.key===lookKey)wear(parse(e.newValue),false);store.heard(e.key,e.newValue);weed();refresh()});
+ window.addEventListener('storage',e=>{if(e.key===lookKey)wear(fresh(),false);store.heard(e.key,e.newValue);weed();refresh()});
  await stage(.84,'고양이를 깨우고 있어요',7);
  const bytes=Uint8Array.from(atob(take('model')!),c=>c.charCodeAt(0));
  view=await createDesk(q('#room') as HTMLCanvasElement,bytes.buffer,on=>{
@@ -548,9 +558,9 @@ async function init(){
  },tell,choose,stage,ears,{
   pick(id){if(held)pickUp(held);else if(id)pickUp(id)},swipe:flip,
   tags(list,shown){const o=q('#tags');o.classList.toggle('shown',!!shown);if(list.length)for(const b of o.children as HTMLCollectionOf<HTMLElement>){const t=list.find(t=>t.id===b.dataset.id);b.hidden=!t;if(t)b.style.translate=t.x+'px '+t.y+'px'}}
- },look);void unpack().catch(()=>{});
+ },look);view.wear(look);void unpack().catch(()=>{});
  try{const old=localStorage.getItem(photoKey);if(old)view.setPhoto(old)}catch{}
- window.addEventListener('resize',()=>{if(placing)again();if(drawn){held='';view?.drawer?.hold('');counter()}});
+ window.addEventListener('resize',()=>{if(placing)again();if(drawn){held='';view?.drawer?.hold('');counter()}shade()});
  // 다 열리기 전에는 뒤에 있는 단추를 누를 수 없다
  lastView='';update();q('#loading').hidden=true;q('footer').hidden=false;for(const e of ['header','main'])q(e).inert=false;
  window.addEventListener('pagehide',()=>store.leave(Date.now()));
