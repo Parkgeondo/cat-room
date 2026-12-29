@@ -10,6 +10,7 @@ import {Store} from './store';
 import {Awake} from './awake';
 import {carried,dawn,first,spell,sums,week} from './diary';
 import {chime,claim,Flag,shown,Watch} from './bell';
+import {dial} from './dial';
 import {BUILDS,COATS,lookKey,parse,write,type Look} from './cat/looks';
 const q=(sel:string)=>document.querySelector<HTMLElement>(sel)!;
 const paths:Record<string,string>={
@@ -17,7 +18,7 @@ const paths:Record<string,string>={
  close:'M6 6l12 12M18 6 6 18',expand:'M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6',
  mute:'M10 4 5 9H2v6h3l5 5zM16 9l6 6M16 15l6-6',
  music:'M10 4 5 9H2v6h3l5 5zM15 8q4 4 0 8M18 4q8 8 0 16',
- down:'M5 9l7 7 7-7',help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 2.8Q12 12.2 12 14M12 17h.1',
+ down:'M5 9l7 7 7-7',plus:'M12 5v14M5 12h14',swap:'M4 8h15l-4-4M20 16H5l4 4',check:'M5 12.5l4.5 4.5L19 7.5',
  cat:'M3 11 3 4l5 3q4-1 8 0l5-3v7q3 10-9 10T3 11M8 12v1M16 12v1M11 16h2',
  near:'M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M7 12V8l3 2h4l3-2v4q0 5-5 5t-5-5',
  dress:'M12 20.5q-4.6 0-4.6-3 0-2 2-3.6 1.3-1.4 2.6-1.4t2.6 1.4q2 1.6 2 3.6 0 3-4.6 3M4.2 11.4a1.7 2.2 0 1 0 3.4 0 1.7 2.2 0 1 0-3.4 0M8.1 6.6a1.7 2.3 0 1 0 3.4 0 1.7 2.3 0 1 0-3.4 0M12.8 6.6a1.7 2.3 0 1 0 3.4 0 1.7 2.3 0 1 0-3.4 0M16.6 11.4a1.7 2.2 0 1 0 3.4 0 1.7 2.2 0 1 0-3.4 0',
@@ -161,14 +162,18 @@ async function bell(want:boolean){
  if(asked)return;asked=true;answer='';switches();
  if(want){
   const ok=await Notification.requestPermission().catch(()=>'denied'),n=ok==='granted'?post(title.split(/ [|—] /)[0],'끝나면 이렇게 알려 드릴게요'):undefined,came=n&&await shown(n);want=!!n&&came!==false;
-  answer=want?'방금 시험 삼아 하나 띄웠어요. 보이지 않으면 컴퓨터의 알림 설정이나 방해 금지를 살펴봐 주세요'
+  answer=want?'방금 시험 삼아 하나 띄웠어요. 보이지 않으면 기기의 알림 설정이나 방해 금지를 살펴봐 주세요'
    :n?'컴퓨터가 알림을 띄우지 못했어요. 컴퓨터의 알림 설정에서 이 브라우저를 허용한 뒤 다시 켜 주세요'
    :ok==='granted'?'이 브라우저에서는 창 밖 알림을 띄울 수 없어요. 화면을 켜 두면 소리로 알려 드려요'
    :ok==='denied'?'브라우저가 이 페이지의 알림을 막아 두었어요. 주소창 옆의 사이트 설정에서 알림을 허용한 뒤 다시 켜 주세요'
    :'알림을 켜려면 브라우저가 물을 때 허용을 골라 주세요'
  }
- unread=!want&&!!answer&&!(panel.open&&document.querySelector('#options .switch'));notify.set(want);asked=false;switches()
+ const seen=panel.open&&!!document.querySelector('#options .switch'),said=answer;
+ // 켰으면 할 일이 없으므로 창으로만 알리고, 켜지 못했으면 고치러 다녀올 수 있게 단추 아래에도 남긴다
+ if(want)answer='';unread=!want&&!!answer&&!seen;notify.set(want);asked=false;switches();if(said&&seen)notice(want?'알림을 켰어요':'알림을 켜지 못했어요',said)
 }
+/** 열려 있는 창 위에 한 가지를 알리는 작은 창을 띄운다 */
+function notice(head:string,body:string){q('#notice h2').textContent=head;q('#notice p').textContent=body;const n=q('#notice') as HTMLDialogElement;if(!n.open)n.showModal()}
 /** 알림 단추가 보이면 지금에 맞춘다 */
 function switches(){
  const b=document.querySelector('#options .switch');if(!b)return;
@@ -200,8 +205,18 @@ function dialog(title:string,description:string,items:[string,string,boolean,((w
  }
  const p=document.createElement('p');p.textContent=description;o.append(p);panel.showModal()
 }
-q('#close').onclick=()=>panel.close();
-q('#choose').onclick=()=>dialog('집중 시간',LEAST+'분 이상 집중하면 1분에 코인 1개를 받아요. 끝까지 함께하면 '+BONUS+'개를 더 받아요.',[15,25,50].map(m=>[m+'분','',timer.minutes===m,was=>turn(()=>{if(timer.phase==='ready'){timer.minutes=m;timer.reset()}},was)]));
+q('#close').onclick=()=>panel.close();q('#noticed').onclick=()=>(q('#notice') as HTMLDialogElement).close();
+/** 집중 시간을 다이얼로 고른다. 자주 쓰는 시간은 단추를 누르면 다이얼이 그리로 간다 */
+q('#choose').onclick=()=>{
+ page='';const was=store.look,o=q('#options');let m=timer.minutes;q('h2').textContent='집중 시간';o.replaceChildren();
+ const d=dial(m,show);o.append(d.el);
+ const quick=add(o,'div','','quick'),picks=[15,25,50].map(v=>{const b=add(quick,'button',v+'분');b.onclick=()=>{d.set(v);show(v)};return [v,b] as const});
+ const main=add(o,'button','','main');
+ // 이 창을 띄워 둔 사이 다른 창에서 집중을 시작하거나 마쳤을 수 있다
+ main.onclick=()=>{panel.close();turn(()=>{if(timer.phase==='ready'){timer.minutes=m;timer.reset()}},was)};
+ function show(v:number){m=v;for(const [n,b] of picks)b.setAttribute('aria-pressed',String(n===v));main.textContent=v+'분으로 정하기'}
+ show(m);add(o,'p',LEAST+'분 이상 집중하면 1분에 코인 1개를 받아요. 끝까지 함께하면 '+BONUS+'개를 더 받아요.');panel.showModal();o.scrollTop=0
+};
 q('#choose').addEventListener('click',bells);
 q('#today').onclick=()=>{if(placing||drawn)return;back=0;chosen=dawn(Date.now());diary()};
 q('#mode').onclick=()=>{
@@ -225,7 +240,6 @@ q('#short').onclick=()=>{
  }
  turn(now=>{if(timer.phase==='ready')timer.start('demo',now);else timer.reset()})
 };
-q('#info').onclick=()=>dialog('내 곁의 고양이와 보내는 시간','고양이 몸 어디든 누른 채 문지르면 쓰다듬을 수 있어요. 배를 보이고 누웠을 때 배를 만지면 앞발로 잡고 뒷발로 차요. 집중하면 코인을 받고, 가게에서 데려온 물건을 책상에 놓을 수 있어요. 쉬는 동안에는 고양이가 마음대로 돌아다녀요. 드래그로 시선을 바꿔 보세요. 휠이나 두 손가락, 위쪽의 고양이 단추로 고양이에게 다가가면 고양이를 따라다녀요. '+(VISITS?'20초 체험은 선택한 방문을 보여 줘요. 둘이서만 모드에서는 친구가 찾아와요. 실제 온라인 연결은 없어요. ':'')+'사진은 기기에 저장됩니다.',[['카메라 원위치','',false,()=>view?.resetCamera()]]);
 q('#near').onclick=()=>{if(view&&!view.approach())toast('고양이가 놀러 나가 있어요')};
 q('#expand').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{toast('이 브라우저에서는 전체 화면을 지원하지 않아요')}};
 q('#photo').onclick=()=>{if(!view)return;const a=document.createElement('a');a.download='내-곁의-고양이-'+Date.now()+'.jpg';a.href=view.photo();a.click();toast('지금 모습을 사진으로 담았어요');
@@ -246,7 +260,7 @@ function shop(){
  for(const w of [...wares,...olds]){
   const mine=store.book.has(w.id),b=add(o,'button','','ware'+(mine||store.book.coins>=w.price?'':' far'));b.dataset.key=w.id;picture(b,w.id);
   const d=add(b,'div',w.name);add(d,'small',w.about);
-  add(b,'em',mine?(slots.find(s=>s.id===mine.slot)?.name??'서랍 안'):w.price+'코인');b.onclick=()=>detail(w.id)
+  add(b,'em',mine?(mine.slot?'배치된 물건':'구매 완료'):w.price+'코인');b.onclick=()=>detail(w.id)
  }
  if(!panel.open)panel.showModal();q('#options').scrollTop=0
 }
@@ -303,24 +317,23 @@ const open=(id:string,seen=view?.seen()??[])=>slots.filter(s=>store.book.fits(id
 let drew:Record<string,string|null>={},grasp=drew;
 /** 자리를 고르거나 목록을 여닫은 횟수. 그 뒤에 늘었으면 앞의 안내는 띄우지 않는다 */
 let picks=0;
-/** 자리 고르기를 연다. 빈 이름이면 닫는다 */
+/** 자리마다 표시를 붙일 화면의 자리 */
+let marks:{id:string,x:number,y:number}[]=[];
+function pin(){for(const b of q('#spots').children as HTMLCollectionOf<HTMLElement>){const t=marks.find(t=>t.id===b.dataset.id);if(t)b.style.translate=t.x+'px '+t.y+'px'}}
+/** 자리 고르기를 연다. 책상 전체를 보이고 놓을 수 있는 자리마다 표시를 붙인다. 빈 이름이면 닫는다 */
 function place(id:string){
  const was=placing;if(id!==placing)picks++;placing=id;drew=store.book.seats;document.body.classList.toggle('placing',!!id);q('#placing').hidden=!id;
  // 짚고 있던 단추는 앞의 화면과 함께 사라졌다
  if(!id){view?.offer(null);if(was)q('#shop').focus({preventScroll:true});return}
- const at=store.book.has(id)?.slot??'',seen=view?.seen()??[],list=open(id,seen),o=q('#spots');
+ const at=store.book.has(id)?.slot??'',list=open(id,slots.map(s=>s.id)),o=q('#spots');
  q('#where').textContent=thing(id)!.name+', 어디에 둘까요?';o.replaceChildren();
  for(const s of list){
   // 그 자리의 물건이나 이 물건의 자리가 바뀌면 눌렀을 때 하는 일도 달라지므로, 하는 일(key)에 함께 적는다
-  const other=store.book.at(s.id),b=add(o,'button',s.name);b.dataset.key=[s.id,other?.id??'',at].join('/');b.setAttribute('aria-pressed',String(s.id===at));
-  if(other&&other.id!==id)add(b,'small',thing(other.id)!.name+' 있음');else if(!seen.includes(s.id))add(b,'small','화면 밖');
-  b.onclick=()=>choose(s.id)
+  const other=store.book.at(s.id),mine=s.id===at,b=add(o,'button','',other&&!mine?'taken':'');b.dataset.key=[s.id,other?.id??'',at].join('/');b.dataset.id=s.id;b.setAttribute('aria-pressed',String(mine));
+  b.setAttribute('aria-label',s.name+(mine?', 지금 자리':other?', '+thing(other.id)!.name+' 있음':', 빈자리'));
+  add(b,'i').innerHTML=icon(mine?'check':other?'swap':'plus');add(b,'span',s.name);b.onclick=()=>choose(s.id)
  }
- // 세로 화면에서 앞쪽 자리를 고르면 판이 위로 비켜 준다
- q('#placing').classList.toggle('up',['tea','specs','note'].includes(at));
- view?.offer(list.map(s=>s.id),at,was===id);if(!was)q('#placed').focus({preventScroll:true});
- // 단추가 한 줄로 밀리는 낮은 화면에서도 고른 자리가 보이게 한다
- const row=o.querySelector<HTMLElement>('[aria-pressed=true]');if(row)o.scrollLeft=row.offsetLeft-o.offsetLeft-(o.clientWidth-row.offsetWidth)/2
+ pin();view?.offer(list.map(s=>s.id),at,was===id);if(!was)q('#placed').focus({preventScroll:true})
 }
 /** 고르던 단추를 그대로 짚은 채 자리 목록을 다시 그린다 */
 function again(){hold(q('#spots'),()=>place(store.book.has(placing)?placing:''),()=>q('#placed') as HTMLButtonElement)}
@@ -407,7 +420,7 @@ function counter(){
  if(view?.drawer?.stock(outside())===false){stuck(new Error('서랍의 물건을 만들지 못했어요'));return}if(view?.drawer)sheet=view.drawer.page;const book=store.book,o=q('#tags');
  if(!o.children.length)for(const {id} of [...wares,...olds]){const b=add(o,'button');b.dataset.id=id;b.onclick=()=>pickUp(id)}
  for(const b of o.children as HTMLCollectionOf<HTMLElement>){
-  const id=b.dataset.id!,w=thing(id)!,mine=book.has(id),short=w.price-book.coins+book.debt,text=mine?(mine.slot?'책상 위':'넣어 둔 것'):w.price+'코인';
+  const id=b.dataset.id!,w=thing(id)!,mine=book.has(id),short=w.price-book.coins+book.debt,text=mine?(mine.slot?'배치된 물건':'구매 완료'):w.price+'코인';
   if(b.textContent!==text)b.textContent=text;b.className=mine?(mine.slot?'mine away':'mine'):short>0?'far':'';b.setAttribute('aria-pressed',String(id===held));
   b.setAttribute('aria-label',w.name+', '+text);
  }
@@ -415,12 +428,12 @@ function counter(){
  const say=(sel:string,text:string)=>{if(q(sel).textContent!==text)q(sel).textContent=text};
  const where=mine&&slots.find(s=>s.id===mine.slot)?.name;
  say('#name',w?w.name:'내 곁의 고양이 가게 '+(sheet+1)+'/'+SETS.length);
- say('#about',w?w.about+(where?'. 지금 있는 곳은 '+where:mine&&!w.home?'. '+date(mine.got)+'에 데려왔어요':''):book.debt?'먼저 쓴 '+book.debt+'코인을 채우는 중이에요':SETS[sheet].some(id=>book.has(id)?.slot)?'색이 빠진 물건은 지금 책상 위에 있어요':'물건을 누르면 꺼내서 볼 수 있어요');
+ say('#about',w?w.about+(where?'. 지금 있는 곳은 '+where:mine&&!w.home?'. '+date(mine.got)+'에 데려왔어요':''):book.debt?'먼저 쓴 '+book.debt+'코인을 채우는 중이에요':SETS[sheet].some(id=>book.has(id)?.slot)?'색이 빠진 물건은 이미 배치했어요':'물건을 누르면 꺼내서 볼 수 있어요');
  // 짚고 있던 단추가 하는 일이 바뀌거나 사라지면, 눌러도 장부가 바뀌지 않는 단추로 옮긴다
  const at=document.activeElement,stow=q('#stow'),does=!w?'':mine?(mine.slot?'move':'fetch'):'buy',kept=main.dataset.key===held+does;main.dataset.key=held+does;
  main.hidden=!w;main.disabled=!!w&&!mine&&short>0;
  say('#take',!w?'':mine?(mine.slot?'자리 옮기기':'책상에 놓기'):short>0?short+'코인 더 모으면 데려올 수 있어요':w.price+'코인으로 데려오기');
- say('#leave',w?(mine?.slot?'뒤로':'도로 넣기'):'서랍 닫기');q('#leave').dataset.key=w?'back':'shut';q('#list').hidden=q('#next').hidden=!!w;
+ say('#leave',w?(mine?.slot?'뒤로':'도로 넣기'):'서랍 닫기');q('#leave').dataset.key=w?'back':'shut';q('#next').hidden=!!w;
  stow.hidden=!mine?.slot;if(at===main&&(!kept||main.disabled)||at===stow&&stow.hidden)q('#leave').focus({preventScroll:true})
 }
 /** 서랍을 닫았다가 다음(1)이나 앞(-1) 세트로 다시 연다. 끝에서는 처음으로 돌아간다 */
@@ -449,7 +462,7 @@ q('#take').onclick=()=>{
 };
 q('#stow').onclick=()=>{const id=held;note(b=>b.put(id,null));refresh();stowed(id);view?.drawer?.hold(id)};
 q('#leave').onclick=()=>{if(held)pickUp(held);else leave()};
-q('#list').onclick=shop;q('#next').onclick=()=>flip(1);
+q('#next').onclick=()=>flip(1);
 document.addEventListener('keydown',e=>{if(drawn&&(e.key==='ArrowRight'||e.key==='ArrowLeft'))flip(e.key==='ArrowRight'?1:-1);if(e.key==='Escape'&&drawn&&!panel.open){if(held)pickUp(held);else leave()}});
 q('#placed').onclick=()=>place('');
 q('#keep').onclick=()=>{const id=placing;note(b=>b.put(id,null));refresh();place('');stowed(id,'서랍에 넣어 두었어요. 가게에서 다시 꺼낼 수 있어요')};
@@ -572,6 +585,7 @@ async function init(){
   document.body.classList.toggle('near',on);b.setAttribute('aria-pressed',String(on));b.title=s;b.setAttribute('aria-label',s)
  },tell,slot=>choose(slot,grasp),stage,ears,{
   pick(id){if(held)pickUp(held);else if(id)pickUp(id)},swipe:flip,
+  spots(list){marks=list;pin()},
   tags(list,shown){const o=q('#tags');o.classList.toggle('shown',!!shown);if(list.length)for(const b of o.children as HTMLCollectionOf<HTMLElement>){const t=list.find(t=>t.id===b.dataset.id);b.hidden=!t;if(t)b.style.translate=t.x+'px '+t.y+'px'}}
  },look);view.wear(look);void unpack().catch(()=>{});
  try{const old=localStorage.getItem(photoKey);if(old)view.setPhoto(old)}catch{}

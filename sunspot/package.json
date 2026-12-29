@@ -8,7 +8,7 @@
     "acts": "node studio/acts/serve.mjs",
     "build": "tsc --noEmit && node studio/miniature/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/desk.test.mjs tests/shop.test.mjs tests/assets.test.mjs tests/motion.test.mjs tests/roam.test.mjs tests/leaf.test.mjs tests/closeup.test.mjs tests/acts.test.mjs tests/petting.test.mjs tests/window.test.mjs tests/voice.test.mjs tests/drawer.test.mjs tests/awake.test.mjs tests/diary.test.mjs tests/looks.test.mjs"
+    "test": "node --test tests/desk.test.mjs tests/shop.test.mjs tests/assets.test.mjs tests/motion.test.mjs tests/roam.test.mjs tests/leaf.test.mjs tests/closeup.test.mjs tests/acts.test.mjs tests/petting.test.mjs tests/window.test.mjs tests/voice.test.mjs tests/drawer.test.mjs tests/awake.test.mjs tests/diary.test.mjs tests/looks.test.mjs tests/dial.test.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

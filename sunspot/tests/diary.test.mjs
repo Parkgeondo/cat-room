@@ -129,13 +129,17 @@ test('알림을 켤 때 정말 떴는지 보고, 켜지 못하면 까닭을 그 
  t.mock.timers.enable({apis:['setTimeout']});
  const make=(answer,sign)=>{
   const box=shared().box(),notify=new Flag('n',()=>box),b={setAttribute(k,v){b[k]=v}},p={setAttribute(){}},panel={open:true},w={notify,panel,window:{Notification:1},add:(_,tag)=>tag==='button'?b:p,switches:undefined,title:'가 | 나 — 다',allows:()=>answer==='granted',shown,document:{querySelector:()=>b},q:()=>p,Notification:{requestPermission:async()=>answer},post(head){assert.equal(head,'가');if(sign==='none')return;const n={};setImmediate(()=>sign&&n[sign]?.());return n}};delete w.switches;
-  return {notify,b,p,panel,...piece('/** 알림을 켜는 일이 끝나기를','/** 목록을 다시 그려도',w,'{bell,bells}')}};
+  const n={open:false,shows:0,showModal(){this.open=true;this.shows++}},head={},body={};w.q=s=>({'#notice':n,'#notice h2':head,'#notice p':body})[s]??p;
+  return {notify,b,p,panel,n,head,body,...piece('/** 알림을 켜는 일이 끝나기를','/** 목록을 다시 그려도',w,'{bell,bells}')}};
  for(const [answer,sign,want,say] of [['granted','onshow',true,/시험 삼아/],['granted','onerror',false,/컴퓨터의 알림 설정/],['granted','none',false,/띄울 수 없어요/],['denied','',false,/막아 두었어요/],['default','',false,/허용을 골라/]]){
-  const m=make(answer,sign),done=m.bell(true);assert.equal(m.b['aria-busy'],'true');void m.bell(true);await done;assert.equal(m.notify.on,want,answer+sign);assert.match(m.p.textContent,say);assert.equal(m.b['aria-checked'],String(want));assert.equal(m.b['aria-busy'],'false')}
+  const m=make(answer,sign),done=m.bell(true);assert.equal(m.b['aria-busy'],'true');void m.bell(true);await done;assert.equal(m.notify.on,want,answer+sign);assert.match(m.body.textContent,say);assert.equal(m.n.shows,1);assert.equal(m.head.textContent,want?'알림을 켰어요':'알림을 켜지 못했어요');
+  // 켜지 못한 까닭은 설정을 고치러 다녀올 수 있게 단추 아래에도 남는다
+  if(want)assert.equal(m.p.textContent,'');else assert.match(m.p.textContent,say);
+  assert.equal(m.b['aria-checked'],String(want));assert.equal(m.b['aria-busy'],'false')}
  // 떴는지 알려 주지 않는 브라우저에서는 켜 두고, 보이지 않으면 볼 곳을 적는다
- const m=make('granted',''),done=m.bell(true);await rest();t.mock.timers.tick(5000);await done;assert.equal(m.notify.on,true);assert.match(m.p.textContent,/보이지 않으면/);await m.bell(false);assert.equal(m.notify.on,false);assert.equal(m.p.textContent,'');
+ const m=make('granted',''),done=m.bell(true);await rest();t.mock.timers.tick(5000);await done;assert.equal(m.notify.on,true);assert.match(m.body.textContent,/보이지 않으면/);m.n.open=false;await m.bell(false);assert.equal(m.n.shows,1);assert.equal(m.notify.on,false);assert.equal(m.p.textContent,'');
  // 답을 기다리다 창을 닫았으면, 켜지 못한 까닭을 다음에 열 때 보이고 그다음에는 지운다
- const f=make('granted','onerror'),wait=f.bell(true);f.panel.open=false;await wait;f.panel.open=true;f.bells();assert.match(f.p.textContent,/컴퓨터의 알림 설정/);f.bells();assert.equal(f.p.textContent,'')
+ const f=make('granted','onerror'),wait=f.bell(true);f.panel.open=false;await wait;assert.equal(f.n.shows,0);f.panel.open=true;f.bells();assert.match(f.p.textContent,/컴퓨터의 알림 설정/);f.bells();assert.equal(f.p.textContent,'')
 });
 test('자정에 서머타임이 시작하는 곳에서도 날이 어긋나지 않고, 고른 날이 사라지면 새로 고른 날을 짚는다',()=>{
  const was=process.env.TZ;try{

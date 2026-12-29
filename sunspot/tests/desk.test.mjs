@@ -638,7 +638,7 @@ test('자리가 겹쳤다는 안내는 뒤에 온 안내가 덮지 못하고, �
 test('다 그만두지 못했다는 안내는 그 집중의 저장이 밀려 있을 때만 맞고, 다음 집중의 저장 실패로 되살아나지 않는다',()=>{
  const els={},said=[],asked=[],timer=new Timer(),store={owing:false,spell:1,book:{earned:()=>0},freed:()=>false};
  const w={q:s=>els[s]??={},timer,store,dialog:(a,b,l)=>asked.push(l),LEAST:5,turn:f=>{f(now);return true},toast:(...a)=>said.push(a)};
- piece("q('#short').onclick=","q('#info').onclick",'q,timer,store,dialog,LEAST,turn,toast','x:0',w);
+ piece("q('#short').onclick=","q('#near').onclick",'q,timer,store,dialog,LEAST,turn,toast','x:0',w);
  timer.start('focus',now,1);els['#short'].onclick();store.owing=true;asked[0][1][3]();assert.match(said[0][0],/다 그만두지 못했어요/);
  const still=said[0][2];assert.ok(still());store.freed=()=>true;assert.ok(!still());store.freed=()=>false;store.owing=false;assert.ok(!still());store.owing=true;store.spell=2;assert.ok(!still());
  // 받은 코인은 띄울 때의 장부로 알린다. 다른 창에서 먼저 그만둔 것이 합쳐졌으면 그 창의 것이다
@@ -695,7 +695,7 @@ test('자리를 고르던 사이 그 자리의 물건이 바뀌면 초점이 거
  const document={activeElement:null},make=(tag,key='')=>({dataset:{key},attrs:{},children:[],setAttribute(k,v){this.attrs[k]=v},append(b){this.children.push(b)},replaceChildren(){if(this.children.includes(document.activeElement))document.activeElement=null;this.children=[]},contains(b){return this.children.includes(b)},querySelectorAll(){return this.children},querySelector:()=>null,classList:{toggle(){}},focus(){document.activeElement=this}});
  const els={},q=s=>els[s]??=make('div'),add=(o,tag,text)=>{const b=make(tag);b.text=text;if(tag==='button')o.append(b);return b},book=new Book(),said=[];book.put('cup',null,1);book.put('glasses',null,2);
  const store={book},w={document,q,add,store,view:{seen:()=>['tea','specs','note'],offer(){}},slots:['tea','specs','note'].map(id=>({id,name:id})),thing:id=>({name:id}),toast(...a){said.push(a)},note:f=>f(book)};let late=()=>{};document.body=make('body');
- const hold=piece('function hold(','/** 시계를 고친다. was','document','hold',{document}).hold,kit=piece("const open=(id:string","q('#shop').onclick",'document,q,add,store,view,slots,thing,toast,note,hold,refresh','place,again,choose,stowed',{...w,hold,refresh:()=>{late();kit.again()}});
+ const hold=piece('function hold(','/** 시계를 고친다. was','document','hold',{document}).hold,kit=piece("const open=(id:string","q('#shop').onclick",'document,q,add,store,view,slots,thing,toast,note,hold,refresh,icon','place,again,choose,stowed',{...w,hold,icon:()=>'',refresh:()=>{late();kit.again()}});
  kit.place('cup');const at=()=>document.activeElement===q('#placed')?'placed':document.activeElement?.dataset.key.split('/')[0];
  q('#spots').children[1].focus();kit.again();assert.equal(at(),'specs');book.put('note','specs',9);kit.again();assert.equal(at(),'placed');
  q('#spots').children[2].focus();kit.choose('note');assert.equal(book.at('note').id,'cup');assert.equal(at(),'note');

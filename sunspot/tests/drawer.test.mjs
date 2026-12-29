@@ -98,9 +98,14 @@ test('닫히는 도중에 다시 열면 책상 위 물건은 처음부터 색이
 test('서랍을 짜다가 그만두게 되면 반쯤 짠 서랍을 남기지 않고, 다음에 온전히 짠다',()=>{
  const {drawer,step}=setup(),real=drawer.shadow;let left=2;drawer.shadow=(...a)=>{if(!left--)throw new Error('그림판 없음');return real(...a)};
  assert.throws(()=>drawer.show(false,[]),/그림판/);assert.ok(!drawer.open&&!drawer.pages[0]);assert.equal(drawer.group.children.filter(o=>o!==drawer.front).length,0);step(.1);
- drawer.shadow=real;drawer.show(false,[]);step(2.4);assert.deepEqual([...drawer.items.keys()].sort(),[...SETS[0]].sort());assert.ok(drawer.full);assert.equal(drawer.front.children.length,4);
+ drawer.shadow=real;drawer.show(false,[]);step(2.4);assert.deepEqual([...drawer.items.keys()].sort(),[...SETS[0]].sort());assert.ok(drawer.full);assert.equal(drawer.front.children.length,5);
  // 연 채로 화면을 돌리다가 짜지 못해도 멈추지 않는다
  left=2;drawer.shadow=(...a)=>{if(!left--)throw new Error('그림판 없음');return real(...a)};assert.throws(()=>drawer.reshape(true),/그림판/);assert.ok(!drawer.full);step(.2);drawer.shadow=real
+});
+test('책상 전체를 볼 때는 서랍을 닫은 채 책상의 앞면만 보이고, 짠 서랍이 없으면 아무것도 보이지 않는다',()=>{
+ const {drawer,step,cam}=setup();drawer.facade=true;step(.1);assert.ok(!drawer.group.visible);
+ drawer.show(false,[]);step(2.4);drawer.shut(cam);step(1.2);assert.ok(drawer.group.visible&&!drawer.moving&&!drawer.alone);step(.1);assert.ok(drawer.group.visible);
+ drawer.facade=false;step(.1);assert.ok(!drawer.group.visible)
 });
 test('키 큰 물건은 뒤 칸 앞으로 솟은 윗부분을 눌러도 고른다',()=>every([SCREENS[0],SCREENS[3]],({drawer,cam},n)=>{
  const ray=new T.Raycaster(),b=new T.Box3(),c=new T.Vector3();

@@ -49,6 +49,8 @@ export class Drawer{
  /** 책상 위에 놓여 있는 물건 */
  private out:string[]=[];
  private held='';private idle=0;
+ /** 서랍을 닫은 채 책상의 앞면과 마루만 보인다. 멀리서 책상 전체를 볼 때 쓴다 */
+ facade=false;
  private tall=false;private deep=0;private wide=0;
  private light:T.IUniform<T.Vector3[]>={value:[]};
  /** 산 물건이 날아가 놓일 자리. from 과 turn 은 카메라에서 본 자리와 방향이라, 시선이 옮겨 가는 동안에도 화면에 남는다 */
@@ -139,6 +141,8 @@ export class Drawer{
   const hole=new T.Mesh(new T.PlaneGeometry(face+.006,apron),new T.MeshBasicMaterial({color:0x120904,fog:false}));hole.position.set(0,UNDER+.004-apron/2,FRONT-.013);front.push(hole);
   // 마루: 책상 밑으로 갈수록 어둡다
   const floor=this.plank(5,.02,3.4,0,-.735,2.2,{along:'x',color:[.30,.155,.075],cut:[24,1,24],tone:p=>lerp(.10,.62,smoothstep(p.z+2.2,1.15,3))*lerp(1,.6,Math.abs(p.x)/2.5)});front.push(floor);
+  // 책상 밑의 어둠. 멀리서 보면 마루가 시작하기 전의 빈 곳이 비친다
+  const dark=new T.Mesh(new T.PlaneGeometry(5,.73),new T.MeshBasicMaterial({color:0x120904,fog:false}));dark.position.set(0,-.37,.52);front.push(dark);
   rows.forEach((row,j)=>row.forEach((id,i)=>{
    const w=W/row.length,shade=this.shadow(.118,.112,.8),cell=new V((i+.5)*w-W/2,FLOOR+.0006,-D+(j+.5)*deep);shade.position.copy(cell).add(this.p.set(.002,.0006,.004));shade.visible=false;box.add(shade);
    items.set(id,{id,cell,w,d:deep,thing:null,grown:0,shade,around:{value:this.around(1)},pale:{value:0},mid:new V(),size:.1,scale:1,held:0,spin:0,lift:new V(),foot:.04,play:.01,slip:0,slipBy:0,tip:0,tipBy:0});
@@ -269,7 +273,7 @@ export class Drawer{
  /** 한 칸. 바뀐 것이 있으면 true */
  tick(dt:number,cam:T.PerspectiveCamera,calm=false){
   // 열자마자 닫아 한 번도 움직이지 않았어도 감춘다. 서랍을 짜지 못했을 때도 그렇다
-  if(!this.want&&!this.t||!this.pages[this.n]){this.t=0;this.group.visible=false;return}
+  if(!this.want&&!this.t||!this.pages[this.n]){this.t=0;this.group.visible=this.facade&&!!this.pages[this.n];return}
   dt=Math.min(dt,.05);
   // 서랍이 빨라지고 느려지는 만큼 물건이 밀린다. 화면의 빠르기가 달라도 같게 움직이도록 잘게 나누어 센다
   for(let n=Math.max(1,Math.ceil(dt*240-.01)),h=dt/n;n>0&&h;n--){const z=this.place();this.move(h,calm);const v=(this.place()-z)/h,a=(v-this.speed)/h;this.speed=v;this.jolt(calm?0:clamp(a,-14,14),h)}
@@ -295,7 +299,7 @@ export class Drawer{
    c.y=clamp(c.y,-top,Math.max(-top,top-f.item.size*lerp(1,1/f.item.scale,u)*.7*(1-smoothstep(u,.6,.95))));c.x=clamp(c.x,-top*cam.aspect,top*cam.aspect);c.x=lerp(x,c.x,k);c.y=lerp(y,c.y,k);g.position.copy(cam.localToWorld(c)).sub(this.box.position);g.scale.setScalar(lerp(f.item.scale,1,u));
    g.quaternion.copy(cam.quaternion).multiply(f.turn).slerp(this.r.setFromEuler(this.e.set(0,f.face,0)),u);
   }
-  if(!this.t&&!this.want){this.finish();this.gate=1;this.speed=0;for(const o of this.items.values())o.held=o.spin=o.slip=o.slipBy=o.tip=o.tipBy=0;this.group.visible=false}
+  if(!this.t&&!this.want){this.finish();this.gate=1;this.speed=0;for(const o of this.items.values())o.held=o.spin=o.slip=o.slipBy=o.tip=o.tipBy=0;this.group.visible=this.facade}
  }
  /** 서랍을 h 초만큼 여닫는다. 세트를 바꿀 때는 닫힌 채로 물건이 다 만들어지기를 기다린다 */
  private move(h:number,calm:boolean){

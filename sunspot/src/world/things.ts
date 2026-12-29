@@ -489,9 +489,12 @@ export class Things{
  /** 톡 누른 물건이 저마다 하는 일. 유리 구슬에는 눈이 날린다 */
  tap(id:string){for(const o of this.put.values())if(o.id===id)o.thing.tap?.()}
  /** 눌린 자리 테 */
- pick(ray:T.Raycaster){
-  let best='',near=.075;
-  for(const [slot,r] of this.rings)if(r.visible){const d=ray.ray.distanceToPoint(r.position);if(d<near){near=d;best=slot}}
+ /** 모든 자리가 카메라에 비치는 곳(-1~1) */
+ marks(cam:T.Camera){const p=v3();return Object.keys(SPOTS).map(id=>{p.set(...SPOTS[id].at).project(cam);return {id,x:p.x,y:p.y}})}
+ /** 광선에서 가장 가까운 자리. 멀리서 볼 때도 손가락으로 누를 수 있게, 거리 1에 finger 만큼은 받아 준다 */
+ pick(ray:T.Raycaster,finger=0){
+  let best='',near=1;
+  for(const [slot,r] of this.rings)if(r.visible){const d=ray.ray.distanceToPoint(r.position)/Math.max(.075,finger*ray.ray.origin.distanceTo(r.position));if(d<near){near=d;best=slot}}
   return best||null;
  }
  /** 놓을 수 있는 자리를 둥근 테로 보여 준다. null 이면 거둔다 */

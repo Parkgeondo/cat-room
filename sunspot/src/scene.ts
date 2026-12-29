@@ -26,8 +26,8 @@ import type {Things} from './world/things';
 
 const V=T.Vector3;
 const step=1/120;
-/** 서랍의 물건을 눌렀을 때(빈 이름이면 빈 곳), 옆으로 쓸어 넘겼을 때(1 은 다음, -1 은 앞 세트), 이름표의 자리가 달라졌을 때 부른다 */
-export interface Counter{pick(id:string):void;swipe(by:number):void;tags(list:Tag[],shown:number):void}
+/** 서랍의 물건을 눌렀을 때(빈 이름이면 빈 곳), 옆으로 쓸어 넘겼을 때(1 은 다음, -1 은 앞 세트), 이름표의 자리가 달라졌을 때, 물건 놓을 자리가 비치는 곳이 달라졌을 때(spots) 부른다 */
+export interface Counter{pick(id:string):void;swipe(by:number):void;tags(list:Tag[],shown:number):void;spots(list:Tag[]):void}
 /** onNear 는 카메라가 호두 곁으로 가거나 돌아올 때, onThing 은 책상 위 물건을, onSlot 은 놓을 자리를 눌렀을 때 부른다. stage 는 여는 화면에 얼마나 되었는지 알리고, ears 는 호두가 내는 소리를 듣는다 */
 export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNear:(on:boolean)=>void=()=>{},onThing:(id:string)=>void=()=>{},onSlot:(slot:string)=>void=()=>{},stage:(done:number,say?:string,slow?:number)=>Promise<void>=async()=>{},ears?:Ears,counter?:Counter,look:Look=parse(null)){
  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'high-performance'});
@@ -61,6 +61,25 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   const ratio=cam.aspect,portrait=ratio<1;
   return {pan:mode===1?.195:mode===2?-.14:portrait?-.135:.012,back:Math.max(.902+.025*wide,(.698+.64*wide)/ratio)/(2*Math.tan(cam.fov*Math.PI/360)),elevation:(focus?.244:.316)+(portrait?.014:0)};
  }
+ /** goal 에 다 옮겨 갔을 때의 카메라 */
+ function stand({pan,back,elevation}:ReturnType<typeof whole>){
+  const eye=cam.clone(),p=level+(cam.aspect<1?.092:0),at=new V(pan,elevation,0);
+  eye.position.set(Math.sin(-.065)*Math.cos(p),Math.sin(p),Math.cos(-.065)*Math.cos(p)).multiplyScalar(back).add(at);eye.lookAt(at);eye.updateMatrixWorld();return eye
+ }
+ /** 물건 놓을 자리를 고르는 동안 책상 전체를 보는 자리와, 화면이 거기에 맞춰진 정도. 위쪽에는 글과 단추가 놓인다 */
+ let offering=false,laid=0,desk:{for:string,goal:ReturnType<typeof whole>}|undefined;
+ function table(){
+  const key=size.x+'/'+size.y;if(desk?.for===key)return desk.goal;
+  const goal={...whole(0)},half=Math.tan(cam.fov*Math.PI/360),top=1-2*Math.min(.3,(size.x<size.y?132:84)/size.y),low=-.84,side=1-2*Math.min(90,size.x*.075)/size.x;
+  // 자리가 모두 들어오는 가장 가까운 곳을 조금씩 좁혀 찾는다
+  for(let i=0;i<24;i++){
+   const l=things?.marks(stand(goal))??[],xs=l.map(m=>m.x),ys=l.map(m=>m.y),[a,b,c,d]=[Math.min(...xs),Math.max(...xs),Math.min(...ys),Math.max(...ys)];if(!l.length)break;
+   goal.pan+=(a+b)/2*half*cam.aspect*goal.back;goal.elevation+=((c+d)/2-(top+low)/2)*half*goal.back;goal.back*=1+(Math.max((b-a)/2/side,(d-c)/(top-low))-1)*.8
+  }
+  // 세로로 긴 화면은 위아래가 남는다. 벽 위가 아니라 책상 앞이 보이게 시선을 내린다
+  if(size.x<size.y)goal.elevation-=Math.max(0,top-Math.max(...(things?.marks(stand(goal))??[]).map(m=>m.y),-1))*half*goal.back*.55;
+  desk={for:key,goal};return goal
+ }
  /** 꾸미는 중인지와, 화면이 거기에 맞춰진 정도 */
  let posing=false,posed=0;
  /** 꾸미는 판이 가리는 화면의 비율에 맞춘 물러나는 배율과, 고양이를 위로 올리는 정도. 판이 화면의 4할을 넘으면 남은 높이에 온몸이 들어가게 한다 */
@@ -73,7 +92,9 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   if(petting())return;
   const ratio=cam.aspect,portrait=ratio<1;
   zoomOut=T.MathUtils.damp(zoomOut,mode===1?1:0,2.8,dt);
-  const goal=whole(zoomOut);pan=T.MathUtils.damp(pan,goal.pan,2.8,dt);
+  laid=T.MathUtils.damp(laid,offering?1:0,3.4,dt);if(laid<.001)laid=0;if(drawer)drawer.facade=laid>0;
+  const near=whole(zoomOut),wide=laid?table():near,goal={...offering?wide:near,back:near.back+(wide.back-near.back)*laid};
+  pan=T.MathUtils.damp(pan,goal.pan,2.8,dt);
   // 호두가 놀러 나가면 배율과 방향까지 처음 자리로 돌아간다
   if(mode===2&&close.on)resetCamera();
   if(subject)close.update(dt,subject.root,subject.head.getWorldPosition(headAt));
@@ -228,7 +249,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   heart.style.left=x+'px';heart.style.top=y+'px';
   heart.getAnimations().forEach(a=>a.cancel());heart.animate([{opacity:0,transform:'translate(-50%,-25%) scale(.3)'},{opacity:1,offset:.32},{opacity:0,transform:'translate(-50%,-240%) scale(1.15)'}],{duration:1050})
  }
- let rubbed=0,offering=false;
+ let rubbed=0;
  type Target={cat:typeof own}|{thing:string}|null;
  /** 지금 광선이 가장 먼저 닿는 고양이나 물건 */
  function target():Target{
@@ -267,7 +288,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
    // 호두를 누르면 돌아보는 대신 쓰다듬는다. 호두 앞에 놓인 물건을 누른 것이면 그쪽이 먼저고, 놀러 나가는 중이나 물건 놓을 자리를 고르는 동안에는 붙잡지 않는다
    const far=own.cat.object.visible&&mode!==2&&!offering?own.pet.reach(ray.ray):Infinity;
    if(far<Infinity&&far<(things?.reach(ray)??Infinity)){attentionEnd=0;own.pet.press(ray.ray);rub={x:e.clientX,y:e.clientY,tap:true};love(e.clientX,e.clientY);rubbed=clock+1.8;return}
-   own.pet.stop();down={x:e.clientX,y:e.clientY,a:azimuth,p:pitch,tap:true,slot:things?.pick(ray),on:offering?null:target()}
+   own.pet.stop();down={x:e.clientX,y:e.clientY,a:azimuth,p:pitch,tap:true,slot:things?.pick(ray,48*Math.tan(cam.fov*Math.PI/360)/size.y),on:offering?null:target()}
  };
  canvas.onpointermove=e=>{
    if(drawer&&taken()){
@@ -359,7 +380,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   last=now;adjustQuality(dt);
   // 서랍만 보고 있는 동안에는 호두와 방의 셈을 쉰다
   const alone=drawer?.alone??false;renderer.shadowMap.autoUpdate=!alone;
-  camera(dt);drawer?.tick(dt,cam,still.matches);label();if(alone&&!hushed)own.noises?.rest();hushed=alone;
+  camera(dt);drawer?.tick(dt,cam,still.matches);label();mark();if(alone&&!hushed)own.noises?.rest();hushed=alone;
   if(alone){show(dt);return}
   acc+=dt;
   while(acc>=step){
@@ -386,6 +407,13 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  function label(){
   if(!drawer||!counter)return;const shown=drawer.open&&drawer.still?drawer.pull:0,list=shown>.9?drawer.tags(cam,size.x,size.y):[],now=list.map(t=>Math.round(t.x*2)+','+Math.round(t.y*2)).join()+(shown>.97);
   if(now!==labels){labels=now;counter.tags(list,shown>.97?1:0)}
+ }
+ /** 놓을 자리의 표시를 책상에 맞춘다. 자리가 그대로면 알리지 않는다 */
+ let pinned='';
+ function mark(){
+  if(!offering||!counter||!things){pinned='';return}
+  const list=things.marks(cam).map(({id,x,y})=>({id,x:(x+1)/2*size.x,y:(1-y)/2*size.y})),now=list.map(t=>Math.round(t.x*2)+','+Math.round(t.y*2)).join();
+  if(now!==pinned){pinned=now;counter.spots(list)}
  }
  /** 두 고양이에게 눌린 만큼 방석의 모양을 고친다 */
  function knead(dt:number){for(const c of cushions)c.clear();own.press();friend.press();for(const c of cushions)c.update(dt)}
@@ -447,9 +475,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   /** 방 전체를 보는 처음 자리에서 보이는, 물건 놓을 자리 */
   seen(){
    // 화면을 막 돌린 참이어도 카메라가 다 옮겨 간 자리에서 본다
-   const goal=whole(mode===1?1:0),eye=cam.clone(),p=level+(cam.aspect<1?.092:0),at=new V(goal.pan,goal.elevation,0);
-   eye.position.set(Math.sin(-.065)*Math.cos(p),Math.sin(p),Math.cos(-.065)*Math.cos(p)).multiplyScalar(goal.back).add(at);eye.lookAt(at);eye.updateMatrixWorld();
-   return things?.seen(eye)??[]
+   return things?.seen(stand(whole(mode===1?1:0)))??[]
   },
   /** 가게 서랍. on 은 책상 위에 놓여 있는 물건이다. shut 에 새로 놓은 물건과 자리를 주면 그리로 날아가 놓인다 */
   drawer:drawer&&{

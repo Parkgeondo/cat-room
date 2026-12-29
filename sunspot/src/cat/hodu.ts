@@ -371,6 +371,10 @@ ${COAT_GLSL}   #ifdef COAT
    float cover=vH>tall?0.:1.-smoothstep(wide-.16,wide+.1,length(f));
    float span=max(fwidth(g.x),fwidth(g.y)),thin=smoothstep(.3,.9,span);
    cover=mix(cover,1.-smoothstep(.45,1.,vH),thin*.8);
+   // 눈 둘레, 코, 입처럼 털이 없는 곳은 털 겹이 살갗과 같은 자리에 겹쳐 얼룩지므로 그리지 않는다
+   if(vLong<.0004)discard;
+   // 털이 없어지는 가장자리에서는 털의 빛과 결을 거두어 살갗과 이어지게 한다. 그러지 않으면 겹이 끝나는 곳에 금이 보인다
+   float downy=smoothstep(.0004,.0035,vLong);
    // 얼굴의 아주 짧은 털은 올 사이가 금처럼 갈라져 보이지 않게 채운다
    cover=mix(1.,cover,smoothstep(.0022,.0075,vLong));
    if(cover<.06)discard;
@@ -490,8 +494,8 @@ ${COAT_GLSL}   #ifdef COAT
     alb*=mix(1.,mix(root,1.16,smoothstep(.12,.5,at)),band);
     alb*=mix(vec3(1.),tick.rgb,smoothstep(.56,.86,at+.3*(r2.x-.5))*step(.25,r2.y)*band*.85);
     // 멀리서는 올이 보이지 않으므로 다발로 희끗희끗하게 섞는다
-    alb*=1.+(fibers-.78)*.42*tick.a*(1.-.5*fine);
-    Lt*=mix(1.,mix(.85,1.07,vH),fine);
+    alb*=1.+(fibers-.78)*.42*tick.a*(1.-.5*fine)*downy;
+    Lt*=mix(.97,mix(1.,mix(.85,1.07,vH),fine),downy);
    }
    #else
    Lt*=.97;
@@ -516,9 +520,9 @@ ${COAT_GLSL}   #ifdef COAT
     vec3 hair=normalize(vComb),winV=normalize((viewMatrix*vec4(normalize(vec3(-.55,.62,.42)),0.)).xyz);
     float a=dot(hair,normalize(sunV+V)),b=dot(hair,normalize(winV+V));
     float facing=saturate(dot(sN,winV)*.7+.3);
-    col+=(uSunCol*lit*windowCookie(vWPos)*.16*pow(sqrt(max(0.,1.-a*a)),46.)+vec3(.16,.13,.10)*facing*pow(sqrt(max(0.,1.-b*b)),26.))*vH*(.35+.65*sqrt(alb));
+    col+=(uSunCol*lit*windowCookie(vWPos)*.16*pow(sqrt(max(0.,1.-a*a)),46.)+vec3(.16,.13,.10)*facing*pow(sqrt(max(0.,1.-b*b)),26.))*vH*downy*(.35+.65*sqrt(alb));
     // 해를 등진 가장자리 털은 빛이 비쳐 환해진다
-    col+=uSunCol*sqrt(alb)*(.55*vH*glow*shadow*pow(saturate(.5-.5*dot(V,sunV)),3.));
+    col+=uSunCol*sqrt(alb)*(.55*vH*downy*glow*shadow*pow(saturate(.5-.5*dot(V,sunV)),3.));
    }
    #endif
   `);
