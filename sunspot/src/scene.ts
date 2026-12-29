@@ -184,7 +184,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
    noises?.update(dt,true);
    cat.tailWag=nap?.35:1;
    smile=T.MathUtils.damp(smile,clock<petEnd?1:nap?.35:0,5,dt);
-   expression(cat.eyeClose,iris,clock,smile,cat.sit&&lying);
+   expression(cat.eyeClose,iris,clock,smile,cat.sit&&lying,acts.open);
   }
   const temp=new V();
   function shadow(){

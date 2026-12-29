@@ -36,7 +36,7 @@ test('HTML 용량과 남은 자리표시자 확인',()=>{
 test('호두 모델에는 앱이 읽는 입안 자료와 혀, 이빨, 셰이프 키가 있다',async()=>{
  const {open}=await import('../studio/linden/glb.mjs'),g=open(readFileSync(join(root,'studio/linden/cat.glb'))),{json}=g,body=json.meshes[0],fur=body.primitives[0];
  assert.equal(json.materials[fur.material].name,'CAT_Fur');
- for(const k of ['HeadSize','Cheeks','EarSize','EyeSize','BodySize','Breath','Smiling','Blink','Fold','Seated','Support'])assert.ok(body.extras.targetNames.includes(k),k);
+ for(const k of ['HeadSize','Cheeks','EarSize','EyeSize','BodySize','Breath','Smiling','Blink','Gape','Fold','Seated','Support'])assert.ok(body.extras.targetNames.includes(k),k);
  const mouth=g.read(fur.attributes._MOUTH),lift=g.read(fur.attributes._LIFT),w=g.read(fur.attributes.WEIGHTS_0);
  assert.ok(mouth.some(v=>v>.5)&&mouth.some(v=>v<.5)&&lift.some(v=>v>0));
  for(let i=0;i<w.length;i+=4)assert.ok(Math.abs(w[i]+w[i+1]+w[i+2]+w[i+3]-1)<.01,'웨이트 '+i/4);

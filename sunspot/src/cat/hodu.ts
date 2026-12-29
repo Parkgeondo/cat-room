@@ -229,15 +229,15 @@ function seatEye(mesh:T.SkinnedMesh){
  for(let i=0;i<count;i++)lid.setZ(i,-.0038);
 }
 
-function fur(m:T.MeshLambertMaterial,kind:{value:number}){
+function fur(m:T.MeshLambertMaterial,kind:{value:number},gape:{value:number}){
  const base=m.onBeforeCompile;
  m.userData.uRim.value=.18;
  m.customProgramCacheKey=()=>'hodu-fur';
  m.onBeforeCompile=(shader,r)=>{
   base.call(m,shader,r);
-  shader.uniforms.uCoat=kind;
+  shader.uniforms.uCoat=kind;shader.uniforms.uGape=gape;
   shader.vertexShader='attribute float aMouth;attribute vec3 aPaint;varying float vMouth;varying vec3 vHodu;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvHodu=aPaint*1000.;vMouth=aMouth;');
-  shader.fragmentShader=`varying float vMouth;varying vec3 vHodu;uniform vec3 uSH[9];uniform int uCoat;
+  shader.fragmentShader=`varying float vMouth;varying vec3 vHodu;uniform vec3 uSH[9];uniform int uCoat;uniform float uGape;
    #ifdef COAT
    varying float vH;varying vec3 vComb;varying vec2 vRoot;varying float vLong;
    #endif
@@ -369,8 +369,8 @@ function fur(m:T.MeshLambertMaterial,kind:{value:number}){
    float glow=pow(1.-saturate(dot(sN,V)),2.);
    // 털이 없으면 접힌 살 속에서 등을 돌린 면이 하얗게 빛나 보인다
    if(uCoat==3)glow*=smoothstep(-.12,.02,dot(sN,V));
-   // 입안: 축축한 분홍빛이 목구멍으로 갈수록 어두워진다
-   float gum=smoothstep(.35,.9,vMouth),throat=smoothstep(246.,277.,p.z)*(1.-.45*smoothstep(4.,9.,abs(p.x))*(1.-smoothstep(268.,277.,p.z)));
+   // 입안: 축축한 분홍빛이 목구멍으로 갈수록 어두워진다. 크게 벌리면 입술 안쪽이 늘어나므로 가장자리까지 칠한다
+   float gum=smoothstep(mix(.48,0.,uGape),mix(.92,.14,uGape),vMouth),throat=smoothstep(246.,277.,p.z)*(1.-.45*smoothstep(4.,9.,abs(p.x))*(1.-smoothstep(268.,277.,p.z)));
    alb=mix(alb,mix(vec3(.07,.012,.013),vec3(.48,.16,.15),throat),gum);Lt*=mix(1.,.30+.55*throat,gum);glow*=1.-gum;
    vec3 col=alb*Lt+glow*sqrt(alb)*(vec3(.075,.056,.038)+uKeyCol*broad*1.1);
    // 얇은 귀는 창을 등진 면으로 빛이 비쳐 나온다
@@ -428,14 +428,18 @@ function eyes(m:T.MeshLambertMaterial,closed:{value:number},tint:{value:T.Vector
  };
 }
 
+/** 입을 벌린 정도(0~1)에서 입꼬리를 당기는 정도 */
+const wide=(open:number)=>T.MathUtils.smoothstep(open,.2,1);
 /** 앉거나 엎드린 정도 */
 type Seat={weight(kind:'sit'|'loaf'):number};
-/** 표정과 자세에 맞춰 살갗의 모양을 바꾼다. shape 는 shapeNames 의 차례대로 적은 겉모습, late 는 숨이 어긋난 정도 */
-export function mould({morphTargetDictionary:k,morphTargetInfluences:v}:T.Mesh,close:number,clock:number,smile=0,sit:Seat|null=null,shape:readonly number[]=newShape(),late=0){
+/** 표정과 자세에 맞춰 살갗의 모양을 바꾼다. shape 는 shapeNames 의 차례대로 적은 겉모습, late 는 숨이 어긋난 정도, open 은 입을 벌린 정도 */
+export function mould({morphTargetDictionary:k,morphTargetInfluences:v}:T.Mesh,close:number,clock:number,smile=0,sit:Seat|null=null,shape:readonly number[]=newShape(),late=0,open=0){
  if(!k||!v)return;
  const ease=T.MathUtils.smoothstep,up=(kind:'sit'|'loaf',end:number)=>sit?ease(sit.weight(kind),.11,.53)*(1-ease(sit.weight(kind),end,1)):0;
  shapeNames.forEach((n,i)=>{v[k[n]]=shape[i]});
  v[k.Blink]=close;v[k.Smiling]=smile;v[k.Breath]=.5+.5*Math.sin(clock*Math.PI*.9+late);
+ // 턱만 내리면 입이 세로로 길어지기만 한다. 크게 벌릴수록 입꼬리를 옆과 뒤로 당긴다
+ if(k.Gape!==undefined)v[k.Gape]=wide(open);
  v[k.Fold]=sit?ease(sit.weight('loaf'),.41,1):0;v[k.Seated]=sit?ease(sit.weight('sit'),.58,1):0;
  // 엎드리면 몸이 이미 옆으로 퍼지므로, 덧붙인 살이 겹쳐 접히지 않게 조금 줄인다
  if(v[k.BodySize]>0)v[k.BodySize]*=1-.35*v[k.Fold];
@@ -444,13 +448,13 @@ export function mould({morphTargetDictionary:k,morphTargetInfluences:v}:T.Mesh,c
 }
 /** 고양이의 털과 체형을 입히고 움직일 준비를 한다. wear 로 언제든 갈아입힌다. late 는 숨이 어긋난 정도 */
 export function animateHodu(model:ModelCat,look:Look,late=0){
- const closed={value:0},eyeAt=eyeCenters(model),kind={value:0},tint={value:new T.Vector3(1,1,1)},hairs:T.Object3D[]=[];let shape=newShape();
+ const closed={value:0},gape={value:0},eyeAt=eyeCenters(model),kind={value:0},tint={value:new T.Vector3(1,1,1)},hairs:T.Object3D[]=[];let shape=newShape();
  for(const mesh of model.meshes){
   const m=mesh.material as T.MeshLambertMaterial;
   if(m.name==='CAT_Fur'){
    // 입술 선, 콧등, 털 길이는 처음 빚은 얼굴의 자리로 정한다. 모델에서 얼굴을 고치면 그 자리(_PAINT)가 살갗을 따라온다
    const at=mesh.geometry.attributes;mesh.geometry.setAttribute('aPaint',at._paint??at.position);
-   shapeMouth(mesh);flesh(mesh);fur(m,kind);hairs.push(coat(mesh,m,eyeAt))}
+   shapeMouth(mesh);flesh(mesh);fur(m,kind,gape);hairs.push(coat(mesh,m,eyeAt))}
   else if(m.name==='CAT_Eye'||m.name==='CAT_Cornea'){
    seatEye(mesh);eyes(m,closed,tint);mesh.castShadow=false;
   }else if(m.name==='Hodu_Whiskers'){
@@ -460,9 +464,9 @@ export function animateHodu(model:ModelCat,look:Look,late=0){
  }
  const wear=(l:Look)=>{kind.value=COATS.findIndex(x=>x.id===l.coat);tint.value.fromArray(IRIS[l.coat]);shape=frame(l);for(const h of hairs)h.visible=l.coat!=='sphynx'};
  wear(look);
- return {wear,express(close:number,size:number,clock:number,smile=0,sit?:Seat|null){
-  closed.value=close;
+ return {wear,express(close:number,size:number,clock:number,smile=0,sit?:Seat|null,open=0){
+  closed.value=close;gape.value=wide(open);
   model.setPupil(Math.max(.28,size+.18+.035*smile));
-  for(const mesh of model.meshes)mould(mesh,close,clock,smile,sit,shape,late);
+  for(const mesh of model.meshes)mould(mesh,close,clock,smile,sit,shape,late,open);
  }};
 }
