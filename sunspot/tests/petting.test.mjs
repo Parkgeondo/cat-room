@@ -61,6 +61,7 @@ test('배를 보이고 누웠을 때 배를 만지면 앞발로 잡고 두 뒷�
   const r=app.clutch(seed,side),at=`${side} ${seed}: ${JSON.stringify(r)}`;
   assert.ok(!r.early&&!r.rolling&&r.taken,at);
   assert.ok(r.paws<.06&&r.kicks.every(k=>k>=8)&&r.sweep.every(d=>d>.04),at);
+  assert.ok(r.bite<.03&&r.open[0]>.2&&r.open[1]<.75,'안은 손을 물고 있지 않다 '+at);assert.ok(r.nod<14,'물거나 놓을 때 고개가 튄다 '+at);
   assert.ok(r.held>3&&r.held<6&&r.turn<45&&r.after===null&&r.hold===null&&r.legs,at);
  }
  const soon=app.clutch(1,1,1.2);

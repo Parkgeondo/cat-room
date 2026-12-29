@@ -775,7 +775,7 @@ export function stroke(glb:Uint8Array,bone:string,seed=1){
   return {hit,wide,zone,jump,off,shown,left:hand.shown};
  }finally{Math.random=old}
 }
-/** 누운 호두의 배를 잡아 뒷발차기를 시킨다. 앞발과 손 사이의 거리, 두 발이 찬 횟수, 발이 오간 폭 (m), 한 칸에 돈 각 (°) */
+/** 누운 호두의 배를 잡아 뒷발차기를 시킨다. 앞발과 손 사이의 거리, 두 발이 찬 횟수, 발이 오간 폭 (m), 한 칸에 돈 각 (°), 문 입과 손 사이의 거리, 고개가 한 칸에 돈 각, 물고 있는 동안 입을 벌린 정도 */
 export function clutch(seed:number,side:number,let_=-1){
  const old=Math.random;Math.random=seeded(seed);
  try{
@@ -787,16 +787,20 @@ export function clutch(seed:number,side:number,let_=-1){
   acts.start('belly',{x:cat.chest.x+side*Math.cos(cat.yaw),z:cat.chest.z-side*Math.sin(cat.yaw)} as Vector3);
   const rolling=(run(.6),acts.grab(belly()));run(2.9);
   const taken=acts.grab(belly());let paws=0,t=0,held=0,turn=0,where='';const kicks=[0,0],up=[false,false],near=[9,9],far=[0,0],feet=['foot_L','foot_R'],bones=['forearm_L','forearm_R','thigh_L','thigh_R','shin_L','shin_R'],prev=bones.map(n=>cat.skel.bone(n).getWorldQuaternion(new Quaternion())),q=new Quaternion();
+  const {skel}=cat,jaws=()=>new Vector3(0,.283,.262).sub(skel.restHead.get('head')!).applyQuaternion(skel.restWorldQ.get('head')!.clone().invert()).applyQuaternion(skel.bone('head').getWorldQuaternion(new Quaternion())).add(at('head')),face=skel.bone('head').getWorldQuaternion(new Quaternion());
+  let bite=0,nod=0;const open=[1,0];
   run(9,()=>{
+   if(acts.roll>.98)nod=Math.max(nod,skel.bone('head').getWorldQuaternion(q).angleTo(face)*180/Math.PI);skel.bone('head').getWorldQuaternion(face);
    t+=step;if(let_>=0&&t>=let_&&t<let_+step)acts.free();
    bones.forEach((n,i)=>{cat.skel.bone(n).getWorldQuaternion(q);if(acts.roll>.98){const a=q.angleTo(prev[i])*180/Math.PI;if(a>turn){turn=a;where=n+' '+t.toFixed(2)+'초'}}prev[i].copy(q)});
    if(!acts.hold)return;held=t;
    if(t<.8)return;
+   bite=Math.max(bite,jaws().distanceTo(acts.hold));open[0]=Math.min(open[0],acts.open);open[1]=Math.max(open[1],acts.open);
    paws=Math.max(paws,at('hand_L').distanceTo(acts.hold),at('hand_R').distanceTo(acts.hold));
    feet.forEach((n,i)=>{const d=at(n).distanceTo(acts.hold!);near[i]=Math.min(near[i],d);far[i]=Math.max(far[i],d);const on=acts.kick[i]>.6;if(on&&!up[i])kicks[i]++;up[i]=on||acts.kick[i]>.3&&up[i]});
   });
   const busy=acts.kind;run(20);
-  return {early,rolling,taken,paws,held,where,kicks,sweep:far.map((f,i)=>f-near[i]),turn,busy,after:acts.kind,hold:acts.hold,legs:cat.skel.bone('shin_L').quaternion.toArray().every(Number.isFinite)};
+  return {early,rolling,taken,bite,nod,open,paws,held,where,kicks,sweep:far.map((f,i)=>f-near[i]),turn,busy,after:acts.kind,hold:acts.hold,legs:cat.skel.bone('shin_L').quaternion.toArray().every(Number.isFinite)};
  }finally{Math.random=old}
 }
 /** 앞발(손목 아래)의 살갗이 가슴과 배의 살갗을 가장 깊이 파고든 만큼(m)과 그 뼈를 재는 자 */

@@ -114,6 +114,8 @@ export class Acts{
  hold:T.Vector3|null=null;
  /** 배를 만진 자리, 붙잡은 뒤 흐른 시간, 놓기로 한 때, 붙잡은 정도, 놓은 뒤 다시 붙잡을 때까지 남은 시간 */
  private prey=new V();private since=0;private let=Infinity;private grip=0;private gripV=0;private tired=0;
+ /** 손을 문 정도와 그 빠르기 */
+ private bitten=0;private biteV=0;
  /** 붙잡은 손이 안을 자리에서 벗어난 만큼. 놓은 뒤에도 앞발이 있던 자리에서 천천히 풀리게 한다 */
  private slip=new V();
  /** 뒷발을 뻗은 정도 (왼쪽, 오른쪽) */
@@ -253,7 +255,7 @@ export class Acts{
   // 구르기 시작한 참에 그만두면 온 길을 되돌아간다
   this.past=this.t;this.t+=this.back?-1.3*dt:dt;
   const done=this.kind==='yawn'?this.yawn():this.kind==='lick'?this.lick(dt):this.belly(dt);
-  if(done){this.kind=null;this.hold=null;this.grip=this.gripV=this.tired=0;this.kick.fill(0);this.arcs.clear()}
+  if(done){this.kind=null;this.hold=null;this.grip=this.gripV=this.bitten=this.biteV=this.tired=0;this.kick.fill(0);this.arcs.clear()}
   else this.cat.skel.root.updateMatrixWorld(true);
  }
  private bone(n:string){
@@ -389,6 +391,9 @@ export class Acts{
   else this.tired=Math.max(0,this.tired-dt);
   // 붙잡고 놓는 힘은 서서히 붙고 빠진다. 붙잡자마자 그만둬도 앞발이 홱 되돌아가지 않는다. 기지개를 켜고 있었으면 발이 멀리 있으므로 조금 더 천천히 온다
   {const goal=this.hold?1:0,w=this.hold?18-8.5*clamp01(this.rock):11,x=this.grip-goal,y=this.gripV+w*x,e=Math.exp(-w*dt);this.grip=clamp01(goal+(x+y*dt)*e);this.gripV=(this.gripV-w*y*dt)*e}
+  // 무는 것은 손을 끌어온 뒤에 하고, 놓을 때는 손이 빠져나갈 때까지 잠깐 그대로 있다가 천천히 푼다. 바로 풀면 거두는 손이 몸에 끌려간다
+  {const goal=this.hold?this.since>.1?1:0:this.tired>1.48?this.bitten:0,w=goal?13:4.5,x=this.bitten-goal,y=this.biteV+w*x,e=Math.exp(-w*dt);this.bitten=clamp01(goal+(x+y*dt)*e);this.biteV=(this.biteV-w*y*dt)*e}
+  if(!this.hold&&this.bitten<.002)this.bitten=this.biteV=0;
   if(!this.hold&&this.grip<.002){this.grip=this.gripV=0;this.arcs.clear()}
   const grip=this.grip,T0=this.t,calm=back*(1-.9*grip);
   // 배를 보인 채 이따금 꿈틀거린다
@@ -406,9 +411,11 @@ export class Acts{
   // 앞몸이 먼저 구르고 엉덩이가 뒤따른다
   const lead=-(this.rock-this.rockHip)*.8+(at(0)[0]-at(.22)[0])*1.45+(at(0)[1]-at(.22)[1])*1.05;
   const breath=.012*Math.sin(T0*Math.PI*.8)*lie;
-  for(const n of ['spine_01','spine_02','spine_03','chest'])pose(n,.1,breath-.085*grip,s*lead/4,.075*wig);
-  pose('neck_01',.05,-.30*grip,0,-.05*wig);pose('neck_02',.03,-.32*grip,0,-.05*wig);
-  pose('head',0,.05*slow-.18*grip,.10*slow,-.10*wig);
+  // 손을 물 때는 윗몸을 말아 올리고 고개를 숙인다
+  const munch=this.bitten;
+  for(const [n,up] of [['spine_01',0],['spine_02',0],['spine_03',.23],['chest',.29]] as const)pose(n,.1,breath-.085*grip-up*munch,s*lead/4,.075*wig);
+  pose('neck_01',.05,-.42*munch,0,-.05*wig);pose('neck_02',.03,-.46*munch,0,-.05*wig);
+  pose('head',0,.05*slow-.33*munch,.10*slow,-.10*wig);
   pose('scapula_L',.1);pose('scapula_R',.1);
   LEGS.forEach((leg,i)=>{
    // 쉬다가 이따금 발 하나를 다른 자리로 옮겨 놓고 다시 힘을 뺀다. 앞발은 턱 밑으로 당기거나 내뻗고, 뒷발은 오므리거나 편다
@@ -452,7 +459,7 @@ export class Acts{
   }
   LEGS.forEach((leg,i)=>this.hang(leg,tips[i],at(LATE[s>0?leg[0]:other(leg[0])]),dt,right));
   if(grip)this.wrestle(grip,dt);
-  this.eyes=(1-grip)*Math.min(.96,.25*lie+.3*calm*(.5+.5*Math.sin(T0*.5))+.6*this.rock);
+  this.eyes=(1-grip)*Math.min(.96,.25*lie+.3*calm*(.5+.5*Math.sin(T0*.5))+.6*this.rock)+.26*this.bitten;
   return false;
  }
  /** 앞발로 손을 끌어안고 두 뒷발로 거푸 찬다 (토끼 발차기). g 는 붙잡은 정도 */
@@ -460,7 +467,9 @@ export class Acts{
   const k=this.cat.skel,spine=k.bone('spine_02'),frame=spine.getWorldQuaternion(new Q()).multiply(k.restWorldQ.get('spine_02')!.clone().invert());
   const left=new V(1,0,0).applyQuaternion(frame),out=new V(0,-1,0).applyQuaternion(frame),ahead=new V(0,0,1).applyQuaternion(frame);
   // 손을 가슴 위로 끌어당겨 안는다
-  const near=k.bone('spine_03').getWorldPosition(new V()).addScaledVector(out,.162).addScaledVector(ahead,.082);
+  const near=k.bone('spine_03').getWorldPosition(new V()).addScaledVector(out,.162).addScaledVector(ahead,.082),bite=this.bite(g);
+  // 고개를 숙여 입이 온 자리로 손을 마저 당겨 문다
+  near.lerp(bite.at.addScaledVector(out,.012).addScaledVector(ahead,-.006),bite.k);
   const at=Math.max(0,this.since-.32)%(KICK*KICKS+PAUSE),busy=this.hold&&this.since>.32;
   const thrust=(late:number,was:number)=>{
    // 놓아준 순간 뻗고 있던 발은 천천히 거둔다
@@ -512,8 +521,18 @@ export class Acts{
    const push=this.kick[w>0?0:1],goal=near.clone().add(sum(.026*w,-.002,-.108)).lerp(k.bone(leg[0]).getWorldPosition(new V()).add(sum(.014*w,.170,.030)),push);
    limb(leg,goal,sum(.22*w,.35,.8),sum(0,lerp(.50,.92,push),lerp(.80,.35,push)),sum(0,lerp(.75,.95,push),lerp(.45,.30,push)));
   });
-  // 귀를 조금 젖히고 손을 살살 문다
-  this.open=.16*g*(.6+.4*jolt);this.gape(this.open);this.ears(.45*g);
+  this.ears((.45+.35*bite.k)*g);
+ }
+ /** 안은 손을 살살 문다. 입을 벌리고 고개를 숙여 와서 물고, 차는 동안 꼭 물고 있다가, 쉬는 사이에 고쳐 문다. 입이 온 자리와 문 정도를 돌려준다 */
+ private bite(g:number){
+  const x=this.since,round=KICK*KICKS+PAUSE,rest=(Math.max(0,x-.32)%round-KICK*KICKS)/PAUSE;
+  const k=this.bitten,again=rest>0?Math.sin(Math.PI*rest)**2:0,shake=k*(1-again)*Math.sin(x*2*Math.PI/KICK/2);
+  // 다가오는 동안 크게 벌렸다가 손의 두께만큼 남기고 다문다
+  this.open=g*(.62*smoothstep(x/.24)*(1-smoothstep((x-.42)/.16))+.34*smoothstep((x-.42)/.16)+.24*again+.03*shake);this.gape(this.open);
+  this.turn('neck_02',.14*again*k,.05*shake);this.turn('head',.08*again*k,.05*shake,this.side*(.16*k+.10*again));
+  const {skel}=this.cat,b=skel.bone('neck_01');b.updateMatrixWorld(true);
+  const head=skel.bone('head'),at=new V(0,.283,.262).sub(skel.restHead.get('head')!).applyQuaternion(skel.restWorldQ.get('head')!.clone().invert()).applyQuaternion(head.getWorldQuaternion(_r)).add(head.getWorldPosition(_v));
+  return {at,k};
  }
  /** 다리 마디의 끝. 다음 마디가 이어지는 자리이거나 발끝이다 */
  private tip(n:string,next:string|undefined,out:T.Vector3){

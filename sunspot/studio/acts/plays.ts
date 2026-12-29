@@ -79,9 +79,12 @@ export const PLAYS:{title:string,list:Play[]}[]=[
   {id:'yawn',name:'하품',note:'앉아서 입을 끝까지 벌리기',*run(s){yield* rest(s,'sit');yield* act(s,'yawn');yield* over(s);yield* wait(s,.6)}},
   {id:'lick',name:'핥고 세수하기',note:'앞발을 핥고 얼굴 닦기',*run(s){yield* rest(s,'sit');yield* act(s,'lick');yield* over(s);yield* wait(s,.6)}},
   {id:'belly',name:'배 보이기',note:'옆으로 굴러 드러눕기',*run(s){yield* rest(s,'loaf');yield* act(s,'belly');yield* over(s);yield* wait(s,.6)}},
-  {id:'kick',name:'뒷발 차기',note:'배를 만진 손을 껴안고 차기',*run(s){
+  {id:'kick',name:'뒷발 차기',note:'배를 만진 손을 껴안고 물며 차기',*run(s){
    yield* rest(s,'loaf');yield* act(s,'belly');yield* until(s,()=>s.acts.bare,'드러눕지 못했어요');yield* wait(s,.8);
-   s.acts.grab(bone(s,'spine_02'));yield* over(s);yield* wait(s,.6)}},
+   // 배 위에서 내려온 손을 붙잡게 한다. 뒤척이던 참이라 손이 빗나가면 손 없이 붙잡는다
+   const belly=()=>bone(s,'spine_02');s.hand.press(new Ray(belly().add(new V(0,.6,0)),new V(0,-1,0)));
+   for(const to=s.clock+1.2;!s.acts.hold&&s.clock<to;)yield;if(!s.acts.hold){s.hand.stop();s.acts.grab(belly())}
+   yield* over(s);yield* wait(s,.6)}},
   {id:'meow',name:'야옹',note:'입을 벌려 울기 (소리는 없음)',*run(s){yield* rest(s,'sit');yield* wait(s,.3);if(!s.acts.meow())throw Error('지금은 울 수 없어요');yield* wait(s,1.8)}}]},
  {title:'반응',list:[
   {id:'look',name:'둘러보기',note:'왼쪽, 오른쪽, 위, 아래 보기',*run(s){

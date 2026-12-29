@@ -10,6 +10,41 @@ const LAYERS=typeof matchMedia!=='undefined'&&(matchMedia('(pointer: coarse)').m
 /** 털 한 올의 굵기를 정하는 칸 수 (털 그림 한 변) */
 const HAIRS=620;
 
+/** 꼬리 뿌리를 고치는 자리 (앞뒤 z) 와, 거기서 등선을 올리는 높이와 옆과 아래로 굵히는 두께 (m) */
+const ROOT=[[-.090,0,0],[-.104,.0025,0],[-.120,.0045,.002],[-.128,.006,.005],[-.136,.0063,.008],[-.144,.004,.010],[-.152,.0015,.010],[-.160,0,.0078],[-.168,-.001,.0058],[-.176,-.002,.0042],[-.184,-.0007,.0028],[-.200,0,.0008],[-.212,0,0]];
+/**
+ * 모델의 등선은 꼬리 바로 앞에서 꺼졌다가 꼬리에서 다시 솟고, 꼬리는 엉덩이에 막대를 꽂은 것처럼 갑자기 가늘게 시작한다.
+ * 꺼진 등선을 채우고 뿌리를 굵혀 엉덩이에서 꼬리로 점점 가늘어지게 한다. 무늬는 aPaint 의 처음 자리로 그리므로 그대로다.
+ */
+function tailRoot(mesh:T.SkinnedMesh){
+ const g=mesh.geometry,old=g.attributes.position,pos=old.clone() as T.BufferAttribute,nor=g.attributes.normal.clone() as T.BufferAttribute,fade=T.MathUtils.smoothstep,ix=g.index!;
+ for(let i=0;i<pos.count;i++){
+  const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i),k=ROOT.findIndex(v=>v[0]<z);if(k<1)continue;
+  const [a,b]=[ROOT[k-1],ROOT[k]],t=(a[0]-z)/(a[0]-b[0]),rise=T.MathUtils.lerp(a[1],b[1],t),wide=T.MathUtils.lerp(a[2],b[2],t);
+  // 꼬리 가운데를 지나는 선에서 바깥쪽으로 민다. 넓적다리까지는 번지지 않는다
+  const dy=y-.259+.42*Math.max(0,-.155-z),far=Math.hypot(x,dy)||1e-6,up=Math.max(0,dy/far),down=Math.max(0,-dy/far),near=1-fade(far,.035-.012*down,.07-.014*down);
+  // 꼬리 밑의 오목한 구석은 뒤로도 밀어 둥글게 메운다
+  pos.setXYZ(i,x+x/far*wide*near,y+(dy/far*wide*(1-up)+rise*up)*near,z-.0045*down*near*fade(-z,.132,.149)*(1-fade(-z,.149,.200)));
+ }
+ // 옮긴 살갗에 맞게 면 방향을 돌린다. 그림의 이음매에서 갈라지지 않게 같은 자리의 점은 함께 센다
+ const seat=new Map<string,number>(),one=new Int32Array(pos.count),turn=new Float32Array(pos.count*3),A=new T.Vector3(),B=new T.Vector3(),C=new T.Vector3();
+ for(let i=0;i<pos.count;i++){const key=[old.getX(i),old.getY(i),old.getZ(i)].map(v=>Math.round(v*1e6)).join();if(!seat.has(key))seat.set(key,i);one[i]=seat.get(key)!}
+ const add=(from:T.BufferAttribute|T.InterleavedBufferAttribute)=>{
+  const sum=new Float32Array(pos.count*3);
+  for(let t=0;t<ix.count;t+=3){
+   const q=[0,1,2].map(c=>ix.getX(t+c));if(q.every(i=>old.getZ(i)>-.08))continue;
+   A.fromBufferAttribute(from,q[0]);B.fromBufferAttribute(from,q[1]).sub(A);C.fromBufferAttribute(from,q[2]).sub(A);B.cross(C);
+   for(const i of q){const w=one[i]*3;sum[w]+=B.x;sum[w+1]+=B.y;sum[w+2]+=B.z}
+  }
+  return sum;
+ },was=add(old),now=add(pos);
+ for(let i=0;i<pos.count;i++){
+  if(old.getZ(i)>-.085)continue;const w=one[i]*3;
+  A.fromArray(was,w).normalize();B.fromArray(now,w).normalize().sub(A);C.fromBufferAttribute(nor,i).add(B).normalize();nor.setXYZ(i,C.x,C.y,C.z);
+ }
+ g.setAttribute('position',pos);g.setAttribute('normal',nor);
+}
+
 /**
  * 모델에 있던 살집 변형(BodySize)은 한쪽에 6mm 남짓이고 꼬리와 다리까지 굵어진다.
  * 살이 붙는 배와 옆구리, 엉덩이, 목덜미만 살갗의 바깥쪽으로 부풀게 다시 만든다. 1 이면 통통하고 음수면 홀쭉하다.
@@ -522,7 +557,7 @@ export function animateHodu(model:ModelCat,look:Look,late=0){
   if(m.name==='CAT_Fur'){
    // 입술 선, 콧등, 털 길이는 처음 빚은 얼굴의 자리로 정한다. 모델에서 얼굴을 고치면 그 자리(_PAINT)가 살갗을 따라온다
    const at=mesh.geometry.attributes;mesh.geometry.setAttribute('aPaint',at._paint??at.position);
-   shapeMouth(mesh);flesh(mesh);splitFold(mesh);fur(m,kind,skin,gape);hairs.push(coat(mesh,m,eyeAt))}
+   shapeMouth(mesh);tailRoot(mesh);flesh(mesh);splitFold(mesh);fur(m,kind,skin,gape);hairs.push(coat(mesh,m,eyeAt))}
   else if(m.name==='CAT_Eye'||m.name==='CAT_Cornea'){
    seatEye(mesh);eyes(m,closed,tint);mesh.castShadow=false;
   }else if(m.name==='Hodu_Whiskers'){
