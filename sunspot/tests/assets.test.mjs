@@ -62,7 +62,7 @@ test('여는 화면은 큰 파일보다 먼저 나오고, 막대는 줄지 않�
  const order=['function failed(','DOMContentLoaded','function ready(','<style>','id="loading"','id="atelier"'].map(s=>{const i=html.indexOf(s);assert.ok(i>=0,s+' 없음');return i});
  assert.ok(steps.length&&order.every((v,i)=>!i||v>order[i-1])&&order[4]<steps[0].index&&order[2]<8000,order.join());
  // 크롬은 body 를 받기 전에는 아무것도 그리지 않는다. 안내가 보이려면 첫 스크립트부터 body 안에 있어야 한다
- assert.ok(/^<!doctype html><html lang="ko"><head>(<meta [^>]*>\s*)+<\/head><body><script>/.test(html)&&html.match(/<body/g).length===1);
+ assert.ok(/^<!doctype html><html lang="ko"><head>(<meta [^>]*>\s*)+<\/head><body><a id="cut"[^>]*>[^<]*<\/a><script>/.test(html)&&html.match(/<body/g).length===1);
  // 끊긴 것을 알리는 첫 스크립트는 파일의 맨 앞 1,700바이트 안에서 닫는 태그까지 끝난다
  assert.ok(raw.indexOf('</script>')+9<=1700,'첫 스크립트의 끝 '+raw.indexOf('</script>'));
  assert.ok(at.length>=15&&at.at(-1)<=.7,at.join());
@@ -91,9 +91,15 @@ test('받던 중에 끊기거나 열지 못하면 까닭과 다시 여는 단추
   const page={get childNodes(){return [{textContent:r.text},...r.cut?[r.cut]:[]]},appendChild(e){r.cut=e}};
   const doc={readyState:'loading',querySelector:q,createElement:node,addEventListener:(k,f)=>{assert.equal(k,'DOMContentLoaded');r.done=()=>{doc.readyState='interactive';f()}},get body(){return page},head:page,documentElement:page};
   Object.assign(r,new Function('window','document','location','setInterval','clearInterval',first+(early?'':second+';window.ready=ready')+';return {ready:window.ready,failed:w=>failed(w)}')(r.scope,doc,{reload(){r.again++}},(f,ms)=>{assert.equal(ms,1000);r.tick=(n=1)=>{while(n--&&!r.stopped)f()};return 7},id=>{assert.equal(id,7);r.stopped=true}));
-  r.shown=()=>{if(r.bare||r.cut)return !!r.cut;assert.equal(q('#loading').classList.contains('failed'),!q('#again').hidden);return !q('#again').hidden};return r};
+  r.shown=()=>{if(r.bare||r.cut)return !!r.cut&&/<button/.test(r.cut.innerHTML);assert.equal(q('#loading').classList.contains('failed'),!q('#again').hidden);return !q('#again').hidden};r.doc=doc;return r};
  // 여는 화면을 받기도 전에 끊겨도 안내하고, 다시 받아지면 거둔다
  {const r=open(true);r.text='a';r.tick(12);assert.ok(!r.shown());r.tick();assert.ok(r.shown());assert.match(r.cut.querySelector('p').textContent,/받다가 멈췄어요/);r.cut.querySelector('button').onclick();assert.equal(r.again,1);r.tick(30);assert.ok(r.shown());r.text+='a';r.tick();assert.ok(!r.shown())}
+ // 첫 스크립트도 다 받지 못했으면 다시 여는 글씨가 남고, 스크립트가 돌면 거둔다
+ assert.match(html,/<body><a id="cut" href="">다시 열기<\/a><script>/);assert.match(first,/\}calm\(\);/);
+ // 스크립트가 돌면 여는 화면을 받기 전에도 글이 보이고, 여는 화면이 오면 거둔다. 끊겼다가 다시 받아져도 글로 돌아온다
+ {const r=open(true);assert.match(r.cut.innerHTML,/가져오고 있어요/);const was=r.cut;r.text='a';r.tick(12);assert.equal(r.cut,was);r.tick();assert.ok(r.shown());r.text+='a';r.tick();assert.ok(!r.shown());assert.match(r.cut.innerHTML,/가져오고 있어요/);r.bare=false;r.text+='a';r.tick();assert.equal(r.cut,null)}
+ // 문서가 끝난 것을 두 번 알아채도 안내는 한 번만 띄운다. 누르고 있던 단추가 바뀌지 않는다
+ {const r=open(true,false,true),f=r.done;f();const was=r.cut;r.tick();f();assert.equal(r.cut,was)}
  // 첫 스크립트만 받고 문서가 끝나도 안내한다
  {const r=open(true,false,true);r.done();assert.ok(r.shown());assert.match(r.cut.querySelector('p').textContent,/다 받지 못했어요/)}
  // 여는 화면을 받던 중이면 단추의 글자까지 받았는지 알 수 없으므로 따로 안내한다. 여는 화면은 건드리지 않아, 안내를 띄운 것을 다시 받아지는 것으로 잘못 알지 않는다
@@ -108,6 +114,8 @@ test('받던 중에 끊기거나 열지 못하면 까닭과 다시 여는 단추
   if(!begun){assert.match(r.q('#loading p').textContent,/다 받지 못했어요/);r.q('#again').onclick();assert.equal(r.again,1)}
   r.tick(30);assert.ok(r.stopped);assert.equal(r.shown(),!begun)
  }
+ // 브라우저에서 받기를 멈추면 다 받았다는 알림 없이 문서만 끝난다
+ {const r=open();r.doc.readyState='complete';r.tick();assert.ok(r.shown());assert.ok(r.stopped)}
  // 연결이 끊겨 문서가 더 자라지 않는 때. 느리게라도 자라면 기다리고, 다시 받아지면 안내를 거둔다
  const r=open();for(let i=0;i<60;i++){if(i%10===0)r.text+='a';r.tick();assert.ok(!r.shown())}
  r.tick(12);assert.ok(r.shown());assert.match(r.q('#loading p').textContent,/받다가 멈췄어요/);r.tick(40);assert.ok(r.shown());

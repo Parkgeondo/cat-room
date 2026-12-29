@@ -59,7 +59,7 @@ test('여닫을 때 물건이 저마다 다르게 밀렸다가 제자리로 돌�
 });
 test('관성은 화면의 빠르기가 달라도 같고, 움직임을 줄이면 없다',()=>{
  const run=(fps,calm)=>{const {drawer,cam,scene}=setup();drawer.show(false,[]);let most=0;for(let t=0;t<fps*.8;t++){drawer.tick(1/fps,cam,calm);most=Math.max(most,Math.abs(drawer.items.get('jar').slip))}scene.updateMatrixWorld(true);return [drawer.items.get('jar').slip,most]};
- const [a,b,c]=[30,60,144].map(f=>run(f));assert.ok(Math.abs(a[0]-b[0])<.0004&&Math.abs(c[0]-b[0])<.0004,`${a[0]} ${b[0]} ${c[0]}`);assert.ok(b[1]>.002);assert.equal(run(60,true)[1],0)
+ const [a,b,c]=[30,60,144].map(f=>run(f)),near=run(59.94);assert.ok(Math.abs(near[1]-b[1])<.0004,`${near[1]} ${b[1]}`);assert.ok(Math.abs(a[0]-b[0])<.0004&&Math.abs(c[0]-b[0])<.0004,`${a[0]} ${b[0]} ${c[0]}`);assert.ok(b[1]>.002);assert.equal(run(60,true)[1],0)
 });
 test('다음 세트는 서랍이 다 닫힌 뒤에, 물건이 다 만들어져야 열린다',()=>{
  const {drawer,step,cam,w,h}=setup();drawer.show(false,[]);step(2.4);const wide=drawer.box.position.z,first=drawer.box;let opened=0;
@@ -68,6 +68,58 @@ test('다음 세트는 서랍이 다 닫힌 뒤에, 물건이 다 만들어져�
  go();step(.05);assert.equal(drawer.page,1);assert.equal(opened,1);assert.ok(!first.visible&&drawer.box.visible&&drawer.box.position.z<1.16);step(1.4);assert.ok(drawer.still);assert.ok(Math.abs(drawer.box.position.z-wide)<1e-6);
  // 넘기는 도중에 닫아도 멈추지 않고, 다시 열면 그대로 이어진다
  drawer.turnTo(0);step(.3);drawer.shut(cam);step(1.2);assert.ok(!drawer.moving);drawer.show(false,[]);step(2.4);assert.ok(drawer.still&&drawer.alone);assert.equal(drawer.page,1);assert.equal(opened,1)
+});
+test('넘기는 동안에는 다음 세트를 알리고 물건을 꺼내지 않으며, 열자마자 닫으면 바로 감춘다',()=>{
+ const {drawer,step,cam}=setup();drawer.show(false,[]);drawer.shut(cam);step(.1);assert.ok(!drawer.group.visible&&!drawer.moving);
+ drawer.show(false,[]);step(2.4);assert.equal(drawer.toward,0);assert.equal(drawer.hold('jar'),true);assert.equal(drawer.hold(''),true);step(.6);
+ const go=drawer.turnTo(1);assert.equal(drawer.toward,1);assert.equal(drawer.page,0);step(.2);assert.equal(drawer.hold('jar'),false);assert.equal(drawer.hold(''),true);go();step(2.4);assert.equal(drawer.toward,1);assert.equal(drawer.hold('cup'),true)
+});
+test('꺼내고 넣는 동안에도 칸막이를 뚫지 않고, 돌려 본 물건은 튀지 않고 돌아간다',()=>every([SCREENS[0],SCREENS[3],SCREENS[4]],({drawer,step,w,h},n)=>{
+ for(const id of SETS[n]){
+  const o=drawer.items.get(id),g=o.thing.group,q=new T.Quaternion(),p=new T.Vector3(),watch=()=>{const {out}=spill(drawer,o);assert.ok(out<0,`${w}x${h} ${id}이 칸막이를 뚫음 ${(out*1e3).toFixed(1)}mm`)};
+  drawer.hold(id);step(.7,watch);drawer.turn(1.6);step(.05);q.copy(g.quaternion);p.copy(g.position);drawer.hold('');step(1/60);assert.ok(q.angleTo(g.quaternion)<.12&&p.distanceTo(g.position)<.03,`${id}이 튐 ${q.angleTo(g.quaternion).toFixed(2)}`);
+  step(.7,watch);assert.equal(o.held,0);assert.equal(o.spin,0)
+ }
+}));
+test('꺼내는 도중에 어느 쪽으로 얼마나 돌려도 갑자기 뒤집히지 않는다',()=>every([SCREENS[0],SCREENS[3]],({drawer,step},n)=>{
+ for(const id of SETS[n])for(const by of [-.242,.242,-2,3.1]){
+  const g=drawer.items.get(id).thing.group,q=new T.Quaternion();let most=0;const watch=()=>{most=Math.max(most,q.angleTo(g.quaternion));q.copy(g.quaternion)};
+  drawer.hold(id);step(.26);q.copy(g.quaternion);drawer.turn(by);step(.02,watch);const jump=most;most=0;step(.6,watch);assert.ok(jump<Math.abs(by)+.35&&most<.75,`${id} ${by} ${jump.toFixed(2)} ${most.toFixed(2)}`);
+  // 여러 바퀴 돌려 본 뒤에 넣어도 반 바퀴 안에서 돌아간다
+  drawer.turn(20);step(.05);most=0;q.copy(g.quaternion);drawer.hold('');step(.7,watch);assert.ok(most<.75,`${id} 넣기 ${most.toFixed(2)}`)
+ }
+}));
+test('닫히는 도중에 다시 열면 책상 위 물건은 처음부터 색이 빠져 있다',()=>{
+ const {drawer,things,step,cam}=setup();let done=0;drawer.show(false,[]);step(2.4);drawer.hold('walnut');step(.7);drawer.shut(cam,'walnut',things.rest('walnut','vase'),()=>done++);step(.2);
+ drawer.show(false,['walnut']);assert.equal(done,1);assert.equal(drawer.items.get('walnut').pale.value,1);step(.5);assert.equal(drawer.items.get('walnut').pale.value,1);
+ // 날아가는 사이에 자리가 바뀌면 바로 놓인 것으로 친다. 알리는 것은 한 번뿐이다
+ drawer.hold('walnut');step(1.2);drawer.shut(cam,'walnut',things.rest('walnut','vase'),()=>done++);step(.4);assert.equal(done,1);drawer.finish();assert.equal(done,2);step(1.2);assert.equal(done,2)
+});
+test('서랍을 짜다가 그만두게 되면 반쯤 짠 서랍을 남기지 않고, 다음에 온전히 짠다',()=>{
+ const {drawer,step}=setup(),real=drawer.shadow;let left=2;drawer.shadow=(...a)=>{if(!left--)throw new Error('그림판 없음');return real(...a)};
+ assert.throws(()=>drawer.show(false,[]),/그림판/);assert.ok(!drawer.open&&!drawer.pages[0]);assert.equal(drawer.group.children.filter(o=>o!==drawer.front).length,0);step(.1);
+ drawer.shadow=real;drawer.show(false,[]);step(2.4);assert.deepEqual([...drawer.items.keys()].sort(),[...SETS[0]].sort());assert.ok(drawer.full);assert.equal(drawer.front.children.length,4);
+ // 연 채로 화면을 돌리다가 짜지 못해도 멈추지 않는다
+ left=2;drawer.shadow=(...a)=>{if(!left--)throw new Error('그림판 없음');return real(...a)};assert.throws(()=>drawer.reshape(true),/그림판/);assert.ok(!drawer.full);step(.2);drawer.shadow=real
+});
+test('키 큰 물건은 뒤 칸 앞으로 솟은 윗부분을 눌러도 고른다',()=>every([SCREENS[0],SCREENS[3]],({drawer,cam},n)=>{
+ const ray=new T.Raycaster(),b=new T.Box3(),c=new T.Vector3();
+ for(const id of SETS[n]){
+  // 물건에 처음 닿는 광선이면 어느 높이든 그 물건이다
+  b.setFromObject(drawer.items.get(id).thing.group).getCenter(c);for(const k of [.2,.5,.8]){ray.setFromCamera(c.setY(T.MathUtils.lerp(b.min.y,b.max.y,k)).clone().project(cam),cam);
+   const hit=[...drawer.items.values()].flatMap(o=>{const l=[];o.thing.group.traverse(m=>{if(m.isMesh)l.push(...ray.intersectObject(m,false).map(h=>[h.distance,o.id]))});return l}).sort((a,b)=>a[0]-b[0])[0];if(hit)assert.equal(drawer.pick(ray),hit[1])}
+ }
+}));
+test('닫힌 서랍에서는 꺼낼 수 없고, 화면을 돌려도 책상 위 물건의 색이 잠깐 돌아오지 않는다',()=>{
+ const {drawer,step,cam}=setup();assert.equal(drawer.hold('jar'),false);assert.equal(drawer.hold(''),true);drawer.show(false,['jar']);step(2.4);
+ drawer.reshape(true);assert.equal(drawer.items.get('jar').pale.value,1);assert.equal(drawer.items.get('globe').pale.value,0);drawer.shut(cam);step(1.2);assert.equal(drawer.hold('jar'),false)
+});
+test('물건을 만들지 못하면 준비가 거절되고, 화면은 멈추지 않으며 다시 열 수 있다',async()=>{
+ const {drawer,step,cam,things}=setup(),real=things.model.bind(things),log=console.error;drawer.show(false,[]);step(2.4);
+ const go=drawer.turnTo(1);assert.ok(go);things.model=(id,...a)=>{if(id==='vase')throw new Error('그림판 없음');return real(id,...a)};
+ await assert.rejects(drawer.prepare(false,1,async()=>{}),/그림판/);step(.6);drawer.shut(cam);step(1.2);assert.ok(!drawer.moving);
+ try{console.error=()=>{};drawer.show(false,[]);step(2.4);assert.ok(drawer.alone);const next=drawer.turnTo(1);next();step(2.4);assert.equal(drawer.page,1);assert.equal(drawer.hold('vase'),false);assert.ok(drawer.hold('cup'))}finally{console.error=log}
+ things.model=real;drawer.hold('');drawer.stock([]);assert.ok(drawer.hold('vase'))
 });
 test('책상 위에 있는 물건은 색이 빠지고, 넣어 두면 색이 돌아온다',()=>{
  const {drawer,step,flip,cam,put}=setup();drawer.show(false,['jar',...put]);step(2.4);const pale=id=>drawer.items.get(id).pale.value;
@@ -99,7 +151,9 @@ test('놓은 물건은 제 크기로 커지며 화면을 벗어나지 않고 놓
 
   const {drawer,things,step,cam,flip,w,h}=setup(screen),to=things.rest(id,slot);drawer.show(w<h,[]);step(2.4);if(!drawer.items.has(id))flip(1);drawer.hold(id);step(.7);
   // 놓일 자리가 화면 끝에 걸치거나 화면 밖이면 거기까지는 나가도 된다
-  let done=0,last,size;const goal=new T.Vector3();const g=drawer.items.get(id).thing.group,p=new T.Vector3();drawer.shut(cam,id,to,()=>done++);
+  let done=0,last,size;const goal=new T.Vector3();const g=drawer.items.get(id).thing.group,p=new T.Vector3(),from=g.getWorldPosition(new T.Vector3()).project(cam);drawer.shut(cam,id,to,()=>done++);
+  // 손에 들려 있던 자리에서 튀지 않고 떠난다
+  step(1/60);g.getWorldPosition(p).project(cam);assert.ok(Math.hypot((p.x-from.x)*w,(p.y-from.y)*h)/2<4,`${id}이 튐`);
   step(1.2,()=>{if(done||!drawer.moving)return;g.getWorldPosition(p);last=p.clone();size=g.scale.x;p.project(cam);goal.copy(to.at).project(cam);assert.ok(Math.abs(p.x)<Math.max(1,Math.abs(goal.x)+.01)&&Math.abs(p.y)<Math.max(1,Math.abs(goal.y)+.01)&&p.z<1,`${id}이 화면 밖 ${p.x.toFixed(2)} ${p.y.toFixed(2)}`)});
   assert.equal(done,1);assert.ok(last.distanceTo(to.at)<.01,`${id} ${last.distanceTo(to.at)}`);assert.ok(Math.abs(size-1)<.02);assert.ok(!drawer.group.visible&&!drawer.moving)
  }
@@ -120,7 +174,7 @@ test('닫히는 도중에 다시 열어도 되고, 여닫고 넘기기를 되풀
  // 닫는 동안에는 방의 셈을 다시 시작하고, 닫히면 그리지 않는다
  drawer.shut(cam);step(.1);assert.ok(!drawer.alone&&drawer.moving);step(1.2);assert.ok(!drawer.moving&&!drawer.group.visible);
  // 화면을 돌리면 새 모양으로 다시 짠다. 넘기던 중이어도 멈추지 않는다
- drawer.show(false,[]);step(2.4);drawer.turnTo(1);step(.2);drawer.reshape(true);step(.1);assert.ok(drawer.still);assert.equal([...drawer.items.values()].filter(o=>o.thing).length,SETS[0].length);
+ drawer.show(false,[]);step(2.4);drawer.turnTo(1);step(.2);drawer.reshape(true);step(.1);assert.ok(drawer.still);assert.equal(drawer.toward,0);assert.equal([...drawer.items.values()].filter(o=>o.thing).length,SETS[0].length);
  drawer.reshape(false);step(1);flip(1);flip(0);assert.equal(count(),first)
 });
 test('미리 만들어 두는 일은 그만두라고 하면 멈춘다',async()=>{

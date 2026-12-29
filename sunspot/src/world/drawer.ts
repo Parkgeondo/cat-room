@@ -31,7 +31,7 @@ const ease=(t:number)=>t*t*t*(t*(t*6-15)+10);
 type Rgb=[number,number,number];
 
 /** w, d 는 칸의 너비와 깊이, size 와 mid 는 칸에 맞춘 크기(scale)로 잰 것이다. pale 은 색이 빠진 정도. slip, tip 은 관성으로 밀리고 기운 만큼, play 는 칸 안에서 밀릴 수 있는 거리, foot 은 바닥에 닿은 곳의 반깊이 */
-interface Item{id:string,cell:T.Vector3,w:number,d:number,thing:Thing|null,grown:number,shade:T.Mesh,around:T.IUniform<T.Vector3[]>,pale:T.IUniform<number>,mid:T.Vector3,size:number,scale:number,held:number,lift:T.Vector3,foot:number,play:number,slip:number,slipBy:number,tip:number,tipBy:number}
+interface Item{id:string,cell:T.Vector3,w:number,d:number,thing:Thing|null,grown:number,shade:T.Mesh,around:T.IUniform<T.Vector3[]>,pale:T.IUniform<number>,mid:T.Vector3,size:number,scale:number,held:number,spin:number,lift:T.Vector3,foot:number,play:number,slip:number,slipBy:number,tip:number,tipBy:number}
 /** 서랍 한 세트 */
 interface Page{box:T.Group,items:Map<string,Item>}
 /** 이름표를 붙일 화면의 자리 (px) */
@@ -48,7 +48,7 @@ export class Drawer{
  private gate=1;private speed=0;
  /** 책상 위에 놓여 있는 물건 */
  private out:string[]=[];
- private held='';private spin=0;private idle=0;
+ private held='';private idle=0;
  private tall=false;private deep=0;private wide=0;
  private light:T.IUniform<T.Vector3[]>={value:[]};
  /** 산 물건이 날아가 놓일 자리. from 과 turn 은 카메라에서 본 자리와 방향이라, 시선이 옮겨 가는 동안에도 화면에 남는다 */
@@ -62,6 +62,8 @@ export class Drawer{
  get open(){return this.want}
  /** 보이는 세트와 그 물건 */
  get page(){return this.n}
+ /** 세트를 바꾸는 중이면 다음에 보일 세트 */
+ get toward(){return this.next?.n??this.n}
  private get box(){return this.pages[this.n]!.box}
  private get items(){return this.pages[this.n]!.items}
  /** 세트를 바꾸는 중이 아니다 */
@@ -98,8 +100,14 @@ export class Drawer{
  private build(tall:boolean,n:number){
   if(tall!==this.tall||!this.wide){this.empty();this.tall=tall;this.next=null;this.gate=1}
   if(this.pages[n])return;
-  const rows=(tall?TALL:WIDE)[n],W=this.wide=tall?CELL*2:CELL*4,D=this.deep=tall?CELL*4:CELL*2,deep=D/rows.length,box=new T.Group(),items=new Map<string,Item>(),add=(...o:T.Object3D[])=>box.add(...o);
-  box.visible=false;this.group.add(box);this.pages[n]={box,items};
+  // 짜다가 그만두게 되면 짜던 것을 치우고, 다음에 처음부터 다시 짠다
+  const box=new T.Group(),front:T.Object3D[]=[];
+  try{const items=this.frame(tall,n,box,front);this.toss(this.front);this.front.clear();this.front.add(...front);box.visible=false;this.group.add(box);this.pages[n]={box,items}}
+  catch(e){this.toss(box);for(const o of front)this.toss(o);throw e}
+ }
+ /** 세트 n 의 서랍은 box 에, 책상의 앞면은 front 에 짠다 */
+ private frame(tall:boolean,n:number,box:T.Group,front:T.Object3D[]){
+  const rows=(tall?TALL:WIDE)[n],W=this.wide=tall?CELL*2:CELL*4,D=this.deep=tall?CELL*4:CELL*2,deep=D/rows.length,items=new Map<string,Item>(),add=(...o:T.Object3D[])=>box.add(...o);
   // 바닥에 깐 천. 벽 가까이로 갈수록 어둡다
   const near=(d:number)=>1-.62*Math.exp(-d/.022),cloth=new T.PlaneGeometry(W,D,Math.round(W/.0078),Math.round(D/.0078)).rotateX(-Math.PI/2),P=cloth.attributes.position,C=new Float32Array(P.count*3),U=new Float32Array(P.count*2),tone:Rgb=[.085,.205,.150];
   for(let i=0;i<P.count;i++){
@@ -126,16 +134,16 @@ export class Drawer{
   knob.setAttribute('color',new T.Float32BufferAttribute(Array.from({length:knob.attributes.position.count},()=>[.80,.52,.20]).flat(),3));
   for(const x of tall?[0]:[-W*.27,W*.27]){const k=new T.Mesh(knob,this.brass);k.position.set(x,UNDER-.004-tallness/2,.020);add(k)}
   // 책상 앞면. 서랍이 나오는 구멍의 양옆과 아래
-  const deskGroup=this.front;this.toss(deskGroup);deskGroup.clear();
   const span=2-face/2,apron=tallness+.012,side=(p:T.Vector3)=>lerp(.62,.95,smoothstep(p.y,-apron/2,apron/2));
-  for(const s of [-1,1])deskGroup.add(this.plank(span,apron,.022,s*(face/2+span/2+.0015),UNDER+.004-apron/2,FRONT-.011,{color:[.56,.310,.150],cut:[1,4,1],tone:side}));
-  const hole=new T.Mesh(new T.PlaneGeometry(face+.006,apron),new T.MeshBasicMaterial({color:0x120904,fog:false}));hole.position.set(0,UNDER+.004-apron/2,FRONT-.013);deskGroup.add(hole);
+  for(const s of [-1,1])front.push(this.plank(span,apron,.022,s*(face/2+span/2+.0015),UNDER+.004-apron/2,FRONT-.011,{color:[.56,.310,.150],cut:[1,4,1],tone:side}));
+  const hole=new T.Mesh(new T.PlaneGeometry(face+.006,apron),new T.MeshBasicMaterial({color:0x120904,fog:false}));hole.position.set(0,UNDER+.004-apron/2,FRONT-.013);front.push(hole);
   // 마루: 책상 밑으로 갈수록 어둡다
-  const floor=this.plank(5,.02,3.4,0,-.735,2.2,{along:'x',color:[.30,.155,.075],cut:[24,1,24],tone:p=>lerp(.10,.62,smoothstep(p.z+2.2,1.15,3))*lerp(1,.6,Math.abs(p.x)/2.5)});deskGroup.add(floor);
+  const floor=this.plank(5,.02,3.4,0,-.735,2.2,{along:'x',color:[.30,.155,.075],cut:[24,1,24],tone:p=>lerp(.10,.62,smoothstep(p.z+2.2,1.15,3))*lerp(1,.6,Math.abs(p.x)/2.5)});front.push(floor);
   rows.forEach((row,j)=>row.forEach((id,i)=>{
    const w=W/row.length,shade=this.shadow(.118,.112,.8),cell=new V((i+.5)*w-W/2,FLOOR+.0006,-D+(j+.5)*deep);shade.position.copy(cell).add(this.p.set(.002,.0006,.004));shade.visible=false;box.add(shade);
-   items.set(id,{id,cell,w,d:deep,thing:null,grown:0,shade,around:{value:this.around(1)},pale:{value:0},mid:new V(),size:.1,scale:1,held:0,lift:new V(),foot:.04,play:.01,slip:0,slipBy:0,tip:0,tipBy:0});
+   items.set(id,{id,cell,w,d:deep,thing:null,grown:0,shade,around:{value:this.around(1)},pale:{value:0},mid:new V(),size:.1,scale:1,held:0,spin:0,lift:new V(),foot:.04,play:.01,slip:0,slipBy:0,tip:0,tipBy:0});
   }));
+  return items;
  }
  private front=new T.Group();
  /** 재질에 색을 빼는 셈을 더한다 */
@@ -165,11 +173,12 @@ export class Drawer{
  /** 물건 하나를 만들어 칸에 넣는다. 새싹은 자란 만큼 다시 만든다 */
  private fill(page:Page,o:Item){
   if(o.thing&&(o.id!=='sprout'||o.grown===this.things.grown))return false;
-  if(o.thing){page.box.remove(o.thing.group);this.toss(o.thing.group)}
-  o.grown=this.things.grown;o.thing=this.things.model(o.id,o.around,.5);this.fade(o);this.settle(o,page.box);o.shade.visible=true;return true;
+  // 만들지 못하면 있던 것을 그대로 둔다
+  const was=o.thing;o.thing=this.things.model(o.id,o.around,.5);o.grown=this.things.grown;if(was){page.box.remove(was.group);this.toss(was.group)}
+  this.fade(o);this.settle(o,page.box);o.shade.visible=true;return true;
  }
- /** 책상 위에 있는 물건을 알린다. 그 물건은 색이 빠진다 */
- stock(out:string[]){this.out=out;const page=this.pages[this.n];if(page)for(const o of page.items.values())if(this.fly?.item!==o)this.fill(page,o)}
+ /** 책상 위에 있는 물건을 알린다. 그 물건은 색이 빠진다. 만들지 못한 물건이 있어도 화면은 멈추지 않는다 */
+ stock(out:string[]){this.out=out;const page=this.pages[this.n];if(page)for(const o of page.items.values())if(this.fly?.item!==o)try{this.fill(page,o)}catch(e){console.error(e)}}
  private faded(o:Item){return this.out.includes(o.id)?1:0}
  /** 세트를 한꺼번에 만들면 화면이 멈칫하므로, 물건을 하나 만들 때마다 쉰다. go 가 false 면 그만둔다 */
  async prepare(portrait:boolean,n:number,rest:()=>Promise<unknown>,go:()=>boolean=()=>true){
@@ -185,10 +194,12 @@ export class Drawer{
  }
  /** 화면을 돌려 모양이 달라졌으면 다시 짠다 */
  reshape(portrait:boolean){if(this.want&&portrait!==this.tall){this.finish();this.build(portrait,this.n);this.box.visible=true;this.held='';this.stock(this.out);this.settleAll()}}
- /** 색을 바로 맞춘다. 열려 있을 때 바뀐 것만 서서히 변한다 */
- private settleAll(){for(const p of this.pages)for(const o of p?.items.values()??[])if(!this.t||p!==this.pages[this.n])o.pale.value=this.faded(o)}
+ /** 보이는 세트의 물건이 모두 만들어져 있다 */
+ get full(){const page=this.pages[this.n];return !!page&&[...page.items.values()].every(o=>o.thing)}
+ /** 색을 바로 맞춘다. 열려 있는 동안 바뀐 것만 서서히 변한다 */
+ private settleAll(){for(const p of this.pages)for(const o of p?.items.values()??[])o.pale.value=this.faded(o)}
  /** 다음 세트로 간다. 서랍이 닫히고, ready 를 부른 뒤에 다음 세트가 든 채로 열린다 */
- turnTo(n:number,opened:()=>void=()=>{}){if(!this.alone||!this.still||n===this.n||!SETS[n])return null;this.held='';const next={n,ready:false,opened};this.next=next;return ()=>{next.ready=true}}
+ turnTo(n:number,opened:()=>void=()=>{}){if(!this.want||!this.still||n===this.n||!SETS[n])return null;this.held='';const next={n,ready:false,opened};this.next=next;return ()=>{next.ready=true}}
  /** 닫는다. 새로 놓은 물건은 to 자리로 날아가고, 놓이면 done 을 부른다 */
  shut(cam:T.PerspectiveCamera,id='',to?:{at:T.Vector3,face:number},done:()=>void=()=>{}){
   this.want=false;this.next=null;this.finish();const o=this.pages[this.n]?.items.get(id);
@@ -196,17 +207,21 @@ export class Drawer{
   else done();
   this.held='';
  }
- private finish(){const f=this.fly;if(!f)return;this.fly=null;f.item.held=0;f.item.pale.value=this.faded(f.item);f.item.thing!.group.scale.setScalar(f.item.scale);f.done()}
- /** 물건을 꺼내 든다. 빈 이름이면 도로 넣는다 */
- hold(id:string){this.held=this.still&&this.items.get(id)?.thing?id:'';this.spin=0;this.idle=0}
+ /** 날아가던 물건을 바로 놓인 것으로 친다 */
+ finish(){const f=this.fly;if(!f)return;this.fly=null;f.item.held=f.item.spin=0;f.item.pale.value=this.faded(f.item);f.item.thing!.group.scale.setScalar(f.item.scale);f.done()}
+ /** 물건을 꺼내 든다. 빈 이름이면 도로 넣는다. 닫혀 있거나 세트를 바꾸는 중이라 꺼낼 수 없으면 false. 돌려 본 만큼은 다 넣을 때까지 남는다 */
+ hold(id:string){this.held=this.want&&this.still&&this.pages[this.n]?.items.get(id)?.thing?id:'';this.idle=0;return this.held===id}
  /** 든 물건을 손가락으로 돌린다 */
- turn(by:number){this.spin+=by;this.idle=-1.6}
+ turn(by:number){const o=this.items.get(this.held);if(o)o.spin+=by;this.idle=-1.6}
  tap(){this.items.get(this.held)?.thing?.tap?.()}
- /** 광선이 닿은 칸. 든 물건이면 'held' */
+ /** 광선이 닿은 물건이나 칸. 든 물건이면 'held'. 키 큰 물건은 뒤 칸을 가리므로 보이는 물건부터 본다 */
  pick(ray:T.Raycaster):string|null{
   if(!this.still)return null;
   const h=this.items.get(this.held);
   if(h?.thing){const b=new T.Box3().setFromObject(h.thing.group);if(ray.ray.intersectsBox(b))return 'held'}
+  let hit:string|null=null,near=Infinity;
+  for(const i of this.items.values())i.thing?.group.traverse(m=>{if(!(m instanceof T.Mesh)||!m.visible)return;const d=ray.intersectObject(m,false)[0]?.distance??Infinity;if(d<near){near=d;hit=i.id}});
+  if(hit)return hit;
   const lid=FLOOR+.05,{origin:o,direction:d}=ray.ray,k=(lid-o.y)/d.y,x=o.x+d.x*k,z=o.z+d.z*k-this.box.position.z;
   for(const i of this.items.values())if(Math.abs(x-i.cell.x)<i.w/2&&Math.abs(z-i.cell.z)<i.d/2)return i.id;
   return null;
@@ -242,20 +257,28 @@ export class Drawer{
   if(!k||!cam)return;
   // 카메라 앞, 안내판 위의 빈 곳에 든다
   const half=Math.tan(cam.fov*Math.PI/360),far=o.size/(2*half*Math.min(this.tall?.40:.46,cam.aspect*.62));
-  this.q.copy(cam.quaternion).multiply(this.r.setFromEuler(this.e.set(.30,this.spin,0)));
+  // 돌려 본 만큼은 따로 더한다. 한데 섞으면 꺼내는 도중에 돌릴 때 도는 쪽이 갑자기 뒤집힌다
+  this.q.copy(cam.quaternion).multiply(this.r.setFromEuler(this.e.set(.30,0,0)));
+  const m=ease(clamp((o.held-.24)/.76,0,1));g.quaternion.slerp(this.q,m).multiply(this.r.setFromEuler(this.e.set(0,o.spin*m,0)));
+  this.q.multiply(this.r.setFromEuler(this.e.set(0,o.spin,0)));
   this.p.set(0,half*far*.26,-far).applyQuaternion(cam.quaternion).add(cam.position).sub(this.box.position).sub(this.eye.copy(o.mid).applyQuaternion(this.q));
-  g.position.lerp(this.p,k);g.position.y+=.05*Math.sin(Math.PI*k);g.quaternion.slerp(this.q,k);
+  // 칸막이보다 높이 든 다음에 옆으로 옮기고 돌린다
+  const y=lerp(g.position.y,this.p.y,k)+.066*smoothstep(o.held,0,.3)*(1-k);
+  g.position.lerp(this.p,m).y=y;
  }
  /** 한 칸. 바뀐 것이 있으면 true */
  tick(dt:number,cam:T.PerspectiveCamera,calm=false){
-  if(!this.want&&!this.t)return;
+  // 열자마자 닫아 한 번도 움직이지 않았어도 감춘다. 서랍을 짜지 못했을 때도 그렇다
+  if(!this.want&&!this.t||!this.pages[this.n]){this.t=0;this.group.visible=false;return}
   dt=Math.min(dt,.05);
   // 서랍이 빨라지고 느려지는 만큼 물건이 밀린다. 화면의 빠르기가 달라도 같게 움직이도록 잘게 나누어 센다
-  for(let left=dt;left>1e-9;){const h=Math.min(left,1/240),z=this.place();left-=h;this.move(h,calm);const v=(this.place()-z)/h,a=(v-this.speed)/h;this.speed=v;this.jolt(calm?0:clamp(a,-14,14),h)}
-  this.idle+=dt;if(this.held&&this.idle>0&&!calm)this.spin+=dt*.55*Math.min(1,this.idle);
+  for(let n=Math.max(1,Math.ceil(dt*240-.01)),h=dt/n;n>0&&h;n--){const z=this.place();this.move(h,calm);const v=(this.place()-z)/h,a=(v-this.speed)/h;this.speed=v;this.jolt(calm?0:clamp(a,-14,14),h)}
+  this.idle+=dt;const up=this.items.get(this.held);if(up&&this.idle>0&&!calm)up.spin+=dt*.55*Math.min(1,this.idle);
   let dim=0;
   for(const o of this.items.values()){
-   o.held=clamp(o.held+dt/(calm?.1:.55)*(this.held===o.id?1:-1),0,1);dim=Math.max(dim,o.held);
+   o.held=clamp(o.held+dt/(calm?.1:.55)*(this.held===o.id?1:-1),0,1);if(!o.held&&this.held!==o.id)o.spin=0;
+   // 여러 바퀴 돌려 봤어도 넣을 때는 가까운 쪽으로 돌아간다
+   if(o.held===1)o.spin-=Math.PI*2*Math.round(o.spin/Math.PI/2);dim=Math.max(dim,o.held);
    if(o.thing&&this.fly?.item!==o){this.pose(o,cam);const to=this.faded(o);o.pale.value=calm?to:clamp(o.pale.value+dt/.45*(to?1:-1),0,1)}
    (o.shade.material as T.MeshBasicMaterial).opacity=lerp(.8,.42,o.pale.value)*(1-ease(o.held))*(o.id==='glasses'?.4:1);
   }
@@ -267,12 +290,12 @@ export class Drawer{
    // 닫히는 동안 포물선을 그리며 놓일 자리로 간다
    const u=ease(clamp((.70-this.t)/.68,0,1)),g=f.item.thing!.group;
    // 놓일 자리가 아직 화면 위에 있는 동안에는 화면 가장자리를 따라 간다
-   const half=Math.tan(cam.fov*Math.PI/360),c=this.p.copy(f.from).lerp(cam.worldToLocal(this.eye.copy(f.to)),u),top=half*-c.z*(.74+5*smoothstep(u,.85,1));
-   // 키가 큰 물건도 윗부분이 잘리지 않게
-   c.y=clamp(c.y,-top,Math.max(-top,top-f.item.size*lerp(1,1/f.item.scale,u)*.7*(1-smoothstep(u,.6,.95))));c.x=clamp(c.x,-top*cam.aspect,top*cam.aspect);g.position.copy(cam.localToWorld(c)).sub(this.box.position);g.scale.setScalar(lerp(f.item.scale,1,u));
+   const half=Math.tan(cam.fov*Math.PI/360),c=this.p.copy(f.from).lerp(cam.worldToLocal(this.eye.copy(f.to)),u),top=half*-c.z*(.74+5*smoothstep(u,.85,1)),{x,y}=c,k=smoothstep(u,0,.2);
+   // 키가 큰 물건도 윗부분이 잘리지 않게. 손에 들려 있던 자리에서 튀지 않도록 서서히 맞춘다
+   c.y=clamp(c.y,-top,Math.max(-top,top-f.item.size*lerp(1,1/f.item.scale,u)*.7*(1-smoothstep(u,.6,.95))));c.x=clamp(c.x,-top*cam.aspect,top*cam.aspect);c.x=lerp(x,c.x,k);c.y=lerp(y,c.y,k);g.position.copy(cam.localToWorld(c)).sub(this.box.position);g.scale.setScalar(lerp(f.item.scale,1,u));
    g.quaternion.copy(cam.quaternion).multiply(f.turn).slerp(this.r.setFromEuler(this.e.set(0,f.face,0)),u);
   }
-  if(!this.t&&!this.want){this.finish();this.gate=1;this.speed=0;for(const o of this.items.values())o.held=o.slip=o.slipBy=o.tip=o.tipBy=0;this.group.visible=false}
+  if(!this.t&&!this.want){this.finish();this.gate=1;this.speed=0;for(const o of this.items.values())o.held=o.spin=o.slip=o.slipBy=o.tip=o.tipBy=0;this.group.visible=false}
  }
  /** 서랍을 h 초만큼 여닫는다. 세트를 바꿀 때는 닫힌 채로 물건이 다 만들어지기를 기다린다 */
  private move(h:number,calm:boolean){
@@ -280,8 +303,8 @@ export class Drawer{
   if(!this.want)return;
   if(!next){this.gate=Math.min(1,this.gate+h/(calm?.12:OPEN));return}
   this.gate=Math.max(0,this.gate-h/(calm?.12:SHUT));if(this.gate||!next.ready)return;
-  this.box.visible=false;for(const o of this.items.values())o.held=0;
-  this.build(this.tall,next.n);this.n=next.n;this.next=null;this.box.visible=true;this.stock(this.out);for(const o of this.items.values()){o.held=o.slip=o.slipBy=o.tip=o.tipBy=0;o.pale.value=this.faded(o)}
+  this.box.visible=false;for(const o of this.items.values())o.held=o.spin=0;
+  this.build(this.tall,next.n);this.n=next.n;this.next=null;this.box.visible=true;this.stock(this.out);for(const o of this.items.values()){o.held=o.spin=o.slip=o.slipBy=o.tip=o.tipBy=0;o.pale.value=this.faded(o)}
   this.speed=0;next.opened();
  }
  /** 서랍이 a(m/s²)로 빨라질 때 물건이 뒤처졌다가 용수철처럼 돌아온다 */

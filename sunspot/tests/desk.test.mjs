@@ -660,7 +660,7 @@ test('목록을 다시 그리면 하던 일의 단추로 초점이 돌아가고,
  const code=source();for(const s of ["hold(o,()=>detail(id));return","dataset.key=w.id","?'move':'fetch'):'buy'","dataset.key='stow'","dataset.key='back';back.dataset.safe=''","dataset.key=[s.id,other?.id??'',at].join('/')"])assert.ok(code.includes(s),s);
  // 목록을 내려 둔 만큼은 초점을 맞추기 전에 되돌려, 짚은 단추가 화면 밖에 남지 않는다. 창 크기가 바뀌어도 짚은 것은 그대로다
  assert.match(code,/hold\(o,\(\)=>\{[^\n]*o\.scrollTop=top\}[,)]/);assert.match(code,/'resize',\(\)=>\{if\(placing\)again\(\)/);
- assert.match(code,/state=\[[^\n]*JSON\.stringify\(store\.book\.seats\)\]/);assert.match(code,/b\.move\(placing,slot,drew\)/)
+ assert.match(code,/state=\[[^\n]*JSON\.stringify\(store\.book\.seats\)\]/);assert.match(code,/b\.move\(placing,slot,seen\)/);assert.match(code,/tell,slot=>choose\(slot,grasp\)/)
 });
 test('서랍에서 짚고 있던 단추가 다른 일을 하게 되면 장부를 바꾸지 않는 단추로 옮긴다',()=>{
  const code=source(),i=code.indexOf('function counter('),j=code.indexOf('/** 서랍을 닫았다가 다음',i);assert.ok(i>0&&j>i);
@@ -669,6 +669,23 @@ test('서랍에서 짚고 있던 단추가 다른 일을 하게 되면 장부를
  const run=new Function('w',`const {${Object.keys(w)}}=w;let held='cup',sheet=0;${stripTypeScriptTypes(code.slice(i,j))};return id=>{held=id;counter()}`)(w),main=q('#take'),go=el=>{document.activeElement=el};
  run('cup');go(main);run('cup');assert.equal(document.activeElement,main);cup.slot=null;run('cup');assert.equal(document.activeElement,q('#leave'));go(main);run('cup');assert.equal(document.activeElement,main);
  cup.slot='tea';run('cup');assert.equal(document.activeElement,q('#leave'));go(q('#stow'));cup.slot=null;run('cup');assert.equal(document.activeElement,q('#leave'));w.store.book.coins=30;run('yarn');go(main);w.store.book.coins=10;run('yarn');assert.equal(document.activeElement,q('#leave'))
+});
+test('단추를 누르는 사이 그 단추가 하는 일이 바뀌면 떼어도 아무 일도 하지 않는다',()=>{
+ const on={},kit=piece('let pressed:',"// 방을 누른 것만 센다",'document','x:0',{document:{addEventListener:(e,f)=>on[e]=f}}),make=key=>{const b={dataset:{key},closest:()=>b,contains:t=>t===b};return b};assert.ok(kit);const down=(how,b,more={})=>on[how]({target:b,repeat:false,key:'Enter',...more}),click=(b,detail)=>{let stopped=false;on.click({target:b,detail,stopImmediatePropagation(){stopped=true},preventDefault(){}});return stopped};
+ /** 단추를 누르고, 사이에 between 을 한 다음 뗀다. 막혔으면 true */
+ const push=(b,between,how='pointerdown',detail=how==='keydown'?0:1)=>{let stopped=false;on[how]({target:b,repeat:false,key:'Enter'});between?.();on.click({target:b,detail,stopImmediatePropagation(){stopped=true},preventDefault(){}});return stopped};
+ for(const how of ['pointerdown','keydown']){const b=make('cupmove');assert.ok(!push(b,null,how));assert.ok(push(b,()=>b.dataset.key='cupfetch',how));assert.ok(!push(b,null,how))}
+ // 눌렀다가 밖에서 뗀 단추를 나중에 화면 읽기 도구가 누르는 것은 막지 않는다
+ {const b=make('a');on.pointerdown({target:b});b.dataset.key='b';let stopped=false;on.click({target:b,detail:0,stopImmediatePropagation(){stopped=true},preventDefault(){}});assert.ok(!stopped)}
+ // 코인이 모자라 누를 수 없던 단추가 누르는 사이 살아나도 사지 않는다
+ {const b=make('cupbuy');b.disabled=true;assert.ok(push(b,()=>b.disabled=false))}
+ // 마우스로 누른 채 글쇠를 눌러도 마우스로 누른 것을 잊지 않고, Shift 처럼 단추를 누르지 않는 글쇠는 기억하지 않는다
+ {const b=make('a');down('pointerdown',b);down('keydown',b,{key:'Shift'});b.dataset.key='b';assert.ok(click(b,1));down('keydown',b,{key:'Shift'});b.dataset.key='c';assert.ok(!click(b,0))}
+ // 길게 누른 Enter 는 초점이 옮겨 간 단추를 누르지 않는다
+ for(const [repeat,want] of [[false,false],[true,true]]){let kept=false;down('keydown',make('a'),{repeat,preventDefault(){kept=true}});assert.equal(kept,want)}
+ // 방을 누른 채 다른 손가락으로 안내판을 건드려도 처음 누를 때 본 것이 남는다
+ {const f={};piece("document.addEventListener('pointerdown',e=>{if((e.target","\n// ---- 고양이 꾸미기",'document,drew,seen','x:0',{document:{addEventListener:(e,g)=>f[e]=g},drew:1,seen:0});assert.match(source(),/id==='room'\)grasp=drew/)}
+ const code=source();assert.match(code,/b\.dataset\.key=label;/);assert.match(code,/q\('#leave'\)\.dataset\.key=/)
 });
 test('소리 크기 막대는 가운데 단추를 다 누른 뒤에 닫혀, 누르는 사이 단추가 옮겨 가지 않는다',()=>{
  const seen=[],on={},run=piece("for(const e of ['pointerdown','click'])",'document.addEventListener(\'keydown\'','document,volume','x:0',{document:{addEventListener:(e,f)=>on[e]=f},volume:o=>seen.push(o)}),at=(...l)=>({target:{closest:s=>s.split(',').some(k=>l.includes(k))}});
@@ -682,6 +699,8 @@ test('자리를 고르던 사이 그 자리의 물건이 바뀌면 초점이 거
  kit.place('cup');const at=()=>document.activeElement===q('#placed')?'placed':document.activeElement?.dataset.key.split('/')[0];
  q('#spots').children[1].focus();kit.again();assert.equal(at(),'specs');book.put('note','specs',9);kit.again();assert.equal(at(),'placed');
  q('#spots').children[2].focus();kit.choose('note');assert.equal(book.at('note').id,'cup');assert.equal(at(),'note');
+ // 방에서 빈자리를 누르는 사이 다른 창이 거기에 놓았으면, 누르기 시작한 때의 자리를 보고 놓지 않는다
+ {const all=JSON.stringify(book),was=book.seats,t=Date.now();book.put('walnut','tea',t+1);book.put('vase','tea',t+2);kit.again();said.length=0;kit.choose('tea',was);if(book.at('tea')?.id==='cup')assert.fail('보지 못한 물건을 치움');assert.match(said[0][0],/다시 골라/);Object.assign(book,Book.read(all));kit.again()}
  // 놓은 바로 뒤, 다시 그리는 사이 다른 창에서 그 자리를 차지했으면 초점을 거기로 되돌리지 않는다
  {const all=JSON.stringify(book),t=Date.now();q('#spots').children[0].focus();late=()=>{book.put('walnut','tea',t+1);book.put('note','tea',t+2)};kit.choose('tea');late=()=>{};assert.equal(book.at('tea').id,'note');assert.notEqual(at(),'tea');
   book.put('note','specs',t+3);book.put('cup','note',t+4);assert.equal(Book.read(all).at('note').id,'cup')}

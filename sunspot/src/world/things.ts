@@ -362,7 +362,7 @@ export class Things{
     return {tick,tap:()=>{stir=1;for(const s of fall)s.v.add(v3((d()-.5)*.12,.05+.10*d(),(d()-.5)*.12))}};
    },
   };
-  const was=this.dimmed;this.dimmed*=shine;const made={group,...all[id]()};this.dimmed=was;return made;
+  const was=this.dimmed;this.dimmed*=shine;try{return {group,...all[id]()}}finally{this.dimmed=was}
  }
  /** 서랍에 둘 모형. 원래 있던 물건은 방의 모양을 베끼고, 구워 둔 빛은 결만 남긴다 */
  model(id:string,around:T.IUniform<V[]>,shine=1):Thing{
@@ -513,11 +513,15 @@ export class Things{
   scene.background=new T.Color(0xf0dfc2);renderer.shadowMap.autoUpdate=false;
   this.around.value=[[.55,.44,.32],[1.25,1.05,.80],[1.55,1.38,1.12],[.42,.32,.22],[1.0,.86,.66],[.40,.33,.25]].map(q=>v3(...q as Rgb));
   this.dimmed=.22;
-  for(const id of ids){
+  // 만들지 못한 물건은 빼고 그린다. 무슨 일이 있어도 방의 물건과 화면의 크기는 되돌린다
+  try{for(const id of ids)try{
    // 원래 있던 물건은 방에서 잠깐 데려와 그린다
-   const old=this.olds[id],from=old?.group.parent,shown=old?.group.visible,group=old?.group??this.make(id).group;scene.add(group);if(old)group.visible=true;else group.rotation.y=-.35;
+   const old=this.olds[id],from=old?.group.parent,shown=old?.group.visible,group=old?.group??this.make(id).group;scene.add(group);
+   try{
+   if(old)group.visible=true;else group.rotation.y=-.35;
    // 고리에 걸어 둔 화분은 나무 받침과 긴 끈을 떼고 그린다
    const board=group.getObjectByName('board');board?.removeFromParent();
+   try{
    group.updateMatrixWorld(true);const box=new T.Box3().setFromObject(group);
    // 고사리를 매단 긴 끈은 그림에서 뺀다
    if(id==='fern')box.max.y=Math.min(box.max.y,box.min.y+.62);
@@ -525,11 +529,9 @@ export class Things{
    cam.position.copy(mid).add(v3(.12,.40,1).normalize().multiplyScalar(far));cam.lookAt(mid);
    renderer.setViewport(0,0,size/ratio,size/ratio);renderer.setScissor(0,0,size/ratio,size/ratio);renderer.setScissorTest(true);renderer.render(scene,cam);
    c.drawImage(el,0,el.height-size,size,size,0,0,size,size);out[id]=sheet.toDataURL('image/jpeg',.9);
-   if(board)group.add(board);
-   if(old){from!.add(group);group.visible=shown!;continue}
-   scene.remove(group);group.traverse(q=>{if(q instanceof T.Mesh||q instanceof T.Points){this.toss(q)}});
-  }
-  this.dimmed=1;renderer.setScissorTest(false);renderer.setViewport(old);renderer.shadowMap.autoUpdate=shadow;
+   }finally{if(board)group.add(board)}
+   }finally{if(old){from!.add(group);group.visible=shown!}else{scene.remove(group);group.traverse(q=>{if(q instanceof T.Mesh||q instanceof T.Points){this.toss(q)}})}}
+  }catch(e){console.error(e)}}finally{this.dimmed=1;renderer.setScissorTest(false);renderer.setViewport(old);renderer.shadowMap.autoUpdate=shadow}
   return out;
  }
 }

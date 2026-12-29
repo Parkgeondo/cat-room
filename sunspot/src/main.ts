@@ -61,7 +61,7 @@ function fade(){
 /** 안내를 띄워도 볼 수 없는 때. 창이 가려졌거나, 판이 화면을 흐리게 덮고 있거나, 아직 여는 중이다. 여는 화면은 hidden 이 된 뒤에도 원이 다 커질 때까지 보이므로 실제로 보이는지를 본다 */
 const covered=()=>document.hidden||panel.open||getComputedStyle(q('#loading')).visibility!=='hidden';
 function button(sel:string,label:string,image:string){
- const b=q(sel);
+ const b=q(sel);b.dataset.key=label;
  b.querySelector('span')!.textContent=label;b.querySelector('i')!.innerHTML=icon(image)
 }
 /** 아직 보지 못한 끝남: 함께한 분과 받은 코인, 마지막에 끝난 것이 쉬는 시간인지. 여러 번 끝났으면 모아서 한 번에 알린다 */
@@ -99,7 +99,7 @@ function update(){
  view?.setState(t.working&&!rest,visit);
  q('#today span').textContent='오늘 '+store.book.today(Date.now())+'분';
  document.title=done&&!demo?(rest?'쉬는 시간이 끝났어요':'집중이 끝났어요')+' | '+title:title;
- q('#coins').textContent=String(store.book.coins);q('#shop').setAttribute('aria-label','코인 '+store.book.coins+'개, 가게 열기');
+ q('#coins').textContent=String(store.book.coins);q('#shop').setAttribute('aria-label','코인 '+store.book.coins+'개, '+(drawn?'서랍 닫기':'가게 열기'));
  arrange();
  // 가게를 열어 둔 채 코인이 늘거나 다른 창에서 물건을 옮기면 화면도 따라간다
  if(panel.open&&page){const o=q('#options'),top=o.scrollTop;hold(o,()=>{if(page==='shop')shop();else if(page==='diary')diary();else detail(page);o.scrollTop=top},undefined,page!=='diary')}
@@ -238,7 +238,7 @@ const GROW=1500;
 function arrange(){const s=store.book.has('sprout');view?.setThings(store.book.owned.map(({id,slot})=>({id,slot})),s?Math.min(1,store.book.since(s.got)/GROW):0)}
 const date=(t:number)=>{const d=new Date(t);return (d.getMonth()+1)+'월 '+d.getDate()+'일'};
 function add<K extends keyof HTMLElementTagNameMap>(to:HTMLElement,tag:K,text='',cls=''){const o=document.createElement(tag);o.textContent=text;o.className=cls;to.append(o);return o}
-function picture(to:HTMLElement,id:string,cls=''){pictures??=view?.portraits([...wares,...olds].map(w=>w.id));const i=add(to,'img','',cls);i.alt='';i.src=pictures?.[id]??'';return i}
+function picture(to:HTMLElement,id:string,cls=''){try{pictures??=view?.portraits([...wares,...olds].map(w=>w.id))}catch(e){console.error(e);pictures={}}const i=add(to,'img','',cls);i.alt='';i.src=pictures?.[id]??'';return i}
 function purse(o:HTMLElement){const p=add(o,'div','','purse'),i=add(p,'i');i.innerHTML=icon('coin');add(p,'b',store.book.coins+'코인');add(p,'span',store.book.debt?'먼저 쓴 '+store.book.debt+'코인을 채우는 중이에요':LEAST+'분 이상 집중하면 1분에 1코인')}
 function shop(){
  page='shop';
@@ -299,14 +299,15 @@ function diary(){
 }
 /** 이 물건을 놓을 수 있고 지금 화면에서 보이는 자리. 지금 놓인 자리와 원래 자리는 보이지 않아도 넣는다 */
 const open=(id:string,seen=view?.seen()??[])=>slots.filter(s=>store.book.fits(id,s.id)&&(seen.includes(s.id)||store.book.has(id)?.slot===s.id||thing(id)!.home===s.id));
-/** 자리 목록을 그린 때에 물건마다 놓여 있던 자리 */
-let drew:Record<string,string|null>={};
+/** 자리 목록을 그린 때에 물건마다 놓여 있던 자리와, 화면을 누르기 시작한 때의 것 */
+let drew:Record<string,string|null>={},grasp=drew;
 /** 자리를 고르거나 목록을 여닫은 횟수. 그 뒤에 늘었으면 앞의 안내는 띄우지 않는다 */
 let picks=0;
 /** 자리 고르기를 연다. 빈 이름이면 닫는다 */
 function place(id:string){
- if(id!==placing)picks++;placing=id;drew=store.book.seats;document.body.classList.toggle('placing',!!id);q('#placing').hidden=!id;
- if(!id){view?.offer(null);return}
+ const was=placing;if(id!==placing)picks++;placing=id;drew=store.book.seats;document.body.classList.toggle('placing',!!id);q('#placing').hidden=!id;
+ // 짚고 있던 단추는 앞의 화면과 함께 사라졌다
+ if(!id){view?.offer(null);if(was)q('#shop').focus({preventScroll:true});return}
  const at=store.book.has(id)?.slot??'',seen=view?.seen()??[],list=open(id,seen),o=q('#spots');
  q('#where').textContent=thing(id)!.name+', 어디에 둘까요?';o.replaceChildren();
  for(const s of list){
@@ -317,7 +318,7 @@ function place(id:string){
  }
  // 세로 화면에서 앞쪽 자리를 고르면 판이 위로 비켜 준다
  q('#placing').classList.toggle('up',['tea','specs','note'].includes(at));
- view?.offer(list.map(s=>s.id),at);
+ view?.offer(list.map(s=>s.id),at,was===id);if(!was)q('#placed').focus({preventScroll:true});
  // 단추가 한 줄로 밀리는 낮은 화면에서도 고른 자리가 보이게 한다
  const row=o.querySelector<HTMLElement>('[aria-pressed=true]');if(row)o.scrollLeft=row.offsetLeft-o.offsetLeft-(o.clientWidth-row.offsetWidth)/2
 }
@@ -325,16 +326,26 @@ function place(id:string){
 function again(){hold(q('#spots'),()=>place(store.book.has(placing)?placing:''),()=>q('#placed') as HTMLButtonElement)}
 /** 물건을 서랍에 넣었다고 알린다. 띄울 때까지 서랍에 있는 것만 알린다 */
 function stowed(id:string,s=thing(id)!.name+', 서랍에 넣어 두었어요'){const still=()=>store.book.has(id)?.slot===null;if(still())toast(s,false,still)}
-function choose(slot:string){
+function choose(slot:string,seen=drew){
  if(!placing)return;const pick=++picks;
  // 목록을 그린 뒤로 다른 창에서 옮겼으면 놓지 않는다. 보지 못한 물건을 말없이 치우게 되기 때문이다
- const was=Object.keys(drew).find(id=>drew[id]===slot),on=q('#spots').contains(document.activeElement),done=note(b=>b.move(placing,slot,drew));refresh();
+ const was=Object.keys(seen).find(id=>seen[id]===slot),on=q('#spots').contains(document.activeElement),done=note(b=>b.move(placing,slot,seen));refresh();
  if(!done){toast('그사이 다른 창에서 자리가 바뀌었어요. 다시 골라 주세요',false,()=>pick===picks);return}
  // 내가 고른 것이면 고른 자리를 그대로 짚는다. 다시 그리는 사이 다른 창에서 그 자리를 차지했으면 again 이 옮긴 곳에 둔다
  if(on&&store.book.at(slot)?.id===placing)[...q('#spots').querySelectorAll('button')].find(b=>b.dataset.key!.startsWith(slot+'/'))?.focus();
  if(was&&was!==placing)stowed(was)
 }
-q('#shop').onclick=()=>{if(drawn)leave();else if(view?.drawer&&!placing)enter();else shop()};
+q('#shop').onclick=()=>{if(placing)place('');if(drawn)leave();else if(view?.drawer)enter();else shop()};
+/** 누르기 시작한 단추와 그때 그 단추가 하던 일(data-key 와 누를 수 있었는지). 누르는 사이 집중이 끝나거나 다른 창에서 물건을 옮겨 하는 일이 바뀌었으면, 보고 누른 것이 아니므로 떼어도 아무 일도 하지 않는다. 마우스로 누르는 동안 글쇠를 눌러도 섞이지 않게 따로 기억한다 */
+let pressed:Record<'mouse'|'key',{b:HTMLButtonElement,job:string}|null>={mouse:null,key:null};
+const job=(b:HTMLButtonElement)=>b.dataset.key+(b.disabled?'/off':''),grab=(target:EventTarget|null)=>{const b=(target as Element|null)?.closest?.<HTMLButtonElement>('button');return b?{b,job:job(b)}:null},press=(e:KeyboardEvent)=>e.key==='Enter'||e.key===' ';
+document.addEventListener('pointerdown',e=>{if(e.isPrimary!==false)pressed.mouse=grab(e.target)},true);
+// 길게 누른 Enter 는 초점이 옮겨 간 다음 단추까지 잇달아 누르므로, 처음 한 번만 듣는다
+document.addEventListener('keydown',e=>{if(!press(e))return;const on=grab(e.target);if(!e.repeat)pressed.key=on;else if(on)e.preventDefault()},true);
+document.addEventListener('keyup',e=>{if(press(e))setTimeout(()=>{pressed.key=null})},true);
+document.addEventListener('click',e=>{const by=e.detail>0?'mouse':'key',p=pressed[by];pressed[by]=null;if(p&&p.job!==job(p.b)&&p.b.contains(e.target as Node)){e.stopImmediatePropagation();e.preventDefault()}},true);
+// 방을 누른 것만 센다. 방을 누른 채 다른 손가락으로 안내판을 건드려도, 떼면 처음 누를 때 본 것으로 고른다
+document.addEventListener('pointerdown',e=>{if((e.target as Element|null)?.id==='room')grasp=drew},true);
 
 // ---- 고양이 꾸미기 ----
 let wrote:string|null=null,look:Look=parse(null),dressing=false;
@@ -377,19 +388,23 @@ function bring(id:string){
 let drawn=false,held='',sheet=0;
 /** 책상 위에 놓여 있는 물건. 서랍에서는 색이 빠진다 */
 const outside=()=>[...wares,...olds].filter(w=>store.book.has(w.id)?.slot).map(w=>w.id);
+/** 가게 단추가 할 일을 적는다. 누르는 사이 서랍이 닫혔으면 떼어도 다시 열리지 않는다 */
+function door(){const b=q('#shop');b.dataset.key=drawn?'shut':'open';b.setAttribute('aria-expanded',String(drawn));b.setAttribute('aria-label','코인 '+store.book.coins+'개, '+(drawn?'서랍 닫기':'가게 열기'))}
 /** 서랍을 연다. 물건이 칸마다 들어 있고, 누르면 꺼내서 볼 수 있다 */
 function enter(){
- drawn=true;held='';sheet=view!.drawer!.page;document.body.classList.add('drawing');q('#drawer').hidden=false;q('#shop').setAttribute('aria-expanded','true');counter();
- void view!.drawer!.show(outside());q('#leave').focus({preventScroll:true})
+ drawn=true;held='';sheet=view!.drawer!.page;document.body.classList.add('drawing');q('#drawer').hidden=false;door();counter();
+ const next=q('#next') as HTMLButtonElement;next.disabled=true;view!.drawer!.show(outside(),()=>{next.disabled=false}).catch(e=>{if(view!.drawer!.open)console.error(e);else stuck(e)});q('#leave').focus({preventScroll:true})
 }
+/** 서랍의 물건을 만들지 못했으면 목록으로 보인다 */
+function stuck(e:unknown){console.error(e);if(drawn){leave();shop()}}
 /** 서랍을 닫는다. fly 면 새로 놓은 물건이 놓일 자리로 날아간다 */
 function leave(id='',fly=false){
  if(!drawn)return;view?.drawer?.shut(id,fly?store.book.has(id)?.slot??'':'');
- drawn=false;held='';document.body.classList.remove('drawing');q('#drawer').hidden=true;q('#shop').setAttribute('aria-expanded','false');if(!id)q('#shop').focus({preventScroll:true})
+ drawn=false;held='';document.body.classList.remove('drawing');q('#drawer').hidden=true;door();if(!id)q('#shop').focus({preventScroll:true})
 }
 /** 이름표와 안내판의 글을 지금 장부에 맞춘다 */
 function counter(){
- view?.drawer?.stock(outside());const book=store.book,o=q('#tags');
+ if(view?.drawer?.stock(outside())===false){stuck(new Error('서랍의 물건을 만들지 못했어요'));return}if(view?.drawer)sheet=view.drawer.page;const book=store.book,o=q('#tags');
  if(!o.children.length)for(const {id} of [...wares,...olds]){const b=add(o,'button');b.dataset.id=id;b.onclick=()=>pickUp(id)}
  for(const b of o.children as HTMLCollectionOf<HTMLElement>){
   const id=b.dataset.id!,w=thing(id)!,mine=book.has(id),short=w.price-book.coins+book.debt,text=mine?(mine.slot?'책상 위':'넣어 둔 것'):w.price+'코인';
@@ -405,18 +420,18 @@ function counter(){
  const at=document.activeElement,stow=q('#stow'),does=!w?'':mine?(mine.slot?'move':'fetch'):'buy',kept=main.dataset.key===held+does;main.dataset.key=held+does;
  main.hidden=!w;main.disabled=!!w&&!mine&&short>0;
  say('#take',!w?'':mine?(mine.slot?'자리 옮기기':'책상에 놓기'):short>0?short+'코인 더 모으면 데려올 수 있어요':w.price+'코인으로 데려오기');
- say('#leave',w?(mine?.slot?'뒤로':'도로 넣기'):'서랍 닫기');q('#list').hidden=q('#next').hidden=!!w;
+ say('#leave',w?(mine?.slot?'뒤로':'도로 넣기'):'서랍 닫기');q('#leave').dataset.key=w?'back':'shut';q('#list').hidden=q('#next').hidden=!!w;
  stow.hidden=!mine?.slot;if(at===main&&(!kept||main.disabled)||at===stow&&stow.hidden)q('#leave').focus({preventScroll:true})
 }
 /** 서랍을 닫았다가 다음(1)이나 앞(-1) 세트로 다시 연다. 끝에서는 처음으로 돌아간다 */
 function flip(by:number){
- if(!drawn||held||panel.open)return;const n=(sheet+by+SETS.length)%SETS.length;if(view?.drawer?.turn(n)){sheet=n;counter()}
+ if(!drawn||held||panel.open)return;const n=(sheet+by+SETS.length)%SETS.length;const going=view?.drawer?.turn(n);if(going){going.catch(stuck);sheet=n;counter()}
 }
 /** 서랍의 물건을 꺼내 든다 */
 function pickUp(id:string){
  if(!drawn)return;
  // 하나를 들고 있을 때 다른 곳을 누르면 도로 넣는다
- held=held===id?'':id;view?.drawer?.hold(held);counter();
+ const next=held===id?'':id;if(view?.drawer?.hold(next)===false)return;held=next;counter();
  // 꺼내 들면 이름표를 걷으므로, 짚고 있던 곳을 안내판으로 옮기고 도로 넣으면 그 이름표로 돌려준다
  const take=q('#take') as HTMLButtonElement,{key}=take.dataset,to=held?(take.disabled?q('#leave'):take):q(`#tags [data-id=${id}]`);
  // 옮기기 직전에 다른 창에서 그 물건을 옮겨 단추가 하는 일이 바뀌었으면, 장부를 바꾸지 않는 단추로 간다. 집을 때 코인이 모자랐으면 그사이 코인을 받았어도 사는 단추로 가지 않는다
@@ -438,7 +453,7 @@ q('#list').onclick=shop;q('#next').onclick=()=>flip(1);
 document.addEventListener('keydown',e=>{if(drawn&&(e.key==='ArrowRight'||e.key==='ArrowLeft'))flip(e.key==='ArrowRight'?1:-1);if(e.key==='Escape'&&drawn&&!panel.open){if(held)pickUp(held);else leave()}});
 q('#placed').onclick=()=>place('');
 q('#keep').onclick=()=>{const id=placing;note(b=>b.put(id,null));refresh();place('');stowed(id,'서랍에 넣어 두었어요. 가게에서 다시 꺼낼 수 있어요')};
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&placing)place('')});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&placing&&!panel.open)place('')});
 /** 책상 위 물건을 누르면 이름과 데려온 날을 알려 준다 */
 function tell(id:string){
  const o=store.book.has(id);if(!o||placing)return;
@@ -555,14 +570,19 @@ async function init(){
  view=await createDesk(q('#room') as HTMLCanvasElement,bytes.buffer,on=>{
   const s=on?'방 전체 보기':'고양이 곁으로',b=q('#near');
   document.body.classList.toggle('near',on);b.setAttribute('aria-pressed',String(on));b.title=s;b.setAttribute('aria-label',s)
- },tell,choose,stage,ears,{
+ },tell,slot=>choose(slot,grasp),stage,ears,{
   pick(id){if(held)pickUp(held);else if(id)pickUp(id)},swipe:flip,
   tags(list,shown){const o=q('#tags');o.classList.toggle('shown',!!shown);if(list.length)for(const b of o.children as HTMLCollectionOf<HTMLElement>){const t=list.find(t=>t.id===b.dataset.id);b.hidden=!t;if(t)b.style.translate=t.x+'px '+t.y+'px'}}
  },look);view.wear(look);void unpack().catch(()=>{});
  try{const old=localStorage.getItem(photoKey);if(old)view.setPhoto(old)}catch{}
  window.addEventListener('resize',()=>{if(placing)again();if(drawn){held='';view?.drawer?.hold('');counter()}shade()});
  // 다 열리기 전에는 뒤에 있는 단추를 누를 수 없다
- lastView='';update();q('#loading').hidden=true;q('footer').hidden=false;for(const e of ['header','main'])q(e).inert=false;
+ const room=q('#room') as HTMLCanvasElement,lost=()=>failed('그래픽 장치와 연결이 끊겼어요. 다시 열어 주세요.');
+ lastView='';update();const cover=q('#loading');cover.hidden=true;q('footer').hidden=false;for(const e of ['header','main'])q(e).inert=false;
+ // 원이 다 열리면 움직임을 거둔다. 남겨 두면 기기에서 움직임 줄이기를 껐을 때 방을 다시 가린다
+ void Promise.all((cover.getAnimations?.()??[]).map(a=>a.finished)).catch(()=>{}).then(()=>{cover.classList.add('opened');room.removeEventListener('webglcontextlost',lost)});
+ // 원이 열리는 동안 그래픽 장치를 잃으면 빈 방만 남으므로, 다시 가리고 까닭을 알린다
+ room.addEventListener('webglcontextlost',lost);if(room.getContext('webgl2')?.isContextLost())lost();
  window.addEventListener('pagehide',()=>store.leave(Date.now()));
  setInterval(update,250);tock();document.addEventListener('visibilitychange',()=>{if(document.hidden){still();view?.away();store.leave(Date.now())}else awake.retry();update()});
  // 처음 열자마자 이어지는 집중은 손짓 없이 부탁해서 거절될 수 있으므로, 화면을 만지면 다시 부탁한다

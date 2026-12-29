@@ -21,7 +21,7 @@ footer{position:fixed;bottom:max(5.5%,env(safe-area-inset-bottom));left:50%;tran
 #loading .roll{width:min(250px,66vw);aspect-ratio:1092/596;overflow:hidden}#loading svg{display:block;width:500%;height:auto;fill:#d9692a;fill-rule:evenodd;will-change:transform;animation:roll 4.583s step-end infinite}
 @keyframes roll{0%{transform:translate(0%,0%)}12.73%{transform:translate(-20%,0%)}14.55%{transform:translate(-40%,0%)}16.36%{transform:translate(-60%,0%)}18.18%{transform:translate(-80%,0%)}20%{transform:translate(0%,-16.667%)}21.82%{transform:translate(-20%,-16.667%)}23.64%{transform:translate(-40%,-16.667%)}25.45%{transform:translate(-60%,-16.667%)}27.27%{transform:translate(-80%,-16.667%)}30.91%{transform:translate(0%,-33.333%)}34.55%{transform:translate(-20%,-33.333%)}38.18%{transform:translate(-40%,-33.333%)}49.09%{transform:translate(-60%,-33.333%)}52.73%{transform:translate(-80%,-33.333%)}56.36%{transform:translate(0%,-50%)}58.18%{transform:translate(-20%,-50%)}60%{transform:translate(-40%,-50%)}61.82%{transform:translate(-60%,-50%)}65.45%{transform:translate(-80%,-50%)}76.36%{transform:translate(0%,-66.667%)}78.18%{transform:translate(-20%,-66.667%)}80%{transform:translate(-40%,-66.667%)}87.27%{transform:translate(-60%,-66.667%)}89.09%{transform:translate(-80%,-66.667%)}90.91%{transform:translate(0%,-83.333%)}92.73%{transform:translate(-20%,-83.333%)}94.55%{transform:translate(-40%,-83.333%)}96.36%{transform:translate(-60%,-83.333%)}98.18%{transform:translate(-80%,-83.333%)}}
 #loading .meter{flex:none;width:min(200px,54vw);height:6px;border-radius:6px;background:#8a552a2b;overflow:hidden}#loading .meter i{width:100%;height:100%;border-radius:6px;background:#d9692a;transform:scaleX(0);transform-origin:left}
-#loading.failed{overflow-y:auto;justify-content:safe center}#loading.failed .meter{display:none}#again{min-height:48px;padding:0 22px;border:0;border-radius:24px;background:#b4572b;color:#fff8ec;font:inherit;font-size:16px;font-weight:600;cursor:pointer}#again[hidden]{display:none}#loading.failed svg{animation:none}
+#loading.failed{overflow-y:auto;justify-content:safe center}#loading.failed .meter{display:none}#again{min-height:48px;padding:0 22px;border:0;border-radius:24px;background:#b4572b;color:#fff8ec;font:inherit;font-size:16px;font-weight:600;cursor:pointer}#again[hidden]{display:none}#loading.failed svg,#loading.opened,#loading.opened svg{animation:none}
 /* 낮은 화면에서도 글과 막대가 다 보이게 그림과 간격을 줄인다 */
 @media(max-height:300px){#loading{gap:10px;padding:10px 24px}#loading .roll{width:min(calc(100vh - 100px),54vw)}#loading p{font-size:14px}}
 @media(prefers-reduced-motion:reduce){#loading svg,#loading[hidden]{animation:none}}
@@ -90,3 +90,15 @@ i.cheese{background:repeating-linear-gradient(100deg,#e2a05a 0 5px,#c67c37 5px 8
 @media(max-height:535px) and (min-width:460px) and (max-width:560px){#dressing,#racks{gap:9px}#racks .rack>div{gap:5px}#dressed{padding:0 10px;font-size:14px}}
 .placing #dress,.drawing #dress{visibility:hidden}
 @media(max-width:460px){#volume{top:calc(100% + 39px)}header:has(#volume:not([hidden]))~main,.near header:has(#volume:not([hidden]))~main{top:max(13.5%,calc(max(17px,env(safe-area-inset-top)) + 138px))}}
+/* 폭이 어중간하면 위쪽 단추의 글을 줄여 가운데 단추와 겹치지 않게 하고, 소리 막대를 열면 시계를 그 아래로 내린다 */
+@media(min-width:701px) and (max-width:880px){#shop span,#dress span{display:none}#dress{padding:0 8px}}
+@media(min-width:461px) and (max-width:700px){header:has(#volume:not([hidden]))~main{top:calc(max(17px,env(safe-area-inset-top)) + 106px)}}@media(min-width:701px) and (max-width:820px),(min-width:701px) and (max-width:1000px) and (max-aspect-ratio:1/1){header:has(#volume:not([hidden]))~main{top:calc(max(27px,env(safe-area-inset-top)) + 115px)}}
+/* 좁고 낮은 화면에서는 서랍의 안내판을 낮게 깔아 이름표를 가리지 않는다. 꺼내 든 물건이 없으면 덧붙이는 글은 뺀다 */
+@media(max-height:535px) and (max-width:560px){#card:has(#take[hidden]) #about{display:none}#name{font-size:14px;line-height:1.35}#card .row{gap:6px}#card .row button{padding:0 12px}}
+@media(max-height:535px) and (max-width:460px){#card{display:block;padding:10px 12px;text-align:center}#name{font-size:15px}#card .row{margin-top:8px}}
+@media(max-height:535px) and (max-width:460px) and (min-aspect-ratio:1/1){#card{padding:6px 12px}#card .row{margin-top:4px}#card .row button{height:36px;min-height:36px}}
+/* 칸이 좁은 화면에서는 이름표를 줄여 옆 칸의 것과 겹치지 않는다 */
+@media(max-height:660px) and (max-aspect-ratio:999/1000){#tags button{padding:0 6px}}@media(max-height:560px) and (max-aspect-ratio:999/1000){#tags button{padding:0 4px;font-size:13px}}@media(max-height:500px) and (max-aspect-ratio:999/1000){#tags button{padding:0 2px}}
+/* 글꼴이 넓은 기기에서도 모자란 코인을 알리는 단추가 화면을 넘지 않게 두 줄로 접는다 */
+@media(max-width:560px){#card .row #leave{flex:none}#card .row #take{white-space:normal;height:auto;min-height:42px;padding-top:3px;padding-bottom:3px;line-height:1.25}}
+#next:disabled{opacity:.5;cursor:default}

@@ -78,7 +78,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   if(mode===2&&close.on)resetCamera();
   if(subject)close.update(dt,subject.root,subject.head.getWorldPosition(headAt));
   if(close.on!==wasNear){wasNear=close.on;onNear(wasNear)}
-  const r=close.distance(goal.back,ratio)*(1+(.2+.16*T.MathUtils.smoothstep(ratio,.6,1))*posed)*(1+(roomy-1)*posed);
+  const r=close.distance(goal.back,ratio)*(1+(.2+.24*T.MathUtils.smoothstep(ratio,.6,1))*posed)*(1+(roomy-1)*posed);
   elevation=T.MathUtils.damp(elevation,goal.elevation,3,dt);
   aim.set(pan,elevation,0).lerp(close.at,close.pull);
   // 꾸미는 동안에는 아래쪽 판이 가리지 않게 고양이를 위로 올려 보인다
@@ -250,8 +250,10 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  function aimed(a:typeof own){if(!a.cat.object.visible)return Infinity;const seen=a.model.meshes.filter(m=>m.visible);for(const m of seen)m.computeBoundingSphere();return ray.intersectObjects(seen,false)[0]?.distance??Infinity}
  /** 서랍을 보는 동안의 손가락. 톡 누르면 물건을 고르고, 꺼내 든 물건은 끌어서 돌린다 */
  let grip:{id:number,x:number,last:number,on:string|null,tap:boolean}|null=null;
+ /** 서랍이 움직이거나, 열어 달라고 해서 준비하는 동안. 이때 호두를 만지거나 다가가면 시선이 서랍으로 옮겨 가지 못한다 */
+ const taken=()=>!!asked||!!drawer?.moving;
  canvas.onpointerdown=e=>{
-   if(drawer?.moving){
+   if(drawer&&taken()){
     if(!drawer.alone||grip)return;
     canvas.setPointerCapture(e.pointerId);shoot(e);grip={id:e.pointerId,x:e.clientX,last:e.clientX,on:drawer.pick(ray),tap:true};return
    }
@@ -267,7 +269,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
    own.pet.stop();down={x:e.clientX,y:e.clientY,a:azimuth,p:pitch,tap:true,slot:things?.pick(ray),on:offering?null:target()}
  };
  canvas.onpointermove=e=>{
-   if(drawer?.moving){
+   if(drawer&&taken()){
     if(grip?.id!==e.pointerId){if(drawer.alone&&!grip){shoot(e);canvas.style.cursor=drawer.pick(ray)?'pointer':''}return}
     if(Math.abs(e.clientX-grip.x)>6)grip.tap=false;
     if(!grip.tap&&grip.on==='held')drawer.turn((e.clientX-grip.last)*.011);grip.last=e.clientX;return
@@ -316,11 +318,11 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
    // 발이나 꼬리 끝을 톡 눌러도 손이 와서 머리를 두 번 쓰다듬는다
    if(on.cat===own&&mode!==2){attentionEnd=0;own.pet.pat()}
  };
- canvas.onwheel=e=>{e.preventDefault();if(!offering&&!drawer?.moving)close.move(e.deltaY*.0005,mode!==2)};
+ canvas.onwheel=e=>{e.preventDefault();if(!offering&&!taken())close.move(e.deltaY*.0005,mode!==2)};
  /** 방 전체를 보던 처음 자리로 천천히 돌아간다 */
  function resetCamera(){close.reset();facing={a:0,p:level};settle=true}
  canvas.ondblclick=e=>{
-  if(drawer?.moving)return;
+  if(taken())return;
   own.pet.stop();
   shoot(e);
   if(offering)return;
@@ -370,6 +372,8 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  }
  /** 서랍을 열어 달라고 한 마지막 부탁과, 그때 서랍에 있어야 할 물건 */
  let asked:object|null=null,out:string[]=[];
+  /** 서랍에서 책상으로 날아가는 물건과 놓일 자리 */
+  let flight:{id:string,slot:string}|null=null;
   const nap=()=>new Promise(r=>setTimeout(r,16)),upright=()=>cam.aspect<1;
   /** 서랍의 세트 하나를 만들고 그림 프로그램까지 준비한다. go 가 false 면 그만둔다 */
   const ready=async(n:number,go:()=>boolean)=>{
@@ -395,7 +399,10 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  await stage(.95);
  await Promise.race([renderer.compileAsync(scene,cam),new Promise(r=>setTimeout(r,8000))]);
  await stage(1);
- draw(performance.now());requestAnimationFrame(frame);
+ draw(performance.now());
+ // 그래픽 장치를 잃으면 오류 없이 빈 화면만 그려진다. 여는 중이면 까닭과 다시 여는 단추를 보인다
+ if(renderer.getContext().isContextLost())throw new Error('그래픽 장치와 연결이 끊겼어요.');
+ requestAnimationFrame(frame);
  return {setState,resetCamera,
   /** 소리를 끌 때 부른다 */
   hush(){own.noises?.hush()},
@@ -424,13 +431,17 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   },
   setPhoto(url:string){things?.setPhoto(url)},
   /** 산 물건을 자리에 놓는다. grown 은 새싹이 자란 정도 */
-  setThings(list:{id:string,slot:string|null}[],grown:number){things?.sync(list,grown)},
+  setThings(list:{id:string,slot:string|null}[],grown:number){
+   things?.sync(list,grown);
+   // 날아가는 사이에 자리가 바뀌었으면, 옛 자리로 마저 날아가지 않고 새 자리에 바로 놓인다
+   const f=flight;if(f&&!list.some(o=>o.id===f.id&&o.slot===f.slot))drawer?.finish()
+  },
   /** 놓을 자리를 보여 준다. null 이면 거둔다. 목록이 처음 자리에서 보이는 곳들이므로 열 때 그 자리로 돌아간다 */
-  offer(slots:string[]|null,chosen=''){
+  offer(slots:string[]|null,chosen='',same=false){
    // 쓰다듬는 동안에는 시선이 멈추므로, 자리를 고르기 시작하면 손을 거두고 방 전체로 돌아간다
    if(slots&&!offering)own.pet.stop();
-   // 누르고 있던 손가락은 앞의 화면에서 누른 것이므로, 떼어도 새로 고르는 물건을 옮기거나 호두를 만지지 않는다
-   down=null;fingers.clear();spread=0;
+   // 누르고 있던 손가락은 앞의 화면에서 누른 것이므로, 떼어도 새로 고르는 물건을 옮기거나 호두를 만지지 않는다. 같은 물건의 목록만 다시 그린 것이면(same) 누른 것을 잊지 않는다
+   if(!same){down=null;fingers.clear();spread=0}
    if(slots&&(close.on||!offering))resetCamera();offering=!!slots;things?.offer(slots,chosen)},
   /** 방 전체를 보는 처음 자리에서 보이는, 물건 놓을 자리 */
   seen(){
@@ -442,27 +453,30 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   /** 가게 서랍. on 은 책상 위에 놓여 있는 물건이다. shut 에 새로 놓은 물건과 자리를 주면 그리로 날아가 놓인다 */
   drawer:drawer&&{
    get open(){return drawer.open},
-   get page(){return drawer.page},
-    async show(on:string[]){
+   /** 보고 있는 세트. 넘기는 중이면 다음에 보일 세트 */
+   get page(){return drawer.toward},
+    /** 준비가 끝나 움직이기 시작하면 opened 를 부른다. 물건을 만들지 못하면 거절된다 */
+    async show(on:string[],opened:()=>void=()=>{}){
     own.pet.stop();down=null;fingers.clear();resetCamera();attentionEnd=0;canvas.style.cursor='';
     // 처음 열 때 화면이 멈칫하지 않게, 물건과 그림 프로그램을 나누어 준비한 다음 움직인다. 그사이 닫았으면 열지 않는다
     const ask=asked={},go=()=>asked===ask;out=on;await ready(drawer.page,go);if(!go())return;
-     drawer.show(upright(),out);ears?.sound('slide',true);
+     drawer.show(upright(),out);ears?.sound('slide',true);opened();
      // 다 열린 뒤에 다음 세트를 미리 만들어 둔다
      await new Promise(r=>setTimeout(r,1500));for(let n=0;n<SETS.length&&go();n++)if(n!==drawer.page)await ready(n,go);
    },
-   stock(on:string[]){out=on;if(!drawer.open)return;drawer.reshape(upright());drawer.stock(on)},
-    /** 서랍을 닫았다가 세트 n 이 든 채로 다시 연다. 지금 할 수 없으면 false */
+   /** 책상 위에 있는 물건을 알린다. 화면을 돌려 새로 만들다가 못 만든 물건이 있으면 false */
+   stock(on:string[]){out=on;if(!drawer.open)return true;try{drawer.reshape(upright());drawer.stock(on)}catch(e){console.error(e)}return drawer.full},
+    /** 서랍을 닫았다가 세트 n 이 든 채로 다시 연다. 지금 할 수 없으면 false. 물건을 만들지 못하면 닫힌 채로 거절된다 */
     turn(n:number){
      const ask=asked,open=drawer.turnTo(n,()=>ears?.sound('slide',true));if(!open)return false;
-     grip=null;canvas.style.cursor='';ears?.sound('shut',true);void ready(n,()=>asked===ask&&drawer.open).finally(open);return true
+     grip=null;canvas.style.cursor='';ears?.sound('shut',true);return ready(n,()=>asked===ask&&drawer.open).then(open,e=>{if(asked===ask&&!drawer.still)throw e})
     },
-   hold(id:string){drawer.hold(id)},
+   hold(id:string){return drawer.hold(id)},
    shut(id='',slot=''){
     canvas.style.cursor='';grip=null;asked=null;if(!drawer.open)return;ears?.sound('shut',true);const to=slot?things!.rest(id,slot):null;
-     if(to){things!.veil(slot,true);drawer.shut(cam,id,to,()=>things!.veil(slot,false))}else drawer.shut(cam)
+     if(to){const f=flight={id,slot};things!.veil(slot,true);drawer.shut(cam,id,to,()=>{if(flight===f)flight=null;things!.veil(slot,false)})}else drawer.shut(cam)
    }
   },
-  portraits(ids:string[]){const out=things?.portraits(ids,renderer)??{};show();return out}}
+  portraits(ids:string[]){try{return things?.portraits(ids,renderer)??{}}finally{show()}}}
 }
 
