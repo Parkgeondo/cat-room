@@ -485,7 +485,8 @@ export function habits(seed:number,minutes:number){
  }finally{Math.random=old}
 }
 /** 고양이 모델의 바이트에서 털가죽을 읽어 뼈대에 묶는다 (ModelCat 이 하는 만큼만). Buffer 처럼 큰 덩이의 일부를 가리키는 것도 받을 수 있게 옮겨 담는다 */
-export function pelt(glb:Uint8Array,skel:CatSkeleton){
+/** whole 이면 모델에 든 그대로, 아니면 앱처럼 Fold 에서 다리 끝의 몫을 떼어 낸다 */
+export function pelt(glb:Uint8Array,skel:CatSkeleton,whole=false){
  glb=Uint8Array.from(glb);
  const view=new DataView(glb.buffer,glb.byteOffset,glb.byteLength),size=view.getUint32(12,true);
  const json=JSON.parse(new TextDecoder().decode(glb.subarray(20,20+size))),bin=glb.slice(28+size);
@@ -504,7 +505,8 @@ export function pelt(glb:Uint8Array,skel:CatSkeleton){
   which.forEach((i,k)=>all.set(by.subarray(k*3,k*3+3),i*3));return new BufferAttribute(all,3)});
  const names:string[]=json.skins[0].joints.map((j:number)=>json.nodes[j].name),bones=names.map(n=>skel.bone(n));
  const boneInverses=names.map(n=>new Matrix4().compose(skel.restHead.get(n)!,skel.restWorldQ.get(n)!,new Vector3(1,1,1)).invert());
- return {geometry:g,material:{name:'CAT_Fur'},skeleton:{bones,boneInverses},morphTargetDictionary:Object.fromEntries(forms.map((n,i)=>[n,i])),morphTargetInfluences:forms.map(()=>0)} as unknown as SkinnedMesh;
+ const mesh={geometry:g,material:{name:'CAT_Fur'},skeleton:{bones,boneInverses},morphTargetDictionary:Object.fromEntries(forms.map((n,i)=>[n,i])),morphTargetInfluences:forms.map(()=>0)} as unknown as SkinnedMesh;
+ if(!whole)splitFold(mesh);return mesh;
 }
 /** 실제 털가죽으로 드러눕혀 골반이 한 칸에 움직인 거리와, 다 누웠을 때의 몸통과 내내의 꼬리가 방석을 파고든 깊이를 잰다 (m) */
 export function settle(glb:Uint8Array,x:number,z:number,yaw:number,{seed=1,side=1,tail=1,stop=-1,soft=false,kick=false}={}){
@@ -713,6 +715,26 @@ export function bread(glb:Uint8Array,seed=1,side=1){
   return {round:Math.min(...[30,45,60].map(y=>line(y)-rear(y))),back:-Math.min(...[30,45,60].map(rear)),loose,paws,gap:Math.min(...body.filter(p=>Math.abs(p[2])<40).map(p=>p[1]))};
  }finally{Math.random=old}
 }
+/** 앉았다가 엎드리고 일어서는 동안 앞발과 앞다리 끝이 다 접히기 전에, 쉴 때보다 절반 밑으로 눌리거나 두 배 넘게 늘어난 모서리의 비율 가운데 가장 큰 값 */
+export function crumple(glb:Uint8Array,whole=false){
+ const old=Math.random;Math.random=seeded(1);
+ try{
+  const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true}),step=1/120,run=(t:number)=>{for(let k=0;k<t;k+=step)cat.update(step)};
+  cat.clipWalk=false;cat.placeAt(-.111,.018,.936);run(.5);cat.sitDown('sit');run(3);
+  const mesh=pelt(glb,cat.skel,whole),{bones,boneInverses}=mesh.skeleton,{position:P,skinIndex:J,skinWeight:W}=mesh.geometry.attributes,ix=mesh.geometry.index!,forms=mesh.geometry.morphAttributes.position!,v=new Vector3(),w=new Vector3();
+  const paw=bones.map(b=>/^(forearm|hand|fingers)_/.test(b.name)),own=Array.from({length:P.count},(_,i)=>{let sum=0;for(let c=0;c<4;c++)if(paw[J.getComponent(i,c)])sum+=W.getComponent(i,c);return sum>.95}),rest=(i:number)=>new Vector3().fromBufferAttribute(P as BufferAttribute,i);
+  const edges:[number,number,number][]=[];for(let t=0;t<ix.count;t+=3)for(let c=0;c<3;c++){const a=ix.getX(t+c),b=ix.getX(t+(c+1)%3),long=own[a]&&own[b]?rest(a).distanceTo(rest(b)):0;if(long>.0008)edges.push([a,b,long])}
+  let most=0;const watch=(t:number)=>{for(let n=0;n<t*120;n++){
+   cat.update(step);const fold=cat.sit?.weight('loaf')??0;if(n%5||fold<.4||fold>.86)continue;
+   mould(mesh,0,0,0,cat.sit);cat.skel.root.updateMatrixWorld(true);
+   const M=bones.map((b,i)=>new Matrix4().multiplyMatrices(b.matrixWorld,boneInverses[i])),done=new Map<number,Vector3>();
+   const at=(i:number)=>{let q=done.get(i);if(q)return q;v.copy(rest(i));mesh.morphTargetInfluences!.forEach((k,f)=>{if(k)v.addScaledVector(w.fromBufferAttribute(forms[f] as BufferAttribute,i),k)});q=new Vector3();for(let c=0;c<4;c++){const k=W.getComponent(i,c);if(k)q.addScaledVector(w.copy(v).applyMatrix4(M[J.getComponent(i,c)]),k)}done.set(i,q);return q};
+   most=Math.max(most,edges.filter(([a,b,long])=>{const r=at(a).distanceTo(at(b))/long;return r<.5||r>2}).length/edges.length);
+  }};
+  if(!cat.shiftRest('loaf'))throw Error('식빵 실패');watch(1.8);cat.standUp();watch(1.4);
+  return {most,edges:edges.length};
+ }finally{Math.random=old}
+}
 /** 아무도 없는 방석의 모양: 크기, 딛는 높이보다 도톰한 정도(mm), 뒤집힌 윗면의 수, 이음매 */
 export function plump(){
  return makeCushions().map(c=>{
@@ -730,7 +752,7 @@ export const cushion=()=>makeCushions()[0];
 export {DoubleSide as DOUBLE} from 'three';
 import type {Pelt} from '../src/cat/pelt';
 export {songs,pause,Birds,Outside} from '../src/birds';
-import {mould} from '../src/cat/hodu';
+import {mould,splitFold} from '../src/cat/hodu';
 
 /** 앉은 호두의 몸(뼈 이름)을 문질러 손이 닿은 갈래와, 손이 살갗에서 떨어진 거리, 한 칸에 움직인 폭(m)을 잰다 */
 export function stroke(glb:Uint8Array,bone:string,seed=1){

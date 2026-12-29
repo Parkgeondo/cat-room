@@ -46,7 +46,7 @@ export function record(glb:Uint8Array){
 function stage(glb:Uint8Array,follow:boolean){
  const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true});
  cat.clipWalk=false;cat.placeAt(-.111,.018,.936);cat.viewer.set(.1,.36,1.5);cat.tailRestSide=-1;
- const mesh=pelt(glb,cat.skel),acts=new Acts(cat,{meshes:[mesh]} as never),hand=new Petting(cat,mesh,acts),root=cat.skel.root,bones=[...cat.skel.restLocalQ.keys()];
+ const mesh=pelt(glb,cat.skel,true),acts=new Acts(cat,{meshes:[mesh]} as never),hand=new Petting(cat,mesh,acts),root=cat.skel.root,bones=[...cat.skel.restLocalQ.keys()];
  const rest=bones.map(n=>new Matrix4().compose(cat.skel.restHead.get(n)!,cat.skel.restWorldQ.get(n)!,new Vector3(1,1,1)).invert());
  const lying={weight:(k:'sit'|'loaf')=>(cat.sit?.weight(k)??0)*(1-acts.roll)},base=new Matrix4(),m=new Matrix4(),p=new Vector3(),q=new Quaternion(),z=new Vector3();
  let clock=0,on=false,count=0;

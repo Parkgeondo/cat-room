@@ -49,6 +49,11 @@ test('식빵을 구우면 엉덩이가 알맞게 둥글고, 꼬리가 몸에 붙
   assert.ok(r.round>5,at);assert.ok(r.back<112,at);assert.ok(r.loose<9,at);assert.ok(r.paws<-3,at);assert.ok(r.gap<3,at);
  }
 });
+test('식빵을 굽고 일어서는 동안 발이 구겨지지 않는다',()=>{
+ // 다 접힌 발에 맞춘 살(Fold)이 발을 접기 전부터 섞여, 엎드리는 도중에 앞발이 종이처럼 구겨졌다(.09)
+ const r=app.crumple(readFileSync(root+'studio/linden/cat.glb')),at=JSON.stringify(r);
+ assert.ok(r.edges>5000,at);assert.ok(r.most<.05,at);
+});
 test('새소리는 귀에 거슬리지 않는 높이와 길이로, 부를 때마다 조금씩 다르게 난다',()=>{
  let a=3;const dice=()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
  for(const [bird,song] of Object.entries(app.songs)){

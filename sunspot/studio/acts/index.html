@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>호두 행동 보기</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--ink:#2f2a24;--dim:#6d655a;--line:#ddd7cc;--panel:#faf8f4;--on:#b4572b}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{display:grid;grid-template:minmax(0,1fr) auto/232px minmax(0,1fr);color:var(--ink);background:var(--panel);font:14px/1.45 Pretendard,'Malgun Gothic',sans-serif;user-select:none}
+button,select{font:inherit;color:inherit;min-height:32px;padding:0 11px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer}
+button:hover{border-color:#b9ae9d}button:disabled{opacity:.45;cursor:default}
+button[aria-pressed=true]{background:var(--on);border-color:var(--on);color:#fff}
+:focus-visible{outline:2px solid var(--on);outline-offset:2px}
+aside{grid-row:1/3;overflow-y:auto;padding:16px 14px 20px;border-right:1px solid var(--line)}
+h1{margin:0 0 14px;font-size:17px}h2{margin:0 0 7px;font-size:13px;font-weight:600;color:var(--dim)}
+section{margin-bottom:16px}#plays section{display:grid;grid-template-columns:1fr 1fr;gap:6px}#plays h2{grid-column:1/-1;margin:0}#plays button{padding:5px 6px;line-height:1.25;word-break:keep-all}
+label{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}select{width:140px}
+main{position:relative;min-width:0;min-height:0}canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+#note{position:absolute;left:16px;top:14px;margin:0;padding:7px 12px;border-radius:8px;background:#fffdf9e6;pointer-events:none}#note.bad{background:#9c2f1f;color:#fff}
+dl{position:absolute;right:16px;top:14px;margin:0;padding:9px 13px;border-radius:8px;background:#fffdf9e6;display:grid;grid-template-columns:auto auto;gap:2px 16px;pointer-events:none;font-variant-numeric:tabular-nums}dt{color:var(--dim)}dd{margin:0;text-align:right}
+#views{position:absolute;left:16px;bottom:14px;display:flex;flex-wrap:wrap;gap:6px}
+#wait{position:absolute;inset:0;display:grid;place-items:center;background:#d9d6cf;padding:24px;text-align:center}
+footer{padding:8px 16px 12px;border-top:1px solid var(--line);min-width:0}
+#track{position:relative;padding-top:20px}#line{display:block;width:100%;margin:0;height:20px;accent-color:var(--on);cursor:pointer}
+#marks{position:absolute;inset:0 0 auto;height:20px;overflow:hidden;font-size:12px;color:var(--dim)}#marks span{position:absolute;top:0;padding-left:5px;border-left:2px solid var(--on);white-space:nowrap}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}.row .gap{width:10px}#speed{display:flex;gap:6px}#play{min-width:62px}#time{min-width:62px;text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:720px){body{grid-template:minmax(0,1fr) auto 34%/minmax(0,1fr)}aside{grid-row:3;border:0;border-top:1px solid var(--line)}#plays section{grid-template-columns:repeat(3,1fr)}h1{display:none}#note{top:auto;bottom:56px}}
+</style>
+</head>
+<body>
+<aside>
+ <h1>호두 행동 보기</h1>
+ <div id="plays"></div>
+ <section><h2>모습</h2><label>무늬<select id="coat"></select></label><label>체형<select id="build"></select></label></section>
+</aside>
+<main>
+ <canvas></canvas>
+ <p id="note" aria-live="polite"></p>
+ <dl><dt>자세</dt><dd id="pose"></dd><dt>행동</dt><dd id="act"></dd><dt>빠르기</dt><dd id="pace"></dd><dt>눈 감김</dt><dd id="eyes"></dd><dt>입 벌림</dt><dd id="jaw"></dd></dl>
+ <div id="views"><button data-view="quarter">비스듬히</button><button data-view="front">앞</button><button data-view="side">옆</button><button data-view="back">뒤</button><button data-view="top">위</button><button data-view="face">얼굴</button></div>
+ <div id="wait">고양이를 불러오고 있어요</div>
+</main>
+<footer>
+ <div id="track"><div id="marks"></div><input id="line" type="range" min="0" max="0" value="0" aria-label="지나간 30초"></div>
+ <div class="row">
+  <button id="play" title="스페이스">멈춤</button><button id="prev" title="왼쪽 화살표 (Shift: 크게)">이전 칸</button><button id="next" title="오른쪽 화살표 (Shift: 크게)">다음 칸</button><button id="now">지금으로</button><span id="time"></span>
+  <span class="gap"></span><div id="speed"></div>
+  <span class="gap"></span><button id="loop" title="R">반복</button><button id="bones" title="B">뼈대</button><button id="reset">처음 자리로</button>
+ </div>
+</footer>
+<!--ASSETS-->
+<script>
+// 불러오다 멈추면 까닭을 화면에 보여 준다
+const stuck=e=>{const w=document.querySelector('#wait');if(!w.hidden)w.textContent='열지 못했어요: '+((e.reason||e.error||e).message||e.message)};addEventListener('error',stuck);addEventListener('unhandledrejection',stuck);
+</script>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

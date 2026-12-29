@@ -46,6 +46,31 @@ function flesh(mesh:T.SkinnedMesh){
  for(let i=0;i<pos.count;i++)to.setXYZ(i,by[one[i]*3],by[one[i]*3+1],by[one[i]*3+2])
 }
 
+/**
+ * 엎드린 살갗(Fold)에서 발과 다리 끝이 옮겨 가는 몫을 Tuck 으로 떼어 낸다. Fold 는 다 접힌 다리에 맞춰 빚은 것이라,
+ * 발이 아직 바닥을 딛고 있을 때 섞이면 발이 엉뚱한 쪽으로 밀리며 구겨진다. Tuck 은 다리가 다 접힌 뒤에 넣는다.
+ */
+export function splitFold(mesh:T.SkinnedMesh){
+ const g=mesh.geometry,k=mesh.morphTargetDictionary!,joint=g.attributes.skinIndex,weight=g.attributes.skinWeight,from=g.morphAttributes.position![k.Fold],pos=g.attributes.position,count=pos.count;
+ const limb=mesh.skeleton.bones.map(b=>/^(forearm|hand|fingers|shin|foot|toes)/.test(b.name)),seat=new Map<string,number>(),one=new Int32Array(count);let part=new Float32Array(count);
+ for(let i=0;i<count;i++){
+  const key=[pos.getX(i),pos.getY(i),pos.getZ(i)].map(v=>Math.round(v*1e6)).join();if(!seat.has(key))seat.set(key,i);one[i]=seat.get(key)!;
+  for(let c=0;c<4;c++)if(limb[joint.getComponent(i,c)])part[i]+=weight.getComponent(i,c);
+ }
+ // 몸과 다리의 경계에서 살이 꺾이지 않게 이웃한 점끼리 고르게 나눈다
+ const ix=g.index!;
+ for(let pass=0;pass<10;pass++){
+  const sum=new Float32Array(count),n=new Uint16Array(count);
+  for(let t=0;t<ix.count;t+=3)for(let c=0;c<3;c++){const a=one[ix.getX(t+c)],b=one[ix.getX(t+(c+1)%3)];sum[a]+=part[b];sum[b]+=part[a];n[a]++;n[b]++}
+  part=sum.map((v,i)=>n[i]?.35*part[i]+.65*v/n[i]:part[i]);
+ }
+ const body=new Float32Array(count*3),tuck=new Float32Array(count*3);
+ for(let i=0;i<count;i++)for(let c=0;c<3;c++){const d=from.getComponent(i,c);tuck[i*3+c]=d*part[one[i]];body[i*3+c]=d-tuck[i*3+c]}
+ // 모델의 다른 변형은 그대로 두고 새 목록으로 바꿔 끼운다
+ const all=g.morphAttributes.position!.slice();all[k.Fold]=new T.BufferAttribute(body,3);k.Tuck=all.push(new T.BufferAttribute(tuck,3))-1;
+ g.morphAttributes.position=all;mesh.morphTargetInfluences!.push(0);
+}
+
 // 앉거나 눈을 감는 자세 변형에는 위치만 들어 있다. 면 방향의 변화를 계산해 넣어 빛과 털이 돌아간 살갗을 따라가게 한다.
 function morphNormals(g:T.BufferGeometry){
  const pos=g.attributes.position,ix=g.index!,count=pos.count,keys=new Map<string,number>(),weld=new Int32Array(count);
@@ -477,6 +502,7 @@ export function mould({morphTargetDictionary:k,morphTargetInfluences:v}:T.Mesh,c
  // 턱만 내리면 입이 세로로 길어지기만 한다. 크게 벌릴수록 입꼬리를 옆과 뒤로 당긴다
  if(k.Gape!==undefined)v[k.Gape]=wide(open);
  v[k.Fold]=sit?ease(sit.weight('loaf'),.41,1):0;v[k.Seated]=sit?ease(sit.weight('sit'),.58,1):0;
+ if(k.Tuck!==undefined)v[k.Tuck]=sit?ease(sit.weight('loaf'),.86,1):0;
  // 엎드리면 몸이 이미 옆으로 퍼지므로, 덧붙인 살이 겹쳐 접히지 않게 조금 줄인다
  if(v[k.BodySize]>0)v[k.BodySize]*=1-.35*v[k.Fold];
  // 앉거나 엎드리는 도중에 살이 접히지 않게 받친다
@@ -490,7 +516,7 @@ export function animateHodu(model:ModelCat,look:Look,late=0){
   if(m.name==='CAT_Fur'){
    // 입술 선, 콧등, 털 길이는 처음 빚은 얼굴의 자리로 정한다. 모델에서 얼굴을 고치면 그 자리(_PAINT)가 살갗을 따라온다
    const at=mesh.geometry.attributes;mesh.geometry.setAttribute('aPaint',at._paint??at.position);
-   shapeMouth(mesh);flesh(mesh);fur(m,kind,skin,gape);hairs.push(coat(mesh,m,eyeAt))}
+   shapeMouth(mesh);flesh(mesh);splitFold(mesh);fur(m,kind,skin,gape);hairs.push(coat(mesh,m,eyeAt))}
   else if(m.name==='CAT_Eye'||m.name==='CAT_Cornea'){
    seatEye(mesh);eyes(m,closed,tint);mesh.castShadow=false;
   }else if(m.name==='Hodu_Whiskers'){
