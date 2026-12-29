@@ -139,6 +139,7 @@ test('모든 자산 바이트 일치',()=>{
   ['asset-env','studio/miniature/env.hdr'],
   ['asset-hand','studio/miniature/hand.bin'],
   ['asset-shade','studio/miniature/shade.webp'],
+  ...['mackerel','tuxedo','sphynx','calico','tortie','siamese','silver'].map(n=>['pelt-'+n,`studio/linden/pelts/${n}.webp`]),
  ];
  // 앱이 꺼내는 방법 그대로, 나뉜 조각을 이어 원본과 견준다. 꺼낸 조각은 화면에서 지운다
  const parts=[...html.matchAll(/<script (?:id="([\w-]+)"|type="application\/octet-stream" data-more="([\w-]+)")[^>]*>([^<]*)<\/script>/g)].map(m=>({id:m[1],more:m[2],textContent:m[3],remove(){this.gone=true}}));

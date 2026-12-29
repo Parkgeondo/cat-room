@@ -10,6 +10,7 @@ function edit(code,from,to,label){
  return code.replace(from,()=>to);
 }
 
+const PELTS=['mackerel','tuxedo','sphynx','calico','tortie','siamese','silver'];
 const ASSETS=['light','shade','wood','wood_n','linen','linen_n','plaster','plaster_n','view','env'];
 
 const bundle=await rolldown({input:'src/main.ts',platform:'browser',plugins:[{
@@ -57,6 +58,7 @@ const assetTags=[
   const mime=name==='env'?'application/octet-stream':'image/webp';
   return `<script id="asset-${name}" type="application/octet-stream" data-type="${mime}">${b64('studio/miniature/'+name+ext)}</script>`;
  }),
+ ...PELTS.map(name=>`<script id="pelt-${name}" type="application/octet-stream">${b64('studio/linden/pelts/'+name+'.webp')}</script>`),
 ].join('');
 
 let page=file('index.html');

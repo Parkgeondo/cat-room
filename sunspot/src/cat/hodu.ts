@@ -1,4 +1,4 @@
-import {COAT_GLSL} from './coats';
+import {COAT_GLSL,pelt,hold} from './coats';
 import * as T from 'three';
 import type {ModelCat} from './modelCat';
 import {shapeMouth} from './mouth';
@@ -249,15 +249,16 @@ const FORM_GLSL=`
  }
 `;
 
-function fur(m:T.MeshLambertMaterial,kind:{value:number},gape:{value:number}){
+function fur(m:T.MeshLambertMaterial,kind:{value:number},skin:{value:T.Texture|null},gape:{value:number}){
+ skin.value=m.map;
  const base=m.onBeforeCompile;
  m.userData.uRim.value=.18;
  m.customProgramCacheKey=()=>'hodu-fur';
  m.onBeforeCompile=(shader,r)=>{
   base.call(m,shader,r);
-  shader.uniforms.uCoat=kind;shader.uniforms.uGape=gape;
+  shader.uniforms.uCoat=kind;shader.uniforms.uPelt=skin;shader.uniforms.uGape=gape;
   shader.vertexShader='attribute float aMouth;attribute vec3 aPaint;varying float vMouth;varying vec3 vHodu;varying float vFront;varying float vForm;\n'+FORM_GLSL+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvHodu=aPaint*1000.;vMouth=aMouth;vFront=normal.z;vForm=formAt(vHodu);');
-  shader.fragmentShader=`varying float vMouth;varying vec3 vHodu;varying float vFront;varying float vForm;uniform vec3 uSH[9];uniform int uCoat;uniform float uGape;
+  shader.fragmentShader=`varying float vMouth;varying vec3 vHodu;varying float vFront;varying float vForm;uniform vec3 uSH[9];uniform int uCoat;uniform sampler2D uPelt;uniform float uGape;
    // 입술이 갈라지는 높이. 모델이 처음 빚어진 자리에서 잰 것이다
    float lipAt(float x){x=min(x,17.);return 286.5+.1*x+.0075*x*x;}
    // 눈구멍 가장자리까지의 거리. 바깥이 + (mm)
@@ -284,7 +285,8 @@ ${COAT_GLSL}   #ifdef COAT
    #endif
 `+shader.fragmentShader.replace('vec3 col = alb * Lt;',`
    // 이웃한 점과의 차이로 고르는 흐린 그림은 점을 버리기 전에 읽어 둔다
-   vec3 blur=texture2D(map,vMapUv,3.2).rgb;float soft=dot(texture2D(map,vMapUv,2.2).rgb,vec3(.35,.45,.2));
+   vec3 blur=texture2D(map,vMapUv,3.2).rgb;
+   vec3 pelt=texture2D(uPelt,vMapUv).rgb;
    #ifdef COAT
    // 털 사이의 빈 점은 무늬와 빛을 셈하기 전에 버린다
    vec2 g=vRoot*${HAIRS}.,cell=floor(g),r2=fract(sin(vec2(dot(cell,vec2(127.1,311.7)),dot(cell,vec2(269.5,183.3))))*43758.5453);
@@ -306,25 +308,21 @@ ${COAT_GLSL}   #ifdef COAT
    float fibers=vnoise(hair*vec2(2.12,.34))+.55*vnoise(hair*vec2(4.07,.69));
    float orange=smoothstep(.025,.26,alb.r-alb.b);
    vec3 raw=alb;
-   // 그림의 주황 털과 흰 털을 가른다. 잔결은 그림에서 가져와 무늬에 입힌다
+   // 그림의 주황 털과 흰 털을 가른다
    float warm=smoothstep(.023,.19,raw.r-raw.b),white=(1.-warm)*smoothstep(.16,.46,raw.b),shade=dot(raw,vec3(.35,.45,.2));
    float side=abs(p.x),skull=smoothstep(236.,262.,p.y)*smoothstep(140.,176.,p.z),tail=1.-smoothstep(-182.,-160.,p.z);
-   // 그림의 잔결만 남긴 값. 그림에 있던 줄무늬와 얼룩은 새 무늬에 비치지 않는다
-   float det=mix(1.,clamp(shade/max(soft,.03),.66,1.42),smoothstep(.06,.16,soft))*(.86+.18*fibers);
    vec4 tick=vec4(1.,1.,1.,0.);float root=1.;
    if(uCoat!=0&&uCoat!=3){
-    Fur f=dressFur(uCoat,p,shade,warm,raw,white,det,tuft,vFront,eyeAt(p));alb=f.alb;tick=f.tick;root=f.root;
+    // 무늬는 그림에 있다. 밝은 털은 한 올이 짙고 옅은 띠로 나뉘고, 줄무늬의 짙은 털과 흰 털은 끝까지 한 색이다
+    alb=pelt;float lit=dot(alb,vec3(.35,.45,.2));
+    tick=vec4(vec3(.46,.40,.34),.75*smoothstep(.03,.16,lit)*(1.-smoothstep(.38,.6,lit)));root=.80;
    }else if(uCoat==3){
-    // 생닭: 털 없는 살갗. 분홍빛 살에 옅은 얼룩과 주름
-    float mott=vnoise(p.yz*.035+p.x*.02),pore=vnoise(p.xy*.9+p.z*.7);
-    vec3 skin=mix(vec3(.50,.275,.205),vec3(.61,.375,.295),mott);
-    skin=mix(skin,vec3(.42,.27,.24),.35*smoothstep(.52,.8,vnoise(p.zy*.022+7.)));
-    // 살이 얇은 귀, 코, 발, 꼬리 끝은 더 붉다
-    float thin=max(smoothstep(350.,380.,p.y)*skull,max(1.-smoothstep(18.,46.,p.y),(1.-smoothstep(-380.,-290.,p.z))));
-    alb=mix(skin,vec3(.60,.235,.19),.55*thin)*(.94+.10*pore);
+    // 생닭: 털 없는 살갗
+    alb=pelt*(.95+.08*vnoise(p.xy*.9+p.z*.7));
     // 눈 둘레의 짙은 테
     alb*=mix(1.,.45,(1.-smoothstep(.012,.06,shade))*skull*smoothstep(225.,245.,p.z));
-   }else{   alb=pow(max(alb,vec3(.00005)),vec3(.86,.84,.83))*vec3(1.15,1.09,1.02);
+   }else{
+   alb=pow(max(alb,vec3(.00005)),vec3(.86,.84,.83))*vec3(1.15,1.09,1.02);
    alb+=vec3(.066,.035,.012)*orange;
    // 옆구리와 다리에 주황 털의 옅은 줄무늬를 더하고, 줄 사이의 털은 끝이 짙다
    float w1=fNoise(p*.021+vec3(5.,0.,0.)),w2=fNoise(p*.062+9.),stripe=ribBars(p,w1,w2,tuft,tail,skull)*(1.-white);
@@ -346,7 +344,7 @@ ${COAT_GLSL}   #ifdef COAT
    alb=paintNose(alb,vec3(.56,.228,.180),p);
    }
    // 눈의 짙은 테. 눈을 감으면 이 테가 감긴 선이 된다
-   alb=mix(alb,uCoat==0?vec3(.034,.015,.008):(uCoat==2||uCoat==5)?vec3(.012,.011,.012):uCoat==3?vec3(.20,.085,.07):vec3(.035,.026,.020),.92*(1.-smoothstep(.2,1.1,eyeAt(p))));
+   alb=mix(alb,uCoat==0?vec3(.034,.015,.008):(uCoat==2||uCoat==5)?vec3(.012,.011,.012):uCoat==3?vec3(.20,.085,.07):vec3(.035,.026,.020),.92*(1.-smoothstep(.2,(uCoat==0||uCoat==3)?1.1:2.1,eyeAt(p))));
    if(uCoat!=0){
     float lip2=abs(p.y-lipAt(side)),line2=(1.-smoothstep(.33,1.22,lip2))*(1.-smoothstep(10.5,16.,side))*smoothstep(263.,271.,p.z);
     float split=(1.-smoothstep(.20,.94,side))*smoothstep(287.,289.,p.y)*(1.-smoothstep(296.,302.,p.y))*smoothstep(269.,274.,p.z);
@@ -486,13 +484,13 @@ export function mould({morphTargetDictionary:k,morphTargetInfluences:v}:T.Mesh,c
 }
 /** 고양이의 털과 체형을 입히고 움직일 준비를 한다. wear 로 언제든 갈아입힌다. late 는 숨이 어긋난 정도 */
 export function animateHodu(model:ModelCat,look:Look,late=0){
- const closed={value:0},gape={value:0},eyeAt=eyeCenters(model),kind={value:0},tint={value:new T.Vector3(1,1,1)},hairs:T.Object3D[]=[];let shape=newShape();
+ const closed={value:0},gape={value:0},eyeAt=eyeCenters(model),kind={value:0},skin={value:null as T.Texture|null},tint={value:new T.Vector3(1,1,1)},hairs:T.Object3D[]=[];let shape=newShape();
  for(const mesh of model.meshes){
   const m=mesh.material as T.MeshLambertMaterial;
   if(m.name==='CAT_Fur'){
    // 입술 선, 콧등, 털 길이는 처음 빚은 얼굴의 자리로 정한다. 모델에서 얼굴을 고치면 그 자리(_PAINT)가 살갗을 따라온다
    const at=mesh.geometry.attributes;mesh.geometry.setAttribute('aPaint',at._paint??at.position);
-   shapeMouth(mesh);flesh(mesh);fur(m,kind,gape);hairs.push(coat(mesh,m,eyeAt))}
+   shapeMouth(mesh);flesh(mesh);fur(m,kind,skin,gape);hairs.push(coat(mesh,m,eyeAt))}
   else if(m.name==='CAT_Eye'||m.name==='CAT_Cornea'){
    seatEye(mesh);eyes(m,closed,tint);mesh.castShadow=false;
   }else if(m.name==='Hodu_Whiskers'){
@@ -500,9 +498,16 @@ export function animateHodu(model:ModelCat,look:Look,late=0){
    m.transparent=true;m.depthWrite=false;m.opacity=.66;m.side=T.DoubleSide;
   }
  }
- const wear=(l:Look)=>{kind.value=COATS.findIndex(x=>x.id===l.coat);tint.value.fromArray(IRIS[l.coat]);shape=frame(l);for(const h of hairs)h.visible=l.coat!=='sphynx'};
- wear(look);
- return {wear,express(close:number,size:number,clock:number,smile=0,sit?:Seat|null,open=0){
+ const own=skin.value;let asked=0,worn:T.Texture|null=null;
+ /** 털 그림을 다 꺼낸 다음에 갈아입는다. 그사이 다른 것을 고르면 나중에 고른 것만 입는다 */
+ const wear=async(l:Look)=>{
+  const ask=++asked,map=await pelt(l.coat);if(ask!==asked)return;
+  if(map!==worn){hold(map,1);hold(worn,-1);worn=map}
+  skin.value=map??own;
+  kind.value=COATS.findIndex(x=>x.id===l.coat);tint.value.fromArray(IRIS[l.coat]);shape=frame(l);for(const h of hairs)h.visible=l.coat!=='sphynx'
+ };
+ const dressed=wear(look);
+ return {wear,dressed,express(close:number,size:number,clock:number,smile=0,sit?:Seat|null,open=0){
   closed.value=close;gape.value=wide(open);
   model.setPupil(Math.max(.28,size+.18+.035*smile));
   for(const mesh of model.meshes)mould(mesh,close,clock,smile,sit,shape,late,open);

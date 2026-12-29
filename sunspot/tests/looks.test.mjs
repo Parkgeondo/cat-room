@@ -19,10 +19,12 @@ test('치즈와 보통은 모델 그대로이고, 살집은 날씬, 보통, 통�
 test('셰이더의 털 번호는 고르는 차례와 같다',()=>{
  const code=readFileSync('src/cat/hodu.ts','utf8'),coats=readFileSync('src/cat/coats.ts','utf8');
  assert.equal(COATS.findIndex(c=>c.id==='sphynx'),3);assert.match(code,/uCoat==3/);
- // 샴은 나머지로 칠한다. 이름을 적은 줄이 고르는 차례의 번호 바로 다음에 온다
  assert.deepEqual(COATS.map(c=>c.id),['cheese','mackerel','tuxedo','sphynx','calico','tortie','siamese','silver']);
- for(const [k,name] of [[2,'턱시도'],[4,'삼색이'],[5,'카오스']])assert.match(coats,new RegExp('coat=='+k+'\\)\\{\\s*// '+name),name);
- assert.match(coats,/coat==1\|\|coat==7/);assert.match(coats,/silver=coat==7/);assert.match(coats,/\}else\{\s*\/\/ 샴/);
+ assert.match(coats,/coat==='cheese'\)return Promise\.resolve\(null\)/);
+ // 치즈 말고는 모두 그림이 있고, 빌드가 담으며, 크기가 같다
+ const build=readFileSync('studio/miniature/build.mjs','utf8'),packed=/const PELTS=\[([^\]]*)\]/.exec(build)[1].match(/\w+/g);
+ assert.deepEqual([...packed].sort(),COATS.slice(1).map(c=>c.id).sort());
+ for(const id of packed){const b=readFileSync(`studio/linden/pelts/${id}.webp`);assert.equal(b.toString('latin1',8,15),'WEBPVP8',id);assert.deepEqual([b.readUInt16LE(26)&16383,b.readUInt16LE(28)&16383],[1536,1536],id)}
 });
 test('여러 창에서 고르면 저장소의 마지막 모습을 따르고, 저장하지 못하면 이 창에서 고른 것이 남는다',()=>{
  const main=readFileSync('src/main.ts','utf8').replaceAll('\r\n','\n'),i=main.indexOf('let wrote:'),code=stripTypeScriptTypes(main.slice(i,main.indexOf('/** 고를 것을 늘어놓는다',i)));

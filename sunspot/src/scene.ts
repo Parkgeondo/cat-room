@@ -100,6 +100,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   const model=await ModelCat.load(bytes.slice(0),cat.skel,cat.object);
   const isHodu=model.meshes.some(m=>m.morphTargetDictionary?.Cheeks!==undefined);
   const body=isHodu?animateHodu(model,guest?{coat:'tuxedo',build:'plain'}:look,guest?2.2:0):null,expression=body?body.express:animateBori(model);
+  await body?.dressed.catch(console.error);
   const tail=isHodu?tailContact(scene,cat,room,soft):null;
   const sole=soft?new Sole(model.meshes):null;
   scene.add(cat.object);
@@ -213,7 +214,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   function press(){if(visible)sole?.each(.145,(x,y,z,light)=>{for(const c of cushions)c.touch(x,y,z,light)})}
   /** 첫 장면 전에 자세만 나아가게 한다. 표정이 살갗의 모양을 바꾸므로, 천을 누르기 전에 함께 입힌다 */
   function settle(dt:number){cat.update(dt);expression(cat.eyeClose,pupil.value,0,0,cat.sit&&lying)}
-  return {cat,acts,pet,noises,wear:(l:Look)=>body?.wear(l),praise(){petEnd=clock+1.1},model,root,walk,home,update,settle,shadow,toggle,press,calm}
+  return {cat,acts,pet,noises,wear:(l:Look)=>void body?.wear(l).catch(console.error),praise(){petEnd=clock+1.1},model,root,walk,home,update,settle,shadow,toggle,press,calm}
  }
  await stage(.89,undefined,2);
  const [own,friend]=await Promise.all([actor(false),actor(true)]);
