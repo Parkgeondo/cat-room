@@ -11,7 +11,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {open as openGlb} from './glb.mjs';
 
 const here=fileURLToPath(new URL('.',import.meta.url)),root=join(here,'../..'),model=here+'cat.glb',work=here+'hodu.blend';
-const KEYS=['HeadSize','Cheeks','EarSize','EyeSize','BodySize','Breath','Smiling','Blink','Fold','Seated','Support'],SKINS=['CAT_Fur','CAT_Eye','CAT_Cornea','Hodu_Whiskers'];
+const KEYS=['HeadSize','Cheeks','EarSize','EyeSize','BodySize','Breath','Smiling','Blink','Gape','Fold','Seated','Support'],SKINS=['CAT_Fur','CAT_Eye','CAT_Cornea','Hodu_Whiskers'];
 
 function blender(){
  if(process.env.BLENDER)return process.env.BLENDER;

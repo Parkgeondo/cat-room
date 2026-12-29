@@ -4,8 +4,11 @@ import subprocess
 import tempfile
 
 import bpy
+from mathutils import Vector
 
 FACE = 'Basis'
+# 두 눈의 가운데 (서 있을 때)
+EYES = Vector((0, -.2634, .3265))
 
 
 def find():
@@ -155,21 +158,48 @@ class Mouth(bpy.types.Operator):
         return {'FINISHED'}
 
 
+# 사진 묶음마다 함께 볼 행동과 그 칸이 적힌 이름, 화면 가운데와 거리
+SETS = {
+    '진짜': (None, None, (0, -.22, .325), .32),
+    '평소': (None, None, (0, -.22, .325), .32),
+    '하품': ('하품', '벌린 칸', None, .32),
+    '식빵': ('식빵', '식빵', (0, -.02, .13), .8),
+}
+
+
 class Photo(bpy.types.Operator):
     bl_idname = 'hodu.photo'
     bl_label = '사진에 맞춰 보기'
-    bl_description = '사진과 겹치게 얼굴을 똑바로 본다. 자세를 잡고 있었으면 처음 모양으로 되돌린다. 화면을 돌리면 사진은 사라진다'
+    bl_description = '사진과 같은 자세로 바꾸고 똑바로 겹쳐 본다. 화면을 돌리면 사진은 사라진다'
+    kind: bpy.props.StringProperty(default='진짜')
     side: bpy.props.BoolProperty()
 
     def execute(self, context):
-        if find()[0].data.pose_position == 'POSE':
+        rig, _ = find()
+        scene = context.scene
+        act, frame, middle, far = SETS[self.kind]
+        if act:
+            action = next(a for a in bpy.data.actions if a.name.endswith(act))
+            play(action.name)
+            scene.frame_set(int(action[frame]) if frame in action else next(m.frame for m in action.pose_markers if m.name == frame))
+        elif rig.data.pose_position == 'POSE':
             rest()
+        context.view_layer.update()
+        photo = bpy.data.objects[f'사진 {self.kind} ' + ('옆' if self.side else '앞')]
+        if act:
+            # 자세를 잡으면 얼굴이 옮겨 간다. 사진의 눈을 옮겨 간 눈에 맞추고, 식빵은 바닥에 맞춘다
+            head = rig.pose.bones['head']
+            eyes = rig.matrix_world @ head.matrix @ head.bone.matrix_local.inverted() @ EYES
+            photo.location = Vector((eyes.x, eyes.y, 0 if act == '식빵' else eyes.z)) - Vector(photo['눈까지'])
+            middle = middle or eyes
+        scene['호두 사진'] = self.kind
+        fade(scene, context)
         view = context.space_data.region_3d
         # 원근 화면에서 시작해야 손으로 돌렸을 때 원근으로 돌아가고 사진도 함께 사라진다
         view.view_perspective = 'PERSP'
-        view.view_location = (0, -.22, .325)
-        view.view_distance = .32
-        bpy.ops.view3d.view_axis(type='RIGHT' if self.side else 'FRONT')
+        view.view_location = middle
+        view.view_distance = far
+        bpy.ops.view3d.view_axis(type=('RIGHT' if self.kind == '진짜' else 'LEFT') if self.side else 'FRONT')
         bones(False)
         return {'FINISHED'}
 
@@ -179,9 +209,19 @@ def photos():
 
 
 def fade(scene, context):
+    """고른 묶음의 사진만 보인다"""
     for o in photos():
         o.color[3] = scene.hodu_photo
-        o.hide_viewport = scene.hodu_photo == 0
+        o.hide_viewport = scene.hodu_photo == 0 or o.name.split()[1] != scene.get('호두 사진', '진짜')
+
+
+def plain(on):
+    """앱에 넣을 때는 눈을 원래 재질로 바꾼다. 앱처럼 보이는 눈은 eyes.py 가 더한 보기용이다"""
+    nodes = bpy.data.materials['CAT_Eye'].node_tree.nodes
+    if '앱처럼 보기' in nodes:
+        for n in nodes:
+            if n.type == 'OUTPUT_MATERIAL':
+                n.is_active_output = (n.name == '앱처럼 보기') != on
 
 
 def export(path):
@@ -195,6 +235,7 @@ def export(path):
     groups = {n: cat.vertex_groups[n].index for n in ('입안', '윗입술 들림')}
     rest()
     mesh = cat.data
+    plain(True)
     try:
         for attr, name in (('_MOUTH', '입안'), ('_LIFT', '윗입술 들림')):
             if attr in mesh.attributes:
@@ -207,6 +248,7 @@ def export(path):
                                   export_attributes=True, export_apply=False, export_extras=False,
                                   export_influence_nb=4, export_image_format='AUTO', export_yup=True)
     finally:
+        plain(False)
         for attr in ('_MOUTH', '_LIFT'):
             if attr in mesh.attributes:
                 mesh.attributes.remove(mesh.attributes[attr])
@@ -282,10 +324,13 @@ class Panel(bpy.types.Panel):
         col.operator('hodu.face', icon='SCULPTMODE_HLT')
         col.operator('hodu.mouth', icon='EDITMODE_HLT')
         if photos():
-            box.label(text='얼굴 사진')
-            row = box.row(align=True)
-            row.operator('hodu.photo', text='앞').side = False
-            row.operator('hodu.photo', text='옆').side = True
+            box.label(text='사진에 겹쳐 보기')
+            col = box.column(align=True)
+            for kind in SETS:
+                row = col.row(align=True)
+                for side, name in enumerate(('앞', '옆')):
+                    b = row.operator('hodu.photo', text=f'{kind} {name}')
+                    b.kind, b.side = kind, bool(side)
             box.prop(context.scene, 'hodu_photo', slider=True)
         box.label(text='앱')
         box.prop(context.scene, 'hodu_fold')

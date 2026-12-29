@@ -72,7 +72,7 @@ function stage(glb:Uint8Array,follow:boolean){
   if(follow)aim();root.updateWorldMatrix(true,true);
   s.frames.push(bones.flatMap((n,i)=>{m.multiplyMatrices(base,cat.skel.bone(n).matrixWorld).multiply(rest[i]).decompose(p,q,z);
    if(Math.abs(z.x-1)+Math.abs(z.y-1)+Math.abs(z.z-1)>.003)throw Error('늘어난 뼈 '+n+' '+z.toArray());return [...p.toArray(),...q.toArray()].map(v=>+v.toFixed(6))}));
-  mould(mesh,cat.eyeClose,clock,0,cat.sit&&lying as never);s.keys.push([...mesh.morphTargetInfluences!].map(v=>+v.toFixed(4)));
+  mould(mesh,cat.eyeClose,clock,0,cat.sit&&lying as never,undefined,0,acts.open);s.keys.push([...mesh.morphTargetInfluences!].map(v=>+v.toFixed(4)));
  }
  return s;
 }
