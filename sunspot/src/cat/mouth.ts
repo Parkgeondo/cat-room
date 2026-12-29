@@ -12,6 +12,7 @@ export function shapeMouth(mesh:T.SkinnedMesh){
  const g=mesh.geometry,at=g.attributes,joint=at.skinIndex as T.BufferAttribute,weight=(at.skinWeight as T.BufferAttribute).clone();
  if(!at._mouth||!at._lift)throw Error('모델에 입안(_MOUTH)과 윗입술 들림(_LIFT)이 없습니다');
  const jaw=mesh.skeleton.bones.findIndex(b=>b.name==='jaw'),head=mesh.skeleton.bones.findIndex(b=>b.name==='head'),all=[0,1,2,3];
+ const lips=lipLine(mesh);
  for(let i=0;i<joint.count;i++){
   const lift=at._lift.getX(i);if(lift<=0)continue;
   // 턱이나 머리에 매인 칸이 없으면 가장 약하게 매인 칸을 비워 쓴다
@@ -24,7 +25,30 @@ export function shapeMouth(mesh:T.SkinnedMesh){
   weight.setComponent(i,b,1-all.reduce((s,c)=>c===b?s:s+weight.getComponent(i,c),0));
  }
  g.setAttribute('skinWeight',weight);
- g.setAttribute('aMouth',at._mouth);
+ g.setAttribute('aMouth',new T.BufferAttribute(lips,3));
+}
+
+/**
+ * 점마다 입안에 든 정도, 윗입술 가장자리까지의 거리(mm, 말려 들어간 안쪽이 -), 윗입술(1)인지 아랫입술(0)인지. 다문 입의 선은 이 거리로 그리므로 얼굴을 다시 빚어도 입술과 어긋나지 않는다.
+ * 가장자리는 윗입술에서 입안 색이 시작되는 자리다
+ */
+function lipLine(mesh:T.SkinnedMesh){
+ const g=mesh.geometry,{position:p,_mouth:m,skinIndex:j,skinWeight:w}=g.attributes,ix=g.index!,EDGE=.1,FAR=6;
+ const jaw=mesh.skeleton.bones.findIndex(b=>b.name==='jaw'),upper=(i:number)=>[0,1,2,3].every(c=>j.getComponent(i,c)!==jaw||w.getComponent(i,c)<.5),spot=(i:number)=>new T.Vector3().fromBufferAttribute(p,i);
+ const rim:T.Line3[]=[],on=new T.Vector3(),at=new T.Vector3();
+ for(let f=0;f<ix.count;f+=3){
+  const v=[0,1,2].map(c=>ix.getX(f+c)),cut:T.Vector3[]=[];
+  if(!v.some(i=>m.getX(i)>EDGE)||p.getZ(v[0])<.245||!v.every(upper))continue;
+  v.forEach((a,c)=>{const b=v[(c+1)%3],s=m.getX(a),t=m.getX(b);if(s>EDGE!==t>EDGE)cut.push(spot(a).lerp(spot(b),(EDGE-s)/(t-s)))});
+  if(cut.length===2)rim.push(new T.Line3(cut[0],cut[1]));
+ }
+ const out=new Float32Array(p.count*3);
+ for(let i=0;i<p.count;i++){
+  out[i*3]=m.getX(i);let far=FAR/1000;at.fromBufferAttribute(p,i);
+  if(at.z>.235&&Math.abs(at.y-.288)<.02&&Math.abs(at.x)<.03)for(const l of rim)far=Math.min(far,l.closestPointToPoint(at,true,on).distanceTo(at));
+  out[i*3+1]=1000*(m.getX(i)>EDGE&&upper(i)?-far:far);out[i*3+2]=upper(i)?1:0;
+ }
+ return out;
 }
 
 /** 혀의 길이와 뿌리의 자리, 기울기 (모델 좌표, m) */

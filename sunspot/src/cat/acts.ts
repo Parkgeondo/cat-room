@@ -323,8 +323,8 @@ export class Acts{
   this.gape(this.open*up);
   // 핥을 때마다 고개를 살짝 치켜올리고, 세수할 때는 발 쪽으로 기울인다
   // 세수는 발보다 머리가 더 움직인다: 고개를 숙이고 닦는 쪽 귀를 발에 갖다 댄다
-  this.turn('head',(.13*stroke-.30*w*(.35+.65*wipe))*up,-.30*s*w*up,-.24*s*w*(.4+.6*wipe));
-  this.turn('neck_02',(.05*stroke-.12*w)*up,-.10*s*w,-.06*s*w);
+  this.turn('head',(.13*stroke-.38*w*(.55+.45*wipe))*up,-.26*s*w*up,-.24*s*w*(.4+.6*wipe));
+  this.turn('neck_02',(.05*stroke-.10*w)*up,-.10*s*w,-.06*s*w);
   c.skel.bone('neck_01').updateWorldMatrix(true,true);
   const head=c.skel.bone('head'),rest=c.skel.restHead.get('head')!,rq=c.skel.restWorldQ.get('head')!;
   // 모델 좌표의 점을 지금 머리 위의 자리로
@@ -336,9 +336,9 @@ export class Acts{
   const wrist=this.mouthAt.clone().addScaledVector(fwd,.020).addScaledVector(UP,-.030+.005*stroke).addScaledVector(out,.030);
   const lift=UP.clone().multiplyScalar(.42).addScaledVector(fwd,.12).addScaledVector(out,-.9).normalize();
   if(w>0){
-   const face=on(s*lerp(.046,.068,wipe),lerp(.258,.312,wipe),lerp(.294,.270,wipe));
+   const face=on(s*lerp(.036,.052,wipe),lerp(.280,.318,wipe),lerp(.292,.276,wipe));
    // 발바닥이 얼굴에 닿게 발끝을 위 안쪽으로 세운다
-   const tip=on(s*lerp(.012,.050,wipe),lerp(.292,.352,wipe),lerp(.298,.256,wipe)).sub(face).normalize();
+   const tip=on(s*lerp(.012,.032,wipe),lerp(.314,.362,wipe),lerp(.288,.256,wipe)).sub(face).normalize();
    wrist.lerp(face,w);lift.lerp(tip,w).normalize();
   }
   this.arm(L,wrist,lift,up,w,fwd,right,out);
@@ -354,7 +354,7 @@ export class Acts{
   // 바닥에서 앞으로 돌아 올라간다
   const target=start.lerp(goal,up).addScaledVector(fwd,.035*Math.sin(Math.PI*up)).addScaledVector(out,.008*Math.sin(Math.PI*up));
   // 팔꿈치는 디뎠을 때 뒤로, 발을 들수록 아래 바깥으로 간다. 팔이 뻗는 쪽과 정반대가 되면 접히는 방향이 뒤집힌다
-  const pole=fwd.clone().multiplyScalar(-1+1.3*up).addScaledVector(UP,-.9*up).addScaledVector(out,(.45+.2*wipe)*up);
+  const pole=fwd.clone().multiplyScalar(-1+1.3*up).addScaledVector(UP,(-.9-.4*wipe)*up).addScaledVector(out,(.45-.37*wipe)*up);
   solveTwoBone(J,target,k.len('upperarm_'+L),k.len('forearm_'+L),pole,mid,end);
   // 팔꿈치가 접히는 면을 따라 돌려야 팔이 옆을 향해도 홱 돌지 않는다
   const hinge=mid.clone().sub(J).normalize().cross(end.clone().sub(mid).normalize()).addScaledVector(right,.12).normalize();
@@ -459,8 +459,8 @@ export class Acts{
  private wrestle(g:number,dt:number){
   const k=this.cat.skel,spine=k.bone('spine_02'),frame=spine.getWorldQuaternion(new Q()).multiply(k.restWorldQ.get('spine_02')!.clone().invert());
   const left=new V(1,0,0).applyQuaternion(frame),out=new V(0,-1,0).applyQuaternion(frame),ahead=new V(0,0,1).applyQuaternion(frame);
-  // 손을 배 한가운데 위로 끌어당겨 안는다
-  const near=k.bone('spine_03').getWorldPosition(new V()).addScaledVector(out,.125).addScaledVector(ahead,.030);
+  // 손을 가슴 위로 끌어당겨 안는다
+  const near=k.bone('spine_03').getWorldPosition(new V()).addScaledVector(out,.162).addScaledVector(ahead,.082);
   const at=Math.max(0,this.since-.32)%(KICK*KICKS+PAUSE),busy=this.hold&&this.since>.32;
   const thrust=(late:number,was:number)=>{
    // 놓아준 순간 뻗고 있던 발은 천천히 거둔다
@@ -498,8 +498,8 @@ export class Acts{
   };
   LEGS.forEach((leg,i)=>{
    const w=leg[0].endsWith('_L')?1:-1;
-   // 손목은 손의 양옆 위쪽에 걸고, 발은 안쪽으로 말아 쥔다
-   if(i<2){limb(leg,hand.clone().add(sum(.030*w,.010+.004*jolt,.020)),sum(.8*w,.35,-.5),sum(-.62*w,.25,-.55),sum(-.75*w,-.45,-.35));
+   // 앞다리를 위로 뻗어 손목을 손의 양옆 위쪽에 걸고, 발은 안쪽으로 말아 쥔다. 팔꿈치는 벌리지 않고 배 쪽으로 굽는다
+   if(i<2){limb(leg,hand.clone().add(sum(.036*w,.040+.004*jolt,.012)),sum(.30*w,.10,-.9),sum(-.62*w,.10,-.40),sum(-.70*w,-.60,-.25));
     // 끌어안은 앞발도 가슴에 파묻히지 않고 그 위에 얹힌다
     for(const j of [1,2,3]){
      const b=k.bone(leg[j]),from=b.getWorldPosition(new V()),to=this.tip(leg[j],leg[j+1],new V()).sub(from),far=to.length(),was=to.divideScalar(far).clone();
@@ -507,10 +507,10 @@ export class Acts{
     }
     return;
    }
-   // 무릎을 오므려 발바닥을 손에 대고 있다가, 손을 훑으며 꼬리 쪽으로 힘껏 뻗는다.
+   // 무릎을 오므려 발바닥을 손에 대고 있다가, 손을 훑으며 위로 힘껏 뻗는다.
    // 막 붙잡은 손은 엉덩이에 붙어 있을 수 있으므로, 손이 끌려와 안길 자리를 겨눈다
-   const push=this.kick[w>0?0:1],goal=near.clone().add(sum(.020*w,-.004,-.100)).lerp(k.bone(leg[0]).getWorldPosition(new V()).add(sum(.022*w,.150,-.062)),push);
-   limb(leg,goal,sum(.42*w,.35,.8),sum(0,lerp(.50,.90,push),lerp(.80,.05,push)),sum(0,lerp(.75,.95,push),lerp(.45,-.05,push)));
+   const push=this.kick[w>0?0:1],goal=near.clone().add(sum(.026*w,-.002,-.108)).lerp(k.bone(leg[0]).getWorldPosition(new V()).add(sum(.014*w,.170,.030)),push);
+   limb(leg,goal,sum(.22*w,.35,.8),sum(0,lerp(.50,.92,push),lerp(.80,.35,push)),sum(0,lerp(.75,.95,push),lerp(.45,.30,push)));
   });
   // 귀를 조금 젖히고 손을 살살 문다
   this.open=.16*g*(.6+.4*jolt);this.gape(this.open);this.ears(.45*g);

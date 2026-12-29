@@ -282,10 +282,17 @@ function fur(m:T.MeshLambertMaterial,kind:{value:number},skin:{value:T.Texture|n
  m.onBeforeCompile=(shader,r)=>{
   base.call(m,shader,r);
   shader.uniforms.uCoat=kind;shader.uniforms.uPelt=skin;shader.uniforms.uGape=gape;
-  shader.vertexShader='attribute float aMouth;attribute vec3 aPaint;varying float vMouth;varying vec3 vHodu;varying float vFront;varying float vForm;\n'+FORM_GLSL+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvHodu=aPaint*1000.;vMouth=aMouth;vFront=normal.z;vForm=formAt(vHodu);');
-  shader.fragmentShader=`varying float vMouth;varying vec3 vHodu;varying float vFront;varying float vForm;uniform vec3 uSH[9];uniform int uCoat;uniform sampler2D uPelt;uniform float uGape;
+  shader.vertexShader='attribute vec3 aMouth;attribute vec3 aPaint;varying vec3 vMouth;varying vec3 vHodu;varying float vFront;varying float vForm;\n'+FORM_GLSL+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvHodu=aPaint*1000.;vMouth=aMouth;vFront=normal.z;vForm=formAt(vHodu);');
+  shader.fragmentShader=`varying vec3 vMouth;varying vec3 vHodu;varying float vFront;varying float vForm;uniform vec3 uSH[9];uniform int uCoat;uniform sampler2D uPelt;uniform float uGape;
    // 입술이 갈라지는 높이. 모델이 처음 빚어진 자리에서 잰 것이다
    float lipAt(float x){x=min(x,17.);return 286.5+.1*x+.0075*x*x;}
+   // 다문 입의 선. m 은 입안에 든 정도, 윗입술 가장자리까지의 거리, 윗입술인지다 (mouth.ts).
+   // 윗입술은 말려 들어간 밑면까지, 아랫입술은 맞닿은 데만 짙고, 입꼬리로 갈수록 가늘어진다
+   float lipLine(vec3 p,vec3 m){
+    float x=abs(p.x),up=smoothstep(.3,.7,m.z),w=mix(1.,.75,smoothstep(9.,18.,x));
+    float rim=1.-smoothstep(mix(.5,1.7,up)*w,mix(1.7,3.1,up)*w,m.y);
+    return max(rim,smoothstep(mix(.6,.25,up),mix(.95,.6,up),m.x))*(1.-smoothstep(15.,20.,x))*smoothstep(250.,260.,p.z);
+   }
    // 눈구멍 가장자리까지의 거리. 바깥이 + (mm)
    float eyeAt(vec3 p){
     vec2 q=mat2(.984,-.179,.179,.984)*vec2(abs(p.x)-25.33,p.y-325.96);float k=length(q/vec2(11.63,7.07));
@@ -356,14 +363,13 @@ ${COAT_GLSL}   #ifdef COAT
    alb=mix(alb,alb*vec3(1.06,1.,.98),pale);
    float muzzle=length(vec2((abs(p.x)-15.)/20.,(p.y-293.)/14.));
    alb=mix(alb,vec3(1.,.84,.64),.50*(1.-smoothstep(.28,1.16,muzzle))*smoothstep(263.,278.,p.z));
-   float lip=abs(p.y-lipAt(abs(p.x)));
-   float crease=(1.-smoothstep(.33,1.22,lip))*(1.-smoothstep(10.5,16.,abs(p.x)))*smoothstep(263.,271.,p.z);
+   float crease=lipLine(p,vMouth);
    float cupid=(1.-smoothstep(.20,.94,abs(p.x)))*smoothstep(287.,289.,p.y)*(1.-smoothstep(296.,302.,p.y))*smoothstep(269.,274.,p.z);
-   alb=mix(alb,vec3(.089,.027,.014),max(crease*.88,cupid*.62));
    // 턱은 희고, 아랫입술 가운데는 분홍빛이 돈다
    float below=lipAt(side)-p.y,chin=smoothstep(-.2,.9,below)*(1.-smoothstep(11.,18.,side))*smoothstep(258.,268.,p.y)*smoothstep(240.,256.,p.z);
    alb=mix(alb,vec3(.86,.74,.60)*(.72+.5*smoothstep(.05,.6,shade)),.8*chin);
    alb=mix(alb,vec3(.40,.17,.14),.55*smoothstep(.2,.9,below)*(1.-smoothstep(1.2,3.2,below))*(1.-smoothstep(4.,10.,side))*smoothstep(263.,271.,p.z));
+   alb=mix(alb,vec3(.089,.027,.014),max(crease*.88,cupid*.62));
    // 그림에 번져 있는 코 둘레의 얼룩을 밝은 털빛으로 덮고 그 위에 코를 칠한다
    alb=mix(alb,vec3(.66,.36,.19),.7*(1.-smoothstep(1.,5.5,-noseAt(p)))*smoothstep(2.,4.,side)*(1.-smoothstep(306.,310.,p.y))*smoothstep(274.,278.,p.z));
    alb=paintNose(alb,vec3(.56,.228,.180),p);
@@ -371,9 +377,9 @@ ${COAT_GLSL}   #ifdef COAT
    // 눈의 짙은 테. 눈을 감으면 이 테가 감긴 선이 된다
    alb=mix(alb,uCoat==0?vec3(.034,.015,.008):(uCoat==2||uCoat==5)?vec3(.012,.011,.012):uCoat==3?vec3(.20,.085,.07):vec3(.035,.026,.020),.92*(1.-smoothstep(.2,(uCoat==0||uCoat==3)?1.1:2.1,eyeAt(p))));
    if(uCoat!=0){
-    float lip2=abs(p.y-lipAt(side)),line2=(1.-smoothstep(.33,1.22,lip2))*(1.-smoothstep(10.5,16.,side))*smoothstep(263.,271.,p.z);
+    float line2=lipLine(p,vMouth);
     float split=(1.-smoothstep(.20,.94,side))*smoothstep(287.,289.,p.y)*(1.-smoothstep(296.,302.,p.y))*smoothstep(269.,274.,p.z);
-    alb=mix(alb,vec3(.07,.026,.018),max(line2*.8,split*.6));
+    alb=mix(alb,min(alb*.6,vec3(.07,.026,.018)),max(line2*.8,split*.6));
     if(uCoat==1||uCoat==7)alb=mix(alb,uCoat==1?vec3(.62,.55,.46):vec3(.62,.60,.57),.75*(1.-smoothstep(1.,6.,-noseAt(p)))*smoothstep(2.,4.,side)*(1.-smoothstep(304.,309.,p.y))*smoothstep(274.,278.,p.z));
     alb=paintNose(alb,uCoat==2?vec3(.050,.037,.039):uCoat==3?vec3(.60,.25,.22):uCoat==4?vec3(.62,.27,.23):uCoat==5?mix(vec3(.060,.042,.042),vec3(.50,.20,.165),smoothstep(-1.,1.,p.x+5.*(vnoise(p.xy*.35)-.5))):uCoat==6?vec3(.070,.046,.042):vec3(.42,.175,.145),p);
    }
@@ -430,7 +436,7 @@ ${COAT_GLSL}   #ifdef COAT
    // 털이 없으면 접힌 살 속에서 등을 돌린 면이 하얗게 빛나 보인다
    if(uCoat==3)glow*=smoothstep(-.12,.02,dot(sN,V));
    // 입안: 축축한 분홍빛이 목구멍으로 갈수록 어두워진다. 크게 벌리면 입술 안쪽이 늘어나므로 가장자리까지 칠한다
-   float gum=smoothstep(mix(.48,0.,uGape),mix(.92,.14,uGape),vMouth),throat=smoothstep(246.,277.,p.z)*(1.-.45*smoothstep(4.,9.,abs(p.x))*(1.-smoothstep(268.,277.,p.z)));
+   float gum=smoothstep(mix(.48,0.,uGape),mix(.92,.14,uGape),vMouth.x),throat=smoothstep(246.,277.,p.z)*(1.-.45*smoothstep(4.,9.,abs(p.x))*(1.-smoothstep(268.,277.,p.z)));
    alb=mix(alb,mix(vec3(.07,.012,.013),vec3(.48,.16,.15),throat),gum);Lt*=mix(1.,.30+.55*throat,gum);glow*=1.-gum;
    Lt*=1.+vForm*(vForm<0.?vec3(.86,1.02,1.16):vec3(1.));
    vec3 col=alb*Lt+glow*sqrt(alb)*(vec3(.075,.056,.038)+uKeyCol*broad*1.1);
