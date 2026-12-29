@@ -10,7 +10,7 @@ from mathutils import Matrix, Vector
 # 진짜 고양이 사진은 왼쪽 옆모습이고, 그려 만든 사진(calm, yawn, loaf)은 오른쪽 옆모습이다. 식빵은 눈이 아니라 바닥에 높이를 맞춘다
 UP = Matrix.Rotation(math.pi / 2, 4, 'X')
 LEFT, RIGHT = (Matrix.Rotation(a, 4, 'Z') @ UP for a in (math.pi / 2, -math.pi / 2))
-EYES = (0, -.2634, .3265)
+EYES = (0, -.2634, .33)
 PHOTOS = {
     'front': dict(name='사진 진짜 앞', size=(1250, 1140), eye=(621.6, 611.5), scale=.051 / 386, turn=UP),
     'side': dict(name='사진 진짜 옆', size=(1400, 1407), eye=(555.6, 522.9), scale=5.9e-5 * 2308 / 1400, turn=LEFT, tilt=29),

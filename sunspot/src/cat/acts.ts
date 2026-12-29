@@ -134,7 +134,7 @@ export class Acts{
   if(mesh)this.sample(mesh);
  }
  private sample(mesh:T.SkinnedMesh){
-  const {position:p,skinIndex:j,skinWeight:w}=mesh.geometry.attributes,step=Math.max(1,Math.round(p.count/900));
+  const {position:p,skinIndex:j,skinWeight:w}=mesh.geometry.attributes,step=27;
   this.bones=mesh.skeleton.bones;this.inverse=mesh.skeleton.boneInverses;this.mats=this.bones.map(()=>new T.Matrix4());
   const around:T.Vector3[]=[],round=new Map<string,T.Vector3[]>(['neck_02','neck_01','chest','spine_03','spine_02','spine_01'].map(n=>[n,[]]));
   for(let i=0;i<p.count;i+=step){
@@ -322,7 +322,7 @@ export class Acts{
   const head=c.skel.bone('head'),rest=c.skel.restHead.get('head')!,rq=c.skel.restWorldQ.get('head')!;
   // 모델 좌표의 점을 지금 머리 위의 자리로
   const on=(x:number,y:number,z:number)=>head.localToWorld(_v.set(x,y,z).sub(rest).applyQuaternion(_r.copy(rq).invert()).clone());
-  const mouth=on(0,.284,.279);
+  const mouth=on(0,.284,.270);
   if(this.t<=dt*1.5)this.mouthAt.copy(mouth);
   this.mouthAt.lerp(mouth,1-Math.exp(-9*dt));
   // 손목은 입보다 낮은 바깥쪽에 두고 발등을 입 앞으로 내민다. 세수할 때는 볼에서 귀 옆까지 오르내린다

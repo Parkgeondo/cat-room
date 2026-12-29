@@ -494,7 +494,7 @@ export function pelt(glb:Uint8Array,skel:CatSkeleton){
   return new BufferAttribute(new A(bin.buffer,(v.byteOffset??0)+(a.byteOffset??0),a.count*n),n)};
  const p=json.meshes[0].primitives[0],g=new BufferGeometry();
  g.setAttribute('position',read(p.attributes.POSITION));g.setAttribute('normal',read(p.attributes.NORMAL));g.setAttribute('skinIndex',read(p.attributes.JOINTS_0));g.setAttribute('skinWeight',read(p.attributes.WEIGHTS_0));g.setIndex(read(p.indices));
- for(const k of ['_MOUTH','_LIFT'])if(k in p.attributes)g.setAttribute(k.toLowerCase(),read(p.attributes[k]));
+ for(const k of ['_MOUTH','_LIFT','_PAINT'])if(k in p.attributes)g.setAttribute(k.toLowerCase(),read(p.attributes[k]));
  const part=(q:{bufferView:number,byteOffset?:number})=>(json.bufferViews[q.bufferView].byteOffset??0)+(q.byteOffset??0);
  // 표정과 자세의 변형. 바뀌는 점만 적힌 것도 있다
  const forms:string[]=json.meshes[0].extras.targetNames;
@@ -542,11 +542,13 @@ export function settle(glb:Uint8Array,x:number,z:number,yaw:number,{seed=1,side=
    {const e=ends.tailJoint(10,new Vector3());tip=Math.max(tip,e.distanceTo(last));last.copy(e);if(acts.roll>=1)for(let i=2;i<=10;i++){ends.tailJoint(i,e);tailHigh=Math.max(tailHigh,e.y-Math.max(cloth(e.x,e.z),...[0,1,2,3,4,5,6,7].map(k=>cloth(e.x+.07*Math.cos(k*Math.PI/4),e.z+.07*Math.sin(k*Math.PI/4)))))}}
    if(Math.round(t/step)%3)continue;
    let body=1,end=1,leg=1;checks++;
-   for(let i=0;i<P.position.count;i+=23){
+   // 다 누운 뒤에는 몸통을 촘촘히 잰다. 듬성듬성 재면 방석에 닿은 점을 놓쳐 떠 있는 것처럼 보인다
+   for(let i=0;i<P.position.count;i++){
+    const some=i%23===0;if(!some&&(acts.roll<1||i%5))continue;
     w.set(0,0,0);let own=0,limb=0;
     for(let c=0;c<4;c++){const j=P.skinIndex.getComponent(i,c),k=P.skinWeight.getComponent(i,c);if(!k)continue;if(tails.has(j))own+=k;if(limbs.has(j))limb+=k;w.addScaledVector(v.fromBufferAttribute(P.position as BufferAttribute,i).applyMatrix4(boneInverses[j]).applyMatrix4(bones[j].matrixWorld),k)}
-    if(own>.5)end=Math.min(end,w.y-cloth(w.x,w.z));else body=Math.min(body,w.y-floor);
-    if(limb>.5)leg=Math.min(leg,w.y-floor);
+    if(own<=.5)body=Math.min(body,w.y-floor);else if(some)end=Math.min(end,w.y-cloth(w.x,w.z));
+    if(some&&limb>.5)leg=Math.min(leg,w.y-floor);
    }
    if(leg<legLow){legLow=leg;legAt=t}
    if(end<tailLow){tailLow=end;tailAt=t}
@@ -585,15 +587,18 @@ export function lips(glb:Uint8Array){
  const room=new Room(),cat=new Cat(room,new NavGrid(room),{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true}),mesh=pelt(glb,cat.skel);
  shapeMouth(mesh);
  const at=cat.skel.restHead.get('jaw')!,jaw=mesh.skeleton.bones.findIndex(b=>b.name==='jaw');
- const {position:P,normal:N,skinIndex:J,skinWeight:W}=mesh.geometry.attributes,a=-.74;
+ const {position:P,normal:N,skinIndex:J,skinWeight:W}=mesh.geometry.attributes,a=-.74,
+  // 입술과 턱은 처음 빚은 얼굴의 자리로 고른다. 입 모양을 고쳐도 같은 곳을 잰다
+  first=mesh.geometry.attributes._paint??P;
  let lip=1,top=-1,chin=-1,n=0,sum=0;
  for(let i=0;i<P.count;i++){
   let w=0,all=0;for(let c=0;c<4;c++){all+=W.getComponent(i,c);if(J.getComponent(i,c)===jaw)w+=W.getComponent(i,c)}
   sum=Math.max(sum,Math.abs(all-1));
   // 턱은 실제 턱 관절을 중심으로 돈다
-  const x=Math.abs(P.getX(i)),y=P.getY(i),z=P.getZ(i),down=w*((y-at.y)*(Math.cos(a)-1)-(z-at.z)*Math.sin(-a));
-  if(x<.0135&&z>.2765&&y>.2868&&y<.302&&N.getZ(i)>.2){lip=Math.min(lip,down);top=Math.max(top,down);n++}
-  if(x<.006&&y>.270&&y<.284&&z>.266)chin=Math.max(chin,down);
+  const y=P.getY(i),z=P.getZ(i),down=w*((y-at.y)*(Math.cos(a)-1)-(z-at.z)*Math.sin(-a));
+  const fx=Math.abs(first.getX(i)),fy=first.getY(i),fz=first.getZ(i);
+  if(fx<.0135&&fz>.2765&&fy>.2868&&fy<.302&&N.getZ(i)>.2){lip=Math.min(lip,down);top=Math.max(top,down);n++}
+  if(fx<.006&&fy>.270&&fy<.284&&fz>.266)chin=Math.max(chin,down);
  }
  return {lip,top,chin,n,sum};
 }

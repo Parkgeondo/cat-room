@@ -28,7 +28,7 @@ export function shapeMouth(mesh:T.SkinnedMesh){
 }
 
 /** 혀의 길이와 뿌리의 자리, 기울기 (모델 좌표, m) */
-const LONG=.031,ROOT=[.2934,.2455],TILT=-.09,STEPS=14;
+const LONG=.026,ROOT=[.2934,.2410],TILT=-.09,STEPS=14;
 
 /** 혀와 송곳니. 모양은 모델의 Hodu_Tongue 과 Hodu_Tooth_* 이고, 입을 다물면 보이지 않는다 */
 export class Mouth{

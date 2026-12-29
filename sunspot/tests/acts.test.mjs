@@ -55,7 +55,7 @@ test('방석 어디에 누워도 몸이 튀거나 뜨지 않고, 꼬리가 방�
   assert.ok(r&&r.hop<.008,`몸이 튐 ${at}`);
   assert.ok(r.spin<16,`관절이 튐 ${at}`);
   // 등을 대기 전에 부른 때에는 몸 높이를 잴 순간이 없다
-  if(stop<0||stop>3)assert.ok(r.laid>5&&r.low>-.014&&r.high<.006,`몸이 뜨거나 잠김 ${at}`);
+  if(stop<0||stop>3)assert.ok(r.laid>5&&r.low>-.014&&r.high<.002,`몸이 뜨거나 잠김 ${at}`);
   // 꼬리는 눕고 일어나는 도중까지 모두 잰다
   assert.ok(r.checks>20&&r.tailLow>-.005,`꼬리가 잠김 ${at}`);
   // 다리는 힘을 빼도 무릎과 팔꿈치가 거꾸로 꺾이지 않고 방석에 얹힌다

@@ -8,7 +8,7 @@ from mathutils import Vector
 
 FACE = 'Basis'
 # 두 눈의 가운데 (서 있을 때)
-EYES = Vector((0, -.2634, .3265))
+EYES = Vector((0, -.2634, .33))
 
 
 def find():

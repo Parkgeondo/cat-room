@@ -238,6 +238,22 @@ function fur(m:T.MeshLambertMaterial,kind:{value:number},gape:{value:number}){
   shader.uniforms.uCoat=kind;shader.uniforms.uGape=gape;
   shader.vertexShader='attribute float aMouth;attribute vec3 aPaint;varying float vMouth;varying vec3 vHodu;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvHodu=aPaint*1000.;vMouth=aMouth;');
   shader.fragmentShader=`varying float vMouth;varying vec3 vHodu;uniform vec3 uSH[9];uniform int uCoat;uniform float uGape;
+   // 입술이 갈라지는 높이. 모델이 처음 빚어진 자리에서 잰 것이다
+   float lipAt(float x){x=min(x,17.);return 286.5+.1*x+.0075*x*x;}
+   // 콧등은 위가 넓고 아래로 좁아지는 둥근 세모다. 안쪽이 + (mm)
+   float noseAt(vec3 p){
+    float x=abs(p.x),a=(.9+7.9*pow(clamp((p.y-294.2)/10.,0.,1.),.92)-x)*.8,b=309.2-.018*x*x-p.y,k=clamp(.5+.25*(b-a),0.,1.);
+    return min(mix(b,a,k)-k*(1.-k)*2.,p.y-294.)-step(p.z,274.)*99.;
+   }
+   // 콧등을 칠한다. 테두리와 콧구멍은 짙다
+   vec3 paintNose(vec3 alb,vec3 skin,vec3 p){
+    float d=noseAt(p),x=abs(p.x);vec2 h=mat2(.88,-.47,.47,.88)*vec2(x-5.9,p.y-301.2);
+    vec3 c=skin*(.84+.30*smoothstep(296.,308.,p.y)-.16*(1.-smoothstep(.1,.9,x))*(1.-smoothstep(299.,303.,p.y)));
+    // 옆선은 짙고, 위쪽은 콧등의 털로 스며든다
+    c=mix(c,skin*vec3(.36,.30,.31),.60*(1.-smoothstep(.0,1.9,d))*(1.-smoothstep(305.,308.5,p.y)));
+    c=mix(c,skin*vec3(.10,.07,.08),.92*(1.-smoothstep(.45,1.2,length(h/vec2(2.7,1.)))));
+    return mix(alb,c,smoothstep(-.5,mix(.6,2.2,smoothstep(304.,309.,p.y)),d));
+   }
    #ifdef COAT
    varying float vH;varying vec3 vComb;varying vec2 vRoot;varying float vLong;
    #endif
@@ -298,20 +314,25 @@ function fur(m:T.MeshLambertMaterial,kind:{value:number},gape:{value:number}){
    float pale=smoothstep(.29,.72,alb.b);
    alb=mix(alb,alb*vec3(1.06,1.,.98),pale);
    float muzzle=length(vec2((abs(p.x)-15.)/20.,(p.y-293.)/14.));
-   alb=mix(alb,vec3(1.,.84,.64),.39*(1.-smoothstep(.28,1.16,muzzle))*smoothstep(263.,278.,p.z));
-   float lip=abs(p.y-287.6+1.65*sin(min(abs(p.x),17.)*.185));
-   float crease=(1.-smoothstep(.33,1.22,lip))*(1.-smoothstep(11.,19.,abs(p.x)))*smoothstep(263.,271.,p.z);
+   alb=mix(alb,vec3(1.,.84,.64),.50*(1.-smoothstep(.28,1.16,muzzle))*smoothstep(263.,278.,p.z));
+   float lip=abs(p.y-lipAt(abs(p.x)));
+   float crease=(1.-smoothstep(.33,1.22,lip))*(1.-smoothstep(10.5,16.,abs(p.x)))*smoothstep(263.,271.,p.z);
    float cupid=(1.-smoothstep(.20,.94,abs(p.x)))*smoothstep(287.,289.,p.y)*(1.-smoothstep(296.,302.,p.y))*smoothstep(269.,274.,p.z);
    alb=mix(alb,vec3(.089,.027,.014),max(crease*.88,cupid*.62));
-   float nose=length(vec2(p.x/8.5,(p.y-305.)/5.8));
-   alb=mix(alb,alb*vec3(1.14,.88,.93)+vec3(.15,.025,.031),.75*(1.-smoothstep(.45,1.12,nose))*smoothstep(277.,283.,p.z));
+   // 턱은 희고, 아랫입술 가운데는 분홍빛이 돈다
+   float below=lipAt(side)-p.y,chin=smoothstep(-.2,.9,below)*(1.-smoothstep(11.,18.,side))*smoothstep(258.,268.,p.y)*smoothstep(240.,256.,p.z);
+   alb=mix(alb,vec3(.86,.74,.60)*(.72+.5*smoothstep(.05,.6,shade)),.8*chin);
+   alb=mix(alb,vec3(.40,.17,.14),.55*smoothstep(.2,.9,below)*(1.-smoothstep(1.2,3.2,below))*(1.-smoothstep(4.,10.,side))*smoothstep(263.,271.,p.z));
+   // 그림에 번져 있는 코 둘레의 얼룩을 밝은 털빛으로 덮고 그 위에 코를 칠한다
+   alb=mix(alb,vec3(.66,.36,.19),.7*(1.-smoothstep(1.,5.5,-noseAt(p)))*smoothstep(2.,4.,side)*(1.-smoothstep(306.,310.,p.y))*smoothstep(274.,278.,p.z));
+   alb=paintNose(alb,vec3(.56,.228,.180),p);
    }
    if(uCoat!=0){
-    float lip2=abs(p.y-287.6+1.65*sin(min(side,17.)*.185)),line2=(1.-smoothstep(.33,1.22,lip2))*(1.-smoothstep(11.,19.,side))*smoothstep(263.,271.,p.z);
+    float lip2=abs(p.y-lipAt(side)),line2=(1.-smoothstep(.33,1.22,lip2))*(1.-smoothstep(10.5,16.,side))*smoothstep(263.,271.,p.z);
     float split=(1.-smoothstep(.20,.94,side))*smoothstep(287.,289.,p.y)*(1.-smoothstep(296.,302.,p.y))*smoothstep(269.,274.,p.z);
     alb=mix(alb,vec3(.07,.026,.018),max(line2*.8,split*.6));
-    float nose2=(1.-smoothstep(.55,1.05,length(vec2(p.x/7.6,(p.y-305.)/5.))))*smoothstep(277.,283.,p.z);
-    alb=mix(alb,(uCoat==2?vec3(.055,.040,.042):uCoat==3?vec3(.66,.27,.24):vec3(.40,.15,.12))*(.6+1.2*shade),nose2*.9);
+    if(uCoat==1)alb=mix(alb,vec3(.62,.55,.46),.75*(1.-smoothstep(1.,6.,-noseAt(p)))*smoothstep(2.,4.,side)*(1.-smoothstep(304.,309.,p.y))*smoothstep(274.,278.,p.z));
+    alb=paintNose(alb,uCoat==2?vec3(.050,.037,.039):uCoat==3?vec3(.60,.25,.22):vec3(.42,.175,.145),p);
    }
    // 사진 털결을 조금 더 또렷하게
    vec3 blur=texture2D(map,vMapUv,3.2).rgb;
