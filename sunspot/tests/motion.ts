@@ -1047,7 +1047,9 @@ export function slide(glb:Uint8Array,pose:'sit'|'loaf'|'belly',seed:number,side:
    // 둘 다 몸을 비껴가면 가장 가까운 살갗의 자리끼리 견준다
    if(a.near===Infinity&&b.near===Infinity)off.push(b.spot.distanceTo(a.spot));
    // 한쪽만 몸에 닿으면 그 사이를 반씩 좁혀, 가장자리 바로 안팎을 견준다
-   if((a.near===Infinity)!==(b.near===Infinity)){let [l,h]=[a,b],s=0,e=1;while(e-s>.12){const m=(s+e)/2,r=look(ray(x*.021+dx*m,y*.021+dy*m),l.spot);if(r&&(r.near===Infinity)===(a.near===Infinity)){l=r;s=m}else{if(r)h=r;e=m}}over.push(Math.abs(h.to-l.to))}}}
+   if((a.near===Infinity)!==(b.near===Infinity)){let [l,h]=[a,b],s=0,e=1;while(e-s>.12){const m=(s+e)/2,r=look(ray(x*.021+dx*m,y*.021+dy*m),l.spot);if(r&&(r.near===Infinity)===(a.near===Infinity)){l=r;s=m}else{if(r)h=r;e=m}}
+    // 바로 앞의 자리(l)에서 넘어간 것으로 잰다. 귀 끝, 귀 뒤의 머리, 몸 바깥을 7mm 안에 다 지나면 처음 자리(a)는 이미 다른 살갗이다
+    h=look(ray(x*.021+dx*e,y*.021+dy*e),l.spot)??h;over.push(Math.abs(h.to-l.to))}}}
   const most=(l:number[])=>l.sort((a,b)=>b-a);return {kept:most(kept),over:most(over),off:most(off),leap};
  }finally{Math.random=old}
 }

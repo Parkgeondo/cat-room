@@ -57,7 +57,7 @@ const LEGS=[['upperarm_L','forearm_L','hand_L','fingers_L'],['upperarm_R','forea
 const LATE:Record<string,number>={upperarm_L:.10,upperarm_R:0,thigh_L:.24,thigh_R:.13};
 const NAMES=[...new Set([...Object.keys(SIDE),...TAIL,'pelvis','jaw','ear_L_01','ear_R_01','scapula_L','scapula_R'])];
 const other=(n:string)=>n.replace(/_([LR])$/,(_,s)=>s==='L'?'_R':'_L').replace(/_([LR])_/,(_,s)=>s==='L'?'_R_':'_L_');
-const _q=new Q(),_r=new Q(),_e=new T.Euler(),_v=new V(),_w=new V();
+const _q=new Q(),_r=new Q(),_e=new T.Euler(),_v=new V(),_w=new V(),_low=new V();
 
 /** 드러눕는 데와 일어나는 데 걸리는 시간 (초) */
 const IN=2.6,OUT=2.4;
@@ -93,6 +93,8 @@ export class Acts{
  private stir=LEGS.map(()=>({at:0,to:[0,0,0,0],now:[0,0,0,0]}));
  /** 다리가 파고들지 않게 몸통을 대신하는 공. 뼈에 매단 자리와 반지름이다 */
  private trunk:Trunk[]=[];
+ /** 귀마다 끝 쪽 살갗의 점. 방석에 눌린 귀를 눕히는 데 쓴다 */
+ private lobes=new Map<string,Skin[]>([['ear_L_01',[]],['ear_R_01',[]]]);
  /** 다리 마디 끝 쪽의 굵기 */
  private girth=new Map<string,number>();
  /** 꼬리 마디마다 뼈에서 살갗까지의 거리 */
@@ -133,10 +135,15 @@ export class Acts{
   const mesh=model?.meshes.find(m=>(m.material as T.Material).name==='CAT_Fur');
   if(mesh)this.sample(mesh);
  }
+ /** 몸의 굵기는 처음 한 번만 재므로 촘촘히 잰다. 성기게 재면 모델의 점 차례만 바뀌어도 발 굵기가 달라져 누운 다리가 튄다. 누운 동안 칸마다 높이를 재는 점은 그 가운데서 성기게 고른다 */
  private sample(mesh:T.SkinnedMesh){
-  const {position:p,skinIndex:j,skinWeight:w}=mesh.geometry.attributes,step=27;
+  const {position:p,skinIndex:j,skinWeight:w}=mesh.geometry.attributes,step=3;
   this.bones=mesh.skeleton.bones;this.inverse=mesh.skeleton.boneInverses;this.mats=this.bones.map(()=>new T.Matrix4());
   const around:T.Vector3[]=[],round=new Map<string,T.Vector3[]>(['neck_02','neck_01','chest','spine_03','spine_02','spine_01'].map(n=>[n,[]]));
+  for(let i=0;i<p.count;i+=4){
+   const b=[0,1,2,3].map(c=>j.getComponent(i,c)),k=[0,1,2,3].map(c=>w.getComponent(i,c)),ear=this.bones[b[k.indexOf(Math.max(...k))]].name;
+   if(/^ear_[LR]_02$/.test(ear))this.lobes.get(ear.slice(0,6)+'01')!.push({p:new V(p.getX(i),p.getY(i),p.getZ(i)),b,w:k});
+  }
   for(let i=0;i<p.count;i+=step){
    const b=[0,1,2,3].map(c=>j.getComponent(i,c)),k=[0,1,2,3].map(c=>w.getComponent(i,c));
    // 꼬리는 몸을 받치지 않는다. 굵기만 재 두고 꼬리는 따로 눕힌다
@@ -150,7 +157,7 @@ export class Acts{
     if(u>.6)this.girth.set(main,Math.max(this.girth.get(main)??0,d.cross(way).length()/far));
     continue;
    }
-   if(end<=.5){this.skin.push({p:at,b,w:k});continue}
+   if(end<=.5){if(i%12===0)this.skin.push({p:at,b,w:k});continue}
    const n=TAIL.indexOf(this.bones[b[k.indexOf(Math.max(...k))]].name),rest=this.cat.skel.restHead;
    if(n<0)continue;
    const h=rest.get(TAIL[Math.min(n,8)])!,way=rest.get(TAIL[Math.min(n,8)+1])!.clone().sub(h).normalize();
@@ -440,6 +447,7 @@ export class Acts{
   if(this.skin.length){
    hp.y+=lerp(this.gap,-.004,smoothstep(lie))-this.depth(this.skin);
    setBoneWorldPos(pelvis,hp);c.skel.root.updateMatrixWorld(true);
+   this.flatten();
    this.drape(own,smoothstep(lie*2),fwd.clone().negate());
   }
   LEGS.forEach((leg,i)=>this.hang(leg,tips[i],at(LATE[s>0?leg[0]:other(leg[0])]),dt,right));
@@ -602,14 +610,24 @@ export class Acts{
    if(flat.lengthSq()>1e-6)last.copy(flat).normalize();
   }
  }
- /** 고른 점들과 누운 자리 사이의 가장 좁은 틈 (m). 파고들면 음수 */
- private depth(skin:Skin[]){
+ /** 방석에 눌린 귀는 파고들지 않고 뿌리에서 꺾여 눕는다 */
+ private flatten(){
+  for(const [n,lobe] of this.lobes){
+   const deep=-.007-this.depth(lobe,_low);if(deep<=0)continue;
+   const b=this.bone(n),way=_low.clone().sub(b.getWorldPosition(new V())),axis=new V().crossVectors(way,UP);
+   // 귀가 똑바로 아래를 향하면 지렛대가 짧아지므로 꺾는 각을 묶어 둔다
+   const lever=axis.length();if(lever<1e-4)continue;
+   setBoneWorldQuat(b,b.getWorldQuaternion(new Q()).premultiply(_q.setFromAxisAngle(axis.divideScalar(lever),Math.min(.8,deep/Math.max(lever,.016)))));b.updateMatrixWorld(true);
+  }
+ }
+ /** 고른 점들과 누운 자리 사이의 가장 좁은 틈 (m). 파고들면 음수. at 을 주면 가장 낮은 점을 담는다 */
+ private depth(skin:Skin[],at?:T.Vector3){
   let low=1;
   this.bones.forEach((b,i)=>this.mats[i].multiplyMatrices(b.matrixWorld,this.inverse[i]));
   for(const {p,b,w} of skin){
    _w.set(0,0,0);
    for(let c=0;c<4;c++)if(w[c])_w.addScaledVector(_v.copy(p).applyMatrix4(this.mats[b[c]]),w[c]);
-   low=Math.min(low,_w.y-this.ground);
+   if(_w.y-this.ground<low){low=_w.y-this.ground;at?.copy(_w)}
   }
   return low;
  }

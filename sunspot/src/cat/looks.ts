@@ -3,7 +3,11 @@ export const COATS=[
  {id:'cheese',name:'치즈'},
  {id:'mackerel',name:'고등어'},
  {id:'tuxedo',name:'턱시도'},
- {id:'sphynx',name:'생닭'}
+ {id:'sphynx',name:'생닭'},
+ {id:'calico',name:'삼색이'},
+ {id:'tortie',name:'카오스'},
+ {id:'siamese',name:'샴'},
+ {id:'silver',name:'실버'}
 ] as const;
 export type Coat=typeof COATS[number]['id'];
 /** 고를 수 있는 체형 */
@@ -26,4 +30,4 @@ export function frame({coat,build}:Look):number[]{
 }
 
 /** 눈동자 빛깔에 곱하는 값 */
-export const IRIS:Record<Coat,[number,number,number]>={cheese:[1,1,1],mackerel:[1.02,1.06,.72],tuxedo:[1.35,1.08,.42],sphynx:[.55,1.05,2.6]};
+export const IRIS:Record<Coat,[number,number,number]>={cheese:[1,1,1],mackerel:[1.02,1.06,.72],tuxedo:[1.35,1.08,.42],sphynx:[.55,1.05,2.6],calico:[1.22,1.02,.62],tortie:[1.42,1.0,.36],siamese:[.34,.72,3.1],silver:[.86,1.12,.86]};

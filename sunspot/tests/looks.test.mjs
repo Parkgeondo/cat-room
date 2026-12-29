@@ -17,8 +17,12 @@ test('치즈와 보통은 모델 그대로이고, 살집은 날씬, 보통, 통�
  for(const {id:coat} of COATS){const all=BUILDS.map(b=>frame({coat,build:b.id}));for(const k of [1,4])assert.ok(all[0][k]<all[1][k]&&all[1][k]<all[2][k]);assert.ok(all.flat().every(v=>Math.abs(v)<=1.4));assert.equal(IRIS[coat].length,3)}
 });
 test('셰이더의 털 번호는 고르는 차례와 같다',()=>{
- const code=readFileSync('src/cat/hodu.ts','utf8');
- assert.equal(COATS.findIndex(c=>c.id==='sphynx'),3);for(const k of [1,2,3])assert.match(code,new RegExp('uCoat=='+k),String(k));
+ const code=readFileSync('src/cat/hodu.ts','utf8'),coats=readFileSync('src/cat/coats.ts','utf8');
+ assert.equal(COATS.findIndex(c=>c.id==='sphynx'),3);assert.match(code,/uCoat==3/);
+ // 샴은 나머지로 칠한다. 이름을 적은 줄이 고르는 차례의 번호 바로 다음에 온다
+ assert.deepEqual(COATS.map(c=>c.id),['cheese','mackerel','tuxedo','sphynx','calico','tortie','siamese','silver']);
+ for(const [k,name] of [[2,'턱시도'],[4,'삼색이'],[5,'카오스']])assert.match(coats,new RegExp('coat=='+k+'\\)\\{\\s*// '+name),name);
+ assert.match(coats,/coat==1\|\|coat==7/);assert.match(coats,/silver=coat==7/);assert.match(coats,/\}else\{\s*\/\/ 샴/);
 });
 test('여러 창에서 고르면 저장소의 마지막 모습을 따르고, 저장하지 못하면 이 창에서 고른 것이 남는다',()=>{
  const main=readFileSync('src/main.ts','utf8').replaceAll('\r\n','\n'),i=main.indexOf('let wrote:'),code=stripTypeScriptTypes(main.slice(i,main.indexOf('/** 고를 것을 늘어놓는다',i)));
