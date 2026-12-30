@@ -47,6 +47,8 @@ export const cords=(face=0):[Rgb,Rgb][]=>[0,1,2].flatMap((k):[Rgb,Rgb][]=>{const
 /** 처음부터 방에 있던 물건. home 은 원래 자리, shade 는 구워 둔 그늘 그림에서 몇째 칸인지와 가운데(x, z), 반너비, 반깊이 */
 export interface Old{group:T.Group;home:string;shade?:[number,number,number,number,number]}
 
+/** 자리를 고를 때 표시를 붙일 곳. 고리는 위에서 보아도 창턱의 표시와 겹치지 않게 물건이 매달리는 높이에 둔다 */
+const mark=(id:string)=>{const {at,hang}=SPOTS[id],p=v3(...at);if(hang)p.y+=BOARD.ring;return p};
 /** 색을 가진 점을 모아 면을 만드는 그릇 */
 class Form{
  P:number[]=[];C:number[]=[];I:number[]=[];
@@ -204,7 +206,7 @@ export class Things{
     for(const k of [0,1,2]){const q=k*TAU/3+BOARD.turn,x=Math.cos(q)*BOARD.r,z=Math.sin(q)*BOARD.r;cord.tube([v3(x,-.012,z),v3(x,BOARD.ring-.003,z),v3(x*.99,BOARD.ring+.002,z*.99),v3(0,BOARD.top,0)],()=>.0013,string,6);cord.add(new T.SphereGeometry(.0032,10,8),new T.Matrix4().makeTranslation(x,-.0125,z),()=>[.45,.34,.21])}
     // 끈은 테의 바깥에 걸려 벌어진다
     wood.add(new T.TorusGeometry(BOARD.r-.0034,.0024,8,64),new T.Matrix4().makeRotationX(Math.PI/2).setPosition(0,BOARD.ring,0),grain([.260,.120,.050]));
-    cord.tube([v3(0,.355,0),v3(0,1.2,0)],()=>.0017,string,6);cord.add(new T.TorusGeometry(.0085,.0016,8,24),new T.Matrix4().makeTranslation(0,.366,0),()=>BRASS);
+    cord.tube([v3(0,.355,0),v3(0,1.46,0)],()=>.0017,string,6);cord.add(new T.TorusGeometry(.0085,.0016,8,24),new T.Matrix4().makeTranslation(0,.366,0),()=>BRASS);
     group.add(this.solid(wood.done(),m({roughness:.6})),this.solid(cord.done(),m({roughness:.95})));
    },
    walnut:()=>{
@@ -490,7 +492,14 @@ export class Things{
  tap(id:string){for(const o of this.put.values())if(o.id===id)o.thing.tap?.()}
  /** 눌린 자리 테 */
  /** 모든 자리가 카메라에 비치는 곳(-1~1) */
- marks(cam:T.Camera){const p=v3();return Object.keys(SPOTS).map(id=>{p.set(...SPOTS[id].at).project(cam);return {id,x:p.x,y:p.y}})}
+ marks(cam:T.Camera){return Object.keys(SPOTS).map(id=>{const {x,y}=mark(id).project(cam);return {id,x,y}})}
+ /** 자리마다 놓인 물건까지 담기는 둘레(m)와 높이가 화면의 어디에 오는지. 화면을 자리에 맞출 때 쓴다 */
+ reaches(cam:T.Camera,ids:string[]){
+  const wide:Record<string,number>={tea:.13,specs:.16,note:.19,hang:.22,hook:.22},p=v3();
+  return ids.flatMap(id=>{const {at:[x,y,z],wall,hang}=SPOTS[id],r=wide[id]??.075;return [-1,1].flatMap(i=>[-1,1].flatMap(k=>[0,hang?.36:id==='bloom'?.26:.10].map(h=>{p.set(x+i*r,wall?y+k*r:y+h,wall?z:z+k*r).project(cam);return {x:p.x,y:p.y}})))})
+ }
+ /** 모두 창문 고리인지 */
+ hung(ids:string[]){return ids.length>0&&ids.every(id=>SPOTS[id].hang)}
  /** 광선에서 가장 가까운 자리. 멀리서 볼 때도 손가락으로 누를 수 있게, 거리 1에 finger 만큼은 받아 준다 */
  pick(ray:T.Raycaster,finger=0){
   let best='',near=1;
@@ -503,8 +512,8 @@ export class Things{
    let r=this.rings.get(slot);const on=!!slots?.includes(slot);
    if(!r){
     if(!on)continue;
-    const {at,wall}=SPOTS[slot];r=new T.Mesh(new T.RingGeometry(.044,.0505,56),new T.MeshBasicMaterial({color:0xfff1cf,transparent:true,depthTest:false,depthWrite:false,fog:false,toneMapped:false,side:T.DoubleSide}));
-    r.position.set(...at);if(wall)r.position.z+=.012;else{r.position.y+=.004;r.rotation.x=-Math.PI/2}r.renderOrder=60;this.scene.add(r);this.rings.set(slot,r);
+    const {wall}=SPOTS[slot];r=new T.Mesh(new T.RingGeometry(.044,.0505,56),new T.MeshBasicMaterial({color:0xfff1cf,transparent:true,depthTest:false,depthWrite:false,fog:false,toneMapped:false,side:T.DoubleSide}));
+    r.position.copy(mark(slot));if(wall)r.position.z+=.012;else{r.position.y+=.004;r.rotation.x=-Math.PI/2}r.renderOrder=60;this.scene.add(r);this.rings.set(slot,r);
    }
    r.visible=on;r.scale.setScalar(slot===chosen?1.18:1);(r.material as T.MeshBasicMaterial).color.set(slot===chosen?0xffb258:0xfff1cf);
   }
