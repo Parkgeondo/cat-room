@@ -363,7 +363,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   if(mode!==visit){mode=visit;friend.toggle(mode===1);own.toggle(mode!==2);if(mode===1&&(leaving(own.cat)||own.root.x+.13>.174))own.home()}
  }
  let last=performance.now(),acc=0,since=0,skip=0;
- /** 끊기면 화면 점과 털 겹을 함께 한 단계 줄인다. 집중하는 동안에는 일부러 초당 30장쯤으로 그리므로 그보다 느릴 때만 줄인다 */
+ /** 끊기면 화면 점과 털 겹을 한 단계 줄이고, 매끄러워지면 다시 올린다. 집중하는 동안에는 일부러 초당 30장쯤으로 그리므로 그보다 느릴 때만 줄인다 */
  function adjustQuality(dt:number){
   if(document.hidden||!quality.tick(dt,focus&&!petting()?.042:.024))return;
   sharpen();own.pile(quality.step.hair);friend.pile(quality.step.hair)
@@ -452,7 +452,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   approach(){own.pet.stop();if(mode===2)return false;if(close.on)resetCamera();else close.set(true);return true},
   // 사진은 한 장만 그리면 되므로 가장 고운 화질로 찍고 되돌린다
   photo(){
-   sharpen(WIDE[0].ratio);own.pile(WIDE[0].hair);friend.pile(WIDE[0].hair);show();const shot=canvas.toDataURL('image/jpeg',.95);
+   sharpen(2);own.pile(WIDE[0].hair);friend.pile(WIDE[0].hair);show();const shot=canvas.toDataURL('image/jpeg',.95);
    sharpen();own.pile(quality.step.hair);friend.pile(quality.step.hair);show();return shot
   },
   /** 액자에 넣을 작은 사진. 호두가 가운데 오게 자른다 */
