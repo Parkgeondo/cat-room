@@ -90,11 +90,12 @@ export class Drawer{
   g.setAttribute('uv1',new T.BufferAttribute(U,2));g.setAttribute('color',new T.BufferAttribute(C,3));
   const m=this.things.solid(g,this.wood);m.castShadow=m.receiveShadow=false;m.position.set(x,y,z);return m;
  }
- private wood!:T.Material;private felt!:T.Material;private brass!:T.Material;
+ private wood!:T.Material;private boards!:T.MeshBasicMaterial;private felt!:T.Material;private brass!:T.Material;
  /** 책상의 앞면과 그 밑의 어둑한 마루 */
  private desk(){
   const {light}=this.things;
   this.wood=this.things.matter({map:light.wood,normalMap:light.woodN,normalScale:new T.Vector2(.55,.55),roughness:.55,color:new T.Color(2,2,2)},this.light);
+  this.boards=new T.MeshBasicMaterial({map:light.wood,vertexColors:true,color:new T.Color(2,1.7,1.3),fog:false});
   this.felt=this.things.matter({map:light.linen,normalMap:light.linenN,roughness:.95,color:new T.Color(2,2,2)},this.light);
   this.brass=this.things.matter({roughness:.34,metalness:1,side:T.DoubleSide},this.light);
  }
@@ -139,10 +140,12 @@ export class Drawer{
   const span=2-face/2,apron=tallness+.012,side=(p:T.Vector3)=>lerp(.62,.95,smoothstep(p.y,-apron/2,apron/2));
   for(const s of [-1,1])front.push(this.plank(span,apron,.022,s*(face/2+span/2+.0015),UNDER+.004-apron/2,FRONT-.011,{color:[.56,.310,.150],cut:[1,4,1],tone:side}));
   const hole=new T.Mesh(new T.PlaneGeometry(face+.006,apron),new T.MeshBasicMaterial({color:0x120904,fog:false}));hole.position.set(0,UNDER+.004-apron/2,FRONT-.013);front.push(hole);
-  // 마루: 책상 밑으로 갈수록 어둡다
-  const floor=this.plank(5,.02,3.4,0,-.735,2.2,{along:'x',color:[.30,.155,.075],cut:[24,1,24],tone:p=>lerp(.10,.62,smoothstep(p.z+2.2,1.15,3))*lerp(1,.6,Math.abs(p.x)/2.5)});front.push(floor);
+  // 마루: 책상 밑으로 갈수록 어둡다. 넓은 화면에서는 책상 양옆으로 벽 밑까지 보인다. 창으로 든 해는 책상이 가리므로 받지 않는다
+  const floor=this.plank(9,.02,4.6,0,-.735,1.6,{along:'x',color:[.30,.165,.095],cut:[48,1,32],tone:p=>{const x=Math.abs(p.x);return lerp(.17,.62,Math.max(smoothstep(p.z+1.6,1.15,3),smoothstep(x,1.9,2.7)))*lerp(1,.6,Math.min(1,x/2.5))}});floor.material=this.boards;front.push(floor);
+  // 벽과 마루가 만나는 걸레받이
+  front.push(this.plank(9,.27,.03,0,-.59,-.64,{color:[.56,.310,.150],tone:()=>.55}));
   // 책상 밑의 어둠. 멀리서 보면 마루가 시작하기 전의 빈 곳이 비친다
-  const dark=new T.Mesh(new T.PlaneGeometry(5,.73),new T.MeshBasicMaterial({color:0x120904,fog:false}));dark.position.set(0,-.37,.52);front.push(dark);
+  const dark=new T.Mesh(new T.PlaneGeometry(3.96,.73),new T.MeshBasicMaterial({color:0x120904,fog:false}));dark.position.set(0,-.37,.52);front.push(dark);
   rows.forEach((row,j)=>row.forEach((id,i)=>{
    const w=W/row.length,shade=this.shadow(.118,.112,.8),cell=new V((i+.5)*w-W/2,FLOOR+.0006,-D+(j+.5)*deep);shade.position.copy(cell).add(this.p.set(.002,.0006,.004));shade.visible=false;box.add(shade);
    items.set(id,{id,cell,w,d:deep,thing:null,grown:0,shade,around:{value:this.around(1)},pale:{value:0},mid:new V(),size:.1,scale:1,held:0,spin:0,lift:new V(),foot:.04,play:.01,slip:0,slipBy:0,tip:0,tipBy:0});
@@ -287,7 +290,7 @@ export class Drawer{
    (o.shade.material as T.MeshBasicMaterial).opacity=lerp(.8,.42,o.pale.value)*(1-ease(o.held))*(o.id==='glasses'?.4:1);
   }
   // 하나를 꺼내 들면 나머지는 어둑해진다
-  const k=lerp(1,.42,ease(dim));this.around(k).forEach((c,i)=>this.light.value[i].copy(c));
+  const k=lerp(1,.42,ease(dim));this.around(k).forEach((c,i)=>this.light.value[i].copy(c));this.boards.color.setRGB(2*k,1.7*k,1.3*k);
   for(const o of this.items.values())if(o.thing){this.around(lerp(k,1.5,ease(o.held))).forEach((c,i)=>o.around.value[i].copy(c));if(this.alone)o.thing.tick?.(dt)}
   const f=this.fly;
   if(f){
@@ -321,6 +324,6 @@ export class Drawer{
    o.tipBy+=(-a*3.8*lean-q*o.tip-2*soft*Math.sqrt(q)*o.tipBy)*h;o.tip+=o.tipBy*h;
   }
  }
- private toss(g:T.Object3D){g.traverse(q=>{if(q instanceof T.Mesh||q instanceof T.Points){if([this.wood,this.felt,this.brass].includes(q.material as T.Material))q.geometry.dispose();else this.things.toss(q)}})}
+ private toss(g:T.Object3D){g.traverse(q=>{if(q instanceof T.Mesh||q instanceof T.Points){if([this.wood,this.boards,this.felt,this.brass].includes(q.material as T.Material))q.geometry.dispose();else this.things.toss(q)}})}
  private empty(){this.finish();for(const p of this.pages)if(p){this.toss(p.box);p.box.removeFromParent()}this.pages=[]}
 }

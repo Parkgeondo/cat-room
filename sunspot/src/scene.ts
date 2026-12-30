@@ -66,22 +66,22 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   return {pan:mode===1?.195:mode===2?-.14:portrait?-.135:.012,back:Math.max(.902+.025*wide,(.698+.64*wide)/ratio)/(2*Math.tan(cam.fov*Math.PI/360)),elevation:(focus?.244:.316)+(portrait?.014:0)};
  }
  /** goal 에 다 옮겨 갔을 때의 카메라 */
- function stand({pan,back,elevation}:ReturnType<typeof whole>){
-  const eye=cam.clone(),p=level+(cam.aspect<1?.092:0),at=new V(pan,elevation,0);
+ function stand({pan,back,elevation}:ReturnType<typeof whole>,up=0){
+  const eye=cam.clone(),p=level+(cam.aspect<1?.092:0)+up,at=new V(pan,elevation,0);
   eye.position.set(Math.sin(-.065)*Math.cos(p),Math.sin(p),Math.cos(-.065)*Math.cos(p)).multiplyScalar(back).add(at);eye.lookAt(at);eye.updateMatrixWorld();return eye
  }
- /** 물건 놓을 자리를 고르는 동안 책상 전체를 보는 자리와, 화면이 거기에 맞춰진 정도. 위쪽에는 글과 단추가 놓인다 */
- let offering=false,laid=0,desk:{for:string,goal:ReturnType<typeof whole>}|undefined;
+ /** 물건 놓을 자리를 고르는 동안 그 물건의 자리(spots)를 내려다보는 곳과, 화면이 거기에 맞춰진 정도. 위쪽에는 글과 단추가 놓인다 */
+ let offering=false,laid=0,spots:string[]=[],desk:{for:string,goal:ReturnType<typeof whole>}|undefined;
+ /** 자리를 고를 때 더 내려다보는 각도(rad). 고리는 옆에서 봐야 높이가 보인다 */
+ const above=()=>things?.hung(spots)?.16:size.x<size.y?.50:.62;
  function table(){
-  const key=size.x+'/'+size.y;if(desk?.for===key)return desk.goal;
-  const goal={...whole(0)},half=Math.tan(cam.fov*Math.PI/360),top=1-2*Math.min(.3,(size.x<size.y?132:84)/size.y),low=-.84,side=1-2*Math.min(90,size.x*.075)/size.x;
+  const up=above(),key=[size.x,size.y,...spots].join('/');if(desk?.for===key)return desk.goal;
+  const goal={...whole(0)},least=goal.back*.72,half=Math.tan(cam.fov*Math.PI/360),top=1-2*Math.min(.3,(size.x<size.y?132:84)/size.y),low=-.84,side=1-2*Math.min(90,size.x*.04)/size.x;
   // 자리가 모두 들어오는 가장 가까운 곳을 조금씩 좁혀 찾는다
   for(let i=0;i<24;i++){
-   const l=things?.marks(stand(goal))??[],xs=l.map(m=>m.x),ys=l.map(m=>m.y),[a,b,c,d]=[Math.min(...xs),Math.max(...xs),Math.min(...ys),Math.max(...ys)];if(!l.length)break;
-   goal.pan+=(a+b)/2*half*cam.aspect*goal.back;goal.elevation+=((c+d)/2-(top+low)/2)*half*goal.back;goal.back*=1+(Math.max((b-a)/2/side,(d-c)/(top-low))-1)*.8
+   const l=things?.reaches(stand(goal,up),spots)??[],xs=l.map(m=>m.x),ys=l.map(m=>m.y),[a,b,c,d]=[Math.min(...xs),Math.max(...xs),Math.min(...ys),Math.max(...ys)];if(!l.length)break;
+   goal.pan+=(a+b)/2*half*cam.aspect*goal.back;goal.elevation+=((c+d)/2-(top+low)/2)*half*goal.back;goal.back=Math.max(least,goal.back*(1+(Math.max((b-a)/2/side,(d-c)/(top-low))-1)*.8))
   }
-  // 세로로 긴 화면은 위아래가 남는다. 벽 위가 아니라 책상 앞이 보이게 시선을 내린다
-  if(size.x<size.y)goal.elevation-=Math.max(0,top-Math.max(...(things?.marks(stand(goal))??[]).map(m=>m.y),-1))*half*goal.back*.55;
   desk={for:key,goal};return goal
  }
  /** 꾸미는 중인지와, 화면이 거기에 맞춰진 정도 */
@@ -112,7 +112,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   azimuth=T.MathUtils.clamp(azimuth,-.36-close.turn,.38+close.turn);
   const a=azimuth-.065;
   // 가까이에서는 눈높이로 내려간다
-  const p=pitch+(portrait?.092:0)*(1-close.near)-.12*close.near;
+  const p=pitch+(portrait?.092:0)*(1-close.near)-.12*close.near+(laid?above()*laid:0);
   cam.position.set(Math.sin(a)*Math.cos(p)*r,Math.sin(p)*r,Math.cos(a)*Math.cos(p)*r).add(aim);
   drawer?.view(cam,cam.position,aim,size.y<536);
   cam.lookAt(aim);cam.updateMatrixWorld();
@@ -363,7 +363,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   if(mode!==visit){mode=visit;friend.toggle(mode===1);own.toggle(mode!==2);if(mode===1&&(leaving(own.cat)||own.root.x+.13>.174))own.home()}
  }
  let last=performance.now(),acc=0,since=0,skip=0;
- /** 끊기면 화면 점과 털 겹을 함께 한 단계 줄인다. 집중하는 동안에는 일부러 초당 30장쯤으로 그리므로 그보다 느릴 때만 줄인다 */
+ /** 끊기면 화면 점과 털 겹을 한 단계 줄이고, 매끄러워지면 다시 올린다. 집중하는 동안에는 일부러 초당 30장쯤으로 그리므로 그보다 느릴 때만 줄인다 */
  function adjustQuality(dt:number){
   if(document.hidden||!quality.tick(dt,focus&&!petting()?.042:.024))return;
   sharpen();own.pile(quality.step.hair);friend.pile(quality.step.hair)
@@ -452,7 +452,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   approach(){own.pet.stop();if(mode===2)return false;if(close.on)resetCamera();else close.set(true);return true},
   // 사진은 한 장만 그리면 되므로 가장 고운 화질로 찍고 되돌린다
   photo(){
-   sharpen(WIDE[0].ratio);own.pile(WIDE[0].hair);friend.pile(WIDE[0].hair);show();const shot=canvas.toDataURL('image/jpeg',.95);
+   sharpen(2);own.pile(WIDE[0].hair);friend.pile(WIDE[0].hair);show();const shot=canvas.toDataURL('image/jpeg',.95);
    sharpen();own.pile(quality.step.hair);friend.pile(quality.step.hair);show();return shot
   },
   /** 액자에 넣을 작은 사진. 호두가 가운데 오게 자른다 */
@@ -475,7 +475,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
    if(slots&&!offering)own.pet.stop();
    // 누르고 있던 손가락은 앞의 화면에서 누른 것이므로, 떼어도 새로 고르는 물건을 옮기거나 호두를 만지지 않는다. 같은 물건의 목록만 다시 그린 것이면(same) 누른 것을 잊지 않는다
    if(!same){down=null;fingers.clear();spread=0}
-   if(slots&&(close.on||!offering))resetCamera();offering=!!slots;things?.offer(slots,chosen)},
+   if(slots&&(close.on||!offering))resetCamera();offering=!!slots;if(slots)spots=slots;things?.offer(slots,chosen)},
   /** 방 전체를 보는 처음 자리에서 보이는, 물건 놓을 자리 */
   seen(){
    // 화면을 막 돌린 참이어도 카메라가 다 옮겨 간 자리에서 본다

@@ -7,6 +7,7 @@ import {refresh,SWING} from './props';
 import {makeCushions} from '../../src/world/cushion';
 import {softShadow} from '../../src/world/desk';
 import {Things} from '../../src/world/things';
+import {crown} from './crown';
 import {windowGlass} from './glass';
 import {GREEN,PETAL,drawVeins,growLeaves,leafMaterial} from './leaf';
 
@@ -174,6 +175,7 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
  scene.add(room);
  const cushions=makeCushions();
  const {around,olds}=refresh(room,envMap,cushions);
+ crown(room);
  scene.userData.cushions=cushions;
  const things=new Things(scene,{
   env:envMap,gate:SUN_GATE_GLSL,lights:LIGHTS_BEGIN,sunDir:G.uSunDir,around:p=>around(p).map(c=>c.multiplyScalar(LIGHT_RANGE)),
@@ -361,6 +363,13 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
  viewPlane.castShadow=false;
  viewPlane.receiveShadow=false;
  scene.add(viewPlane);
+ // 위에서 내려다보면 그림의 아래쪽 끝이 창으로 보인다. 거기서 집 앞까지는 그림의 아래쪽을 뒤집어 늘인 눈밭으로 잇는다
+ viewPlane.updateMatrixWorld();
+ const near=[-1,1].map(s=>new T.Vector3(s*viewW/2,-viewH/2,0).applyMatrix4(viewPlane.matrixWorld)),yard=new T.BufferGeometry();
+ yard.setAttribute('position',new T.Float32BufferAttribute([...near,...near.map(p=>p.clone().setZ(-.8))].flatMap(p=>p.toArray()),3));
+ yard.setAttribute('uv',new T.Float32BufferAttribute([0,0,1,0,0,.12,1,.12],2));
+ yard.setIndex([0,2,1,1,2,3]);
+ scene.add(new T.Mesh(yard,viewPlane.material.clone()));yard.computeBoundingSphere();
 
  // 전등 무리, 먼지, 찻잔 김
  const glow=canvasTex(256,c=>{

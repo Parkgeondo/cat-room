@@ -6,18 +6,26 @@ const {Quality,PHONE,WIDE}=await load('src/quality.ts'),{thin}=await load('src/c
 /** cost 는 지금 단계에서 한 장에 걸리는 시간 (초) */
 const run=(q,cost,frames=600,slow=.024)=>{const seen=[q.level];for(let i=0;i<frames;i++)if(q.tick(cost(q,i),slow))seen.push(q.level);return seen};
 
-test('화질의 단계는 뒤로 갈수록 가볍고, 휴대폰은 처음부터 더 가볍다',()=>{
- for(const s of [PHONE,WIDE])for(let i=1;i<s.length;i++)assert.ok(s[i].ratio<s[i-1].ratio&&s[i].hair<s[i-1].hair);
- assert.ok(PHONE[0].ratio<WIDE[0].ratio&&PHONE[0].hair<WIDE[0].hair);
+test('화질의 단계는 뒤로 갈수록 가볍고, 휴대폰은 털이 가벼운 대신 화면이 흐려지지 않는다',()=>{
+ for(const s of [PHONE,WIDE])for(let i=1;i<s.length;i++)assert.ok(s[i].ratio<=s[i-1].ratio&&s[i].hair<=s[i-1].hair&&(s[i].ratio<s[i-1].ratio||s[i].hair<s[i-1].hair));
+ assert.ok(PHONE[0].hair<WIDE[0].hair&&PHONE[0].ratio===2&&PHONE[1].ratio===2);assert.ok(PHONE.every(s=>s.ratio>=1.5));
 });
 test('잘 돌아가면 그대로 두고, 끊기면 넉넉해질 때까지만 낮춘다',()=>{
  assert.deepEqual(run(new Quality(PHONE),()=>.0167),[0]);
- assert.deepEqual(run(new Quality(PHONE),q=>[.040,.030,.020,.015][q.level]),[0,1,2]);
+ assert.deepEqual(run(new Quality(PHONE),q=>[.040,.030,.020,.015][q.level],300),[0,1,2]);
  assert.deepEqual(run(new Quality(PHONE),q=>[.09,.07,.05,.04][q.level]),[0,1,2,3]);
 });
 test('낮춰도 빨라지지 않으면 되돌리고 더 건드리지 않는다',()=>{
- assert.deepEqual(run(new Quality(PHONE),()=>.0333),[0,1,0]);
- assert.deepEqual(run(new Quality(PHONE),q=>q.level?.0333:.045),[0,1,2,1]);
+ assert.deepEqual(run(new Quality(PHONE),()=>.0333,3000),[0,1,2,3,0]);
+ assert.deepEqual(run(new Quality(PHONE),q=>q.level<3?.0333:.0167,300),[0,1,2,3]);
+});
+test('잠깐 버벅여 낮아진 화질은 매끄러워지면 끝까지 돌아온다',()=>{
+ assert.deepEqual(run(new Quality(PHONE),(q,i)=>i<130?.05:.0167,2000),[0,1,2,3,2,1,0]);
+});
+test('올릴 때마다 끊기면 올려 보는 일이 점점 뜸해지고, 낮은 단계에서 더 느려져도 갑자기 올리지 않는다',()=>{
+ const q=new Quality(PHONE),at=[];for(let i=0;i<20000;i++)if(q.tick(q.level<2?.0333:.0167,.024)&&q.level===1&&i>200)at.push(i);
+ assert.ok(at.length>=3&&at.length<=7,'올린 횟수 '+at.length);for(let i=2;i<at.length;i++)assert.ok(at[i]-at[i-1]>1.6*(at[i-1]-at[i-2]));
+ const seen=run(new Quality(PHONE),(q,i)=>i<400?(q.level<3?.0333:.0167):.0333,3000);assert.deepEqual(seen,[0,1,2,3]);
 });
 test('처음 몇 장과 어쩌다 한 번 멈춘 것, 일부러 느리게 그리는 집중 시간에는 낮추지 않는다',()=>{
  assert.deepEqual(run(new Quality(PHONE),(q,i)=>i<28?.4:.0167),[0]);
