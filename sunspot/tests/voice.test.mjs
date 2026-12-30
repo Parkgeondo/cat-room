@@ -25,8 +25,8 @@ test('골골송은 되풀이해도 이은 자리가 튀거나 꺼지지 않는�
 test('고양이 소리 파일이 이름마다 다 있고, 군더더기 없이 작다',()=>{
  const files=Object.entries(JSON.parse(readFileSync('studio/miniature/cat.json','utf8'))).flatMap(([n,l])=>l.map((t,i)=>[n,i,Buffer.from(t,'base64')])),count={};let size=0;
  for(const [n,i,b] of files){size+=b.length;assert.ok(b[0]===0xff&&(b[1]&0xe0)===0xe0,n+i+'에 소리 말고 다른 것이 붙어 있다');count[n]=(count[n]??0)+1}
- assert.deepEqual(count,{lick:4,meow:3,purr:1,trill:2,yawn:2});assert.ok(size<220*1024,size);
- for(const n of Object.keys(count))assert.ok(app.LOUD[n]>0,n)
+ assert.deepEqual(count,{lick:4,meow:3,purr:1,trill:2,yawn:2,cloth:4,settle:2,flop:2,grab:2,kick:4,smack:2,wipe:2,slide:1,shut:1,박새:2,참새:2,오목눈이:2,wind:1,wood:4,focus:1,break:1});assert.ok(size<460*1024,size);
+ for(const n of Object.keys(count))assert.ok(app.LOUD[n]>0||['박새','참새','오목눈이','wind','focus','break'].includes(n),n)
 });
 const names=r=>r.out.map(o=>o.name);
 test('하품, 핥기, 드러눕기, 발차기의 소리가 움직임과 같은 때에 한 번씩 난다',()=>{
@@ -158,4 +158,21 @@ test('소리를 켜고 끄기를 빠르게 되풀이해도 마지막에 누른 �
  {const w=world();w.listen(true);w.listen(false);w.asks[0].yes();await rest();assert.deepEqual(w.state(),{on:false,muted:true});assert.ok(!w.open.includes(1))}
  // 마지막 부탁이 거절되면 누르기 전으로 되돌리고 알린다
  {const w=world();w.listen(true);w.asks[0].no(Error());await rest();assert.deepEqual(w.state(),{on:false,muted:false});assert.equal(w.said.length,1)}
+});
+test('일레븐랩스 파일을 담으면 발, 종, 새, 바람이 셈한 소리 대신 그 파일로 난다',async()=>{
+ const param=()=>({value:0,setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){},setTargetAtTime(){}}),node=o=>Object.assign(o,{to:new Set(),connect(n){this.to.add(n);return n},disconnect(){this.to.clear()}}),played=[],tones=[];
+ const ctx={state:'running',sampleRate:800,currentTime:0,destination:node({}),createBiquadFilter:()=>node({frequency:param(),Q:param()}),createGain:()=>node({gain:param()}),createStereoPanner:()=>node({pan:param()}),createConvolver:()=>node({buffer:null}),
+  createBuffer:(_,n)=>{const d=new Float32Array(n);return {getChannelData:()=>d,copyToChannel(){}}},createOscillator(){const o=node({frequency:param(),start(){},stop(){}});tones.push(o);return o},createBufferSource(){const s=node({playbackRate:param(),start(){played.push(this)},stop(){}});return s}};
+ const heard=s=>{const seen=new Set(),go=n=>{if(!seen.has(n)){seen.add(n);n.to.forEach(go)}};go(s);return seen.has(ctx.destination)},file=s=>s.buffer.file===true;
+ // 파일이 풀리기 전에 창가 소리를 켰다
+ const early=new app.Outside(ctx,ctx.destination);early.open();const [old]=played;assert.ok(heard(old)&&!file(old));
+ const had=['document','OfflineAudioContext'].map(k=>[k,globalThis[k]]),names=['wood','focus','break','박새','wind'];
+ globalThis.document={getElementById:()=>({textContent:JSON.stringify(Object.fromEntries(names.map(n=>[n,['AAAA']]))),remove(){}})};
+ globalThis.OfflineAudioContext=class{async decodeAudioData(){return {file:true,duration:2,sampleRate:RATE,getChannelData:()=>new Float32Array(RATE*2)}}createBuffer(_,n,rate){return {file:true,duration:n/rate,copyToChannel(){}}}};
+ try{await app.unpack()}finally{for(const [k,v] of had)if(v===undefined)delete globalThis[k];else globalThis[k]=v}
+ early.tick();early.tick();const winds=played.filter(s=>s.loop);assert.equal(winds.length,2);assert.ok(file(winds[1])&&heard(winds[1])&&!heard(old));early.shut();assert.ok(!heard(winds[1]));
+ played.length=tones.length=0;new app.Outside(ctx,ctx.destination);assert.ok(played.length===1&&file(played[0]));
+ const v=new app.Voice(ctx,ctx.destination,dice(5));v.play('wood');assert.ok(file(played.at(-1)));v.play('cloth');assert.ok(!file(played.at(-1)));
+ for(const kind of ['focus','break']){const {long,stop}=app.chime(ctx,ctx.destination,kind),s=played.at(-1);assert.ok(long===2&&file(s)&&heard(s));stop();assert.ok(!heard(s))}
+ const b=new app.Birds(ctx,ctx.destination,dice(3));assert.ok(b.sing('박새',0)>1.8&&file(played.at(-1))&&heard(played.at(-1))&&!tones.length);b.stop();assert.ok(!heard(played.at(-1)));b.sing('참새',0);assert.ok(tones.length>0);
 });

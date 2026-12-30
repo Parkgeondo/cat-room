@@ -1,4 +1,6 @@
-// 창밖의 겨울 새소리. 녹음을 쓰지 않고 휘파람처럼 미끄러지는 음으로 그때그때 만든다.
+// 창밖의 바람과 겨울 새소리. 일레븐랩스로 만들어 담은 것(clips.ts)을 틀고, 파일을 담을 때까지는 휘파람처럼 미끄러지는 음으로 대신한다.
+
+import {clips} from './clips';
 
 /** 한 음. 시작(초), 길이(초), 음높이가 지나는 점들(Hz), 세기 */
 export type Note={at:number;long:number;pitch:number[];loud:number};
@@ -46,7 +48,7 @@ export class Birds{
  private out:GainNode;private echo:ConvolverNode;private wet:GainNode;
  private next:number;private last:Bird|null=null;
  /** 미리 걸어 둔 음들 */
- private live=new Set<OscillatorNode>();
+ private live=new Set<AudioScheduledSourceNode>();
  constructor(private ctx:BaseAudioContext,to:AudioNode=ctx.destination,private dice:Dice=Math.random){
   // 유리창을 지나며 날카로운 소리가 깎인다
   const pane=ctx.createBiquadFilter();pane.type='lowpass';pane.frequency.value=6800;pane.Q.value=.4;
@@ -73,11 +75,15 @@ export class Birds{
  }
  /** 한 번 운다. 노래의 길이(초)를 돌려준다 */
  sing(bird:Bird,at:number){
-  const {ctx,dice}=this,notes=songs[bird](dice),far=.35+dice()*.65,side=panner(ctx),near=ctx.createGain();
+  const {ctx,dice}=this,files=clips(bird),notes=files.length?[]:songs[bird](dice),far=.35+dice()*.65,side=panner(ctx),near=ctx.createGain();
   // 창은 왼쪽에 있다
   if('pan' in side)side.pan.value=-.75+dice()*.95;near.gain.value=far;
   near.connect(side);side.connect(this.out);side.connect(this.echo);
   let end=0;
+  if(files.length){
+   const s=ctx.createBufferSource(),b=files[Math.floor(dice()*files.length)];s.buffer=b;s.playbackRate.value=.96+.08*dice();s.connect(near);
+   s.start(at);this.live.add(s);s.onended=()=>{this.live.delete(s);near.disconnect()};end=b.duration/s.playbackRate.value;
+  }
   for(const {at:t,long,pitch,loud} of notes){
    const from=at+t,env=ctx.createGain(),rise=Math.min(.014,long*.3);
    env.gain.setValueAtTime(0,from);env.gain.linearRampToValueAtTime(loud,from+rise);env.gain.setValueAtTime(loud,from+long*.55);env.gain.exponentialRampToValueAtTime(.0008,from+long);env.gain.linearRampToValueAtTime(0,from+long+.004);env.connect(near);
@@ -94,15 +100,24 @@ export class Birds{
 }
 
 /** 창가 소리. 옅은 바람에 새소리가 얹힌다. 문(gate)을 연 동안에만 들리므로, 장치가 다른 소리 때문에 깨어나도 혼자 새어 나오지 않는다 */
+/** 파일로 담은 바람의 크기 */
+const WIND=.19;
 export class Outside{
- private gate:GainNode;private birds:Birds;
- constructor(ctx:BaseAudioContext,private to:AudioNode){
+ private gate:GainNode;private birds:Birds;private wind?:AudioBufferSourceNode;private real=false;
+ constructor(private ctx:BaseAudioContext,private to:AudioNode){
+  this.gate=ctx.createGain();this.birds=new Birds(ctx,this.gate);
+  if(this.blow())return;
   const b=ctx.createBuffer(1,ctx.sampleRate*6,ctx.sampleRate),samples=b.getChannelData(0);
   let drift=0;for(let i=0;i<samples.length;i++){drift=.981*drift+.016*(Math.random()-.5);samples[i]=drift*.8}
-  this.gate=ctx.createGain();this.birds=new Birds(ctx,this.gate);
-  const wind=ctx.createBufferSource();wind.buffer=b;wind.loop=true;wind.connect(this.gate);wind.start();
+  const wind=this.wind=ctx.createBufferSource();wind.buffer=b;wind.loop=true;wind.connect(this.gate);wind.start();
+ }
+ /** 담아 둔 바람을 튼다. 처음 켤 때 아직 풀리지 않았으면 셈한 바람을 내다가, 풀리는 대로 바꾼다. 바꿨거나 이미 틀고 있으면 true */
+ private blow(){
+  const b=clips('wind')[0];if(this.real||!b)return this.real;
+  const {ctx}=this,s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=b;s.loop=true;g.gain.value=WIND;s.connect(g).connect(this.gate);s.start();
+  this.wind?.disconnect();this.wind=s;return this.real=true;
  }
  open(){this.gate.connect(this.to)}
  shut(){this.gate.disconnect();this.birds.stop()}
- tick(){this.birds.tick()}
+ tick(){this.blow();this.birds.tick()}
 }

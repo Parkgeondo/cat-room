@@ -1,11 +1,12 @@
-// 호두가 내는 소리. 목과 혀로 내는 소리는 studio/miniature/cat.json 에 담은 것(일레븐랩스로 만들었다. 이 앱에서만 쓰고 소리만 따로 나누지 않는다)을 틀고,
-// 발과 천이 닿는 소리는 여기서 파형을 셈해 만든다.
+// 호두와 서랍이 내는 소리. 일레븐랩스로 만들어 담은 것(clips.ts)을 튼다.
+// 발과 천과 나무가 닿는 소리는 파일을 담을 때까지 여기서 파형을 셈해 대신 낸다.
 
 import {panner} from './birds';
+import {clips,RATE} from './clips';
+
+export {RATE,loop,unpack} from './clips';
 
 type Dice=()=>number;
-/** 셈하는 촘촘함(Hz) */
-export const RATE=32000;
 const {sin,cos,exp,PI,min,max,floor}=Math;
 const ease=(x:number)=>{const u=min(1,max(0,x));return u*u*(3-2*u)};
 
@@ -69,36 +70,18 @@ export function drawer(dice:Dice,shut:boolean){
  const knock=blank(long),k=thud(.15,shut?210:260,shut?120:170,shut?.030:.018);knock.set(k,Math.round(hit*RATE)-1);
  return finish(mix([filter(filter(rub,'high',180),'low',1300),1],[filter(rub,'band',420,1.4),.8],[knock,shut?.16:.05]),.42,.01);
 }
-/** 셈해서 만드는 소리. 같은 소리도 조금씩 달라 여러 벌 만들어 둔다 */
+/** 파일이 없을 때 셈해서 대신 내는 소리. 같은 소리도 조금씩 달라 여러 벌 만들어 둔다 */
 const MADE={
  smack,wipe,grab,kick,
  flop:(d:Dice)=>rustle(d,1),settle:(d:Dice)=>rustle(d,.25),
  slide:(d:Dice)=>drawer(d,false),shut:(d:Dice)=>drawer(d,true),
  wood:(d:Dice)=>step(d,true),cloth:(d:Dice)=>step(d,false),
 } satisfies Record<string,(d:Dice)=>Float32Array>;
-/** 파일로 넣어 둔 소리 */
+/** 파일로만 내는 소리 */
 type Kept='meow'|'trill'|'yawn'|'lick';
 export type Sound=keyof typeof MADE|Kept;
 /** 소리마다의 크기. 창가 소리에 얹히되 집중을 깨지 않을 만큼 */
 export const LOUD:Record<Sound|'purr',number>={purr:.80,meow:.30,trill:.24,yawn:.26,lick:.17,smack:.22,wipe:.24,grab:.44,kick:.42,flop:.40,settle:.22,slide:.26,shut:.30,wood:.10,cloth:.085};
-
-/** 이어서 되풀이해도 표가 나지 않게, 끝의 lap 초를 앞의 lap 초와 겹친다. 압축 파일의 앞뒤에 붙는 빈 곳(edge 초)은 버린다 */
-export function loop(x:Float32Array,rate:number,lap=.6,edge=.12){
- const e=Math.round(edge*rate),n=Math.round(lap*rate),long=x.length-2*e-n,out=x.slice(e,e+long);
- for(let i=0;i<n;i++){const u=i/n*PI/2;out[i]=out[i]*sin(u)+x[e+long+i]*cos(u)}
- return out;
-}
-const kept=new Map<Kept|'purr',AudioBuffer[]>();
-/** 넣어 둔 파일을 하나씩 푼다. 푸는 일은 브라우저가 뒤에서 하므로 화면이 멈칫하지 않는다 */
-export async function unpack(){
- const el=document.getElementById('asset-cat');if(!el)return;
- const all=JSON.parse(el.textContent!) as Record<Kept|'purr',string[]>,ctx=new OfflineAudioContext(1,1,RATE);el.remove();
- for(const name of Object.keys(all) as (Kept|'purr')[])for(const text of all[name]){
-  let b=await ctx.decodeAudioData(Uint8Array.from(atob(text),c=>c.charCodeAt(0)).buffer);
-  if(name==='purr'){const x=loop(b.getChannelData(0),b.sampleRate);b=ctx.createBuffer(1,x.length,b.sampleRate);b.copyToChannel(x,0)}
-  kept.set(name,[...kept.get(name)??[],b]);
- }
-}
 
 /** 호두의 소리를 튼다. 소리를 처음 켤 때 만든다 */
 export class Voice{
@@ -117,7 +100,7 @@ export class Voice{
  /** 소리를 낼 수 있는지. 브라우저가 아직 허락하지 않았으면 false */
  get ready(){return this.ctx.state==='running'}
  /** 파일로 넣어 둔 소리를 다 풀어 놓았는지 */
- has(sound:Kept){return !!kept.get(sound)?.length}
+ has(sound:Kept){return !!clips(sound).length}
  /** 나고 있던 소리를 모두 바로 그친다 */
  stop(){
   for(const s of this.live){s.onended=null;try{s.stop()}catch{}s.disconnect()}
@@ -136,7 +119,7 @@ export class Voice{
   // 손을 뗐으면 커지던 것도 지금 크기에서 멈추고 줄어들기만 한다
   const to=petted?k*LOUD.purr:min(k*LOUD.purr,level,this.tide.to);if(k===this.want&&to===this.tide.to)return;
   if(!this.hum){
-   const b=kept.get('purr')?.[0];if(!k||!b)return;
+   const b=clips('purr')[0];if(!k||!b)return;
    const s=this.ctx.createBufferSource(),gain=this.ctx.createGain();s.buffer=b;s.loop=true;gain.gain.value=0;
    s.connect(gain).connect(this.out);s.start(0,this.dice()*b.duration);this.live.add(s);this.hum={gain,speed:s.playbackRate};
   }
@@ -144,10 +127,10 @@ export class Voice{
   // 좋아할수록 조금 빨라진다
   speed.setTargetAtTime(.96+.07*k,t,1.5);this.want=k;this.until=max(this.until,t+slow*6);
  }
- /** 틀 것을 고른다. 파일은 방금 튼 것을 잇달아 고르지 않고, 셈하는 소리는 세 벌까지 만들어 돌려쓴다 */
+ /** 틀 것을 고른다. 파일이 있으면 파일을 쓰되 방금 튼 것을 잇달아 고르지 않고, 없어서 셈하는 소리는 세 벌까지 만들어 돌려쓴다 */
  private pick(sound:Sound):AudioBuffer|undefined{
   const {ctx,dice}=this;
-  if(!(sound in MADE)){const all=(kept.get(sound as Kept)??[]).filter((b,_,l)=>l.length<2||b!==this.last);return this.last=all[floor(dice()*all.length)]}
+  const files=clips(sound).filter((b,_,l)=>l.length<2||b!==this.last);if(files.length||!(sound in MADE))return this.last=files[floor(dice()*files.length)];
   const name=sound as keyof typeof MADE;let all=this.made.get(name);if(!all)this.made.set(name,all=[]);
   if(all.length>=3)return all[floor(dice()*3)];
   const x=MADE[name](dice),b=ctx.createBuffer(1,x.length,RATE);b.copyToChannel(x as Float32Array<ArrayBuffer>,0);all.push(b);return b;

@@ -1,21 +1,32 @@
-// 효과음 후보를 재고, 지금 쓰는 소리와 나란히 들어 볼 수 있는 페이지를 만든다. 앱은 고치지 않는다.
-// sunspot 폴더에서: node ../.claude/skills/hodu-make/listen.mjs <후보.ts> <결과 폴더>
-import {mkdirSync,writeFileSync} from 'node:fs';
-import {join,resolve} from 'node:path';
+// 일레븐랩스에서 받은 효과음 후보를 재고, 지금 쓰는 소리와 나란히 들어 볼 수 있는 페이지를 만든다. 앱은 고치지 않는다.
+// sunspot 폴더에서: node ../.claude/skills/hodu-make/listen.mjs <후보 폴더> <결과 폴더> <넘지 않을 길이(초)> <넘지 않을 크기>
+// 후보의 앞뒤 빈 곳은 잘라 내고, 가장 큰 곳을 <크기>에 맞춘다. ffmpeg 가 있어야 한다.
+import {mkdirSync,readdirSync,writeFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {basename,join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createRequire} from 'node:module';
 
-const [from,to]=process.argv.slice(2);if(!from||!to)throw Error('후보 파일과 결과를 둘 폴더를 적어 주세요');
+const [from,to,long,loud]=process.argv.slice(2);if(!from||!to||!(+long>0)||!(+loud>0))throw Error('후보 폴더, 결과를 둘 폴더, 넘지 않을 길이와 크기를 적어 주세요');
 const {rolldown}=await import(pathToFileURL(createRequire(resolve('package.json')).resolve('rolldown')).href);
 const out=resolve(to);mkdirSync(out,{recursive:true});
 const bundle=async(code,format,name)=>{
  const b=await rolldown({input:'entry',plugins:[{name:'entry',resolveId:i=>i==='entry'?i:null,load:i=>i==='entry'?code:null}]}),{output}=await b.generate({format,name});await b.close();return output[0].code
 };
 const path=p=>JSON.stringify(resolve(p).replaceAll('\\','/'));
-const code=await bundle(`export * as voice from ${path('src/voice.ts')};export {default as want} from ${path(from)}`,'esm');
-const {voice,want}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64')),{RATE,LOUD}=voice;
+const code=await bundle(`export * as voice from ${path('src/voice.ts')}`,'esm');
+const {voice}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64')),{RATE,LOUD}=voice;
 const dice=s=>()=>{s=(s+0x6D2B79F5)|0;let t=Math.imul(s^(s>>>15),1|s);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296};
 
+/** 파일을 풀어 앞뒤의 빈 곳을 자르고 가장 큰 곳을 1로 맞춘다 */
+function read(file){
+ const b=execFileSync('ffmpeg',['-v','error','-i',file,'-ac','1','-ar',String(RATE),'-f','f32le','-'],{maxBuffer:1<<28}),x=new Float32Array(b.buffer.slice(b.byteOffset,b.byteOffset+(b.length&~3)));
+ const top=x.reduce((m,v)=>Math.max(m,Math.abs(v)),0);if(!top)throw Error(file+'에 소리가 없다');
+ let a=0,z=x.length-1;while(Math.abs(x[a])<top/100)a++;while(Math.abs(x[z])<top/200)z--;
+ const y=x.slice(Math.max(0,a-RATE*.005),z+1),n=Math.min(y.length>>1,Math.round(RATE*.004));return y.map((v,i)=>v/top*Math.min(1,i/n,(y.length-1-i)/n));
+}
+const files=readdirSync(from).filter(f=>/\.(mp3|wav|opus|ogg|m4a)$/i.test(f)).sort();if(!files.length)throw Error(from+'에 소리 파일이 없다');
+const want={쓰는곳:basename(resolve(from)),길이:+long,후보:Object.fromEntries(files.map(f=>[f.replace(/\.\w+$/,''),{크기:+loud,만들기:()=>read(join(from,f))}]))};
 /** 앱에서 나는 크기로 맞춘 뒤 잰다. 길이는 가장 큰 곳의 200분의 1보다 작아질 때까지 */
 function measure(x){
  let top=0,at=0;x.forEach((v,i)=>{if(Math.abs(v)>top){top=Math.abs(v);at=i}});

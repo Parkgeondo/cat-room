@@ -1,4 +1,5 @@
 import type {Timer} from './timer';
+import {clips} from './clips';
 
 /** 끝난 뒤 이만큼(ms) 넘게 지나서 알았으면 소리와 창 밖 알림은 내지 않는다. 앱을 닫아 두었거나 컴퓨터가 자고 있던 것이다 */
 export const LATE=90000;
@@ -32,8 +33,15 @@ export function claim(key:string,id:number,locks:LockManager|undefined,box:()=>S
 }
 /** 띄운 알림이 정말 떴는지. 알려 주지 않는 브라우저면 undefined */
 export const shown=(n:Pick<Notification,'onshow'|'onerror'>,wait=4000)=>new Promise<boolean|undefined>(r=>{n.onshow=()=>r(true);n.onerror=()=>r(false);setTimeout(()=>r(undefined),wait)});
-/** 부드러운 종소리를 울린다. 집중이 끝나면 올라가는 세 음을 두 번, 쉬는 시간이 끝나면 두 음을 한 번. 길이(초)와, 남은 음까지 바로 거두는 일을 돌려준다 */
+/** 파일로 담은 종소리의 크기 */
+const TOLL=.25;
+/** 부드러운 종소리를 울린다. 담아 둔 파일(focus, break)이 있으면 그것을 한 번 틀고, 없으면 셈해서 낸다. 셈할 때는 집중이 끝나면 올라가는 세 음을 두 번, 쉬는 시간이 끝나면 두 음을 한 번. 길이(초)와, 남은 음까지 바로 거두는 일을 돌려준다 */
 export function chime(ctx:BaseAudioContext,to:AudioNode,kind:Timer['kind']){
+ const file=clips(kind)[0];
+ if(file){
+  const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=file;g.gain.value=TOLL;s.connect(g).connect(to);s.start(ctx.currentTime+.03);
+  return {long:file.duration,stop(){g.disconnect();try{s.stop()}catch{}}};
+ }
  const tune=kind==='break'?[[0,784],[.28,988]]:[0,1.7].flatMap(t=>[[t,659.3],[t+.24,784],[t+.48,1046.5]]);
  const out=ctx.createGain(),all:OscillatorNode[]=[];out.connect(to);
  // 나무 막대를 두드린 것처럼 높은 배음이 먼저 사그라진다
