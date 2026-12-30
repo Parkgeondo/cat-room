@@ -64,6 +64,12 @@ function measure(){
   if(!back||e.closest(':disabled')||!e.closest('dialog,button'))continue;const c=getComputedStyle(e),f=rgb(c.color);if(f.length===4&&f[3]<1)continue;
   const [a,b]=[lum(f),lum(back)].sort((x,y)=>y-x),k=(a+.05)/(b+.05),big=parseFloat(c.fontSize)>=24||parseFloat(c.fontSize)>=18.66&&+c.fontWeight>=700;if(k<(big?3:4.5))add('중간','글자가 흐림 '+k.toFixed(1)+':1',name(e))
  }
+ // 한 판 안에서 글이 시작하는 곳이 조금씩(2~20px) 다르면 어긋나 보인다. 가운데로 맞춘 글과 옆으로 늘어놓은 것은 뺀다
+ if(top){
+  const starts=words.flatMap(e=>{const n=[...e.childNodes].find(n=>n.nodeType===3&&n.data.trim()),t=document.createRange(),c=getComputedStyle(e);if(/center|right|end/.test(c.textAlign)&&!/flex/.test(c.display)||/flex/.test(c.display)&&(c.flexDirection.startsWith('column')?c.alignItems:c.justifyContent)==='center')return [];t.selectNodeContents(n);return [{e,x:t.getBoundingClientRect().left}]});
+  const first=Math.min(...starts.map(s=>s.x)),off=starts.filter(s=>s.x-first>=2&&s.x-first<=20).sort((a,b)=>b.x-a.x)[0];
+  if(off)add('낮음','글 시작선이 어긋남 '+Math.round(off.x-first)+'px',name(starts.find(s=>s.x===first).e)+' ↔ '+name(off.e));
+ }
  const o=document.querySelector('#options');return {found,scroll:top&&o?.closest('dialog')===top&&o.scrollHeight>o.clientHeight+1?o.scrollHeight-o.clientHeight:0}
 }
 

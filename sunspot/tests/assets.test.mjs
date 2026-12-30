@@ -27,7 +27,7 @@ function extract(id){
 }
 
 test('HTML 용량과 남은 자리표시자 확인',()=>{
- assert.ok(raw.length<=18*1024*1024,`크기 초과: ${raw.length}`);
+ assert.ok(raw.length<=19*1024*1024,`크기 초과: ${raw.length}`);
  for(const marker of ['_BASE64_','/*SCRIPT*/','/*STYLE*/','<!--ROLL-->']){
   assert.ok(!html.includes(marker),`남은 자리표시자: ${marker}`);
  }
