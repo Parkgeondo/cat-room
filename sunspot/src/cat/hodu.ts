@@ -2,11 +2,10 @@ import {COAT_GLSL,pelt,hold} from './coats';
 import * as T from 'three';
 import type {ModelCat} from './modelCat';
 import {shapeMouth} from './mouth';
+import {thin} from './thin';
 import {COATS,IRIS,frame,type Look} from './looks';
 export const shapeNames=['HeadSize','Cheeks','EyeSize','EarSize','BodySize'] as const;
 export const newShape=()=>shapeNames.map(()=>0);
-/** 털 겹 수. 겹마다 털끝 쪽으로 조금씩 나간 같은 몸을 한 번에 그린다 (휴대폰은 절반) */
-const LAYERS=typeof matchMedia!=='undefined'&&(matchMedia('(pointer: coarse)').matches||innerWidth<570)?7:14;
 /** 털 한 올의 굵기를 정하는 칸 수 (털 그림 한 변) */
 const HAIRS=620;
 
@@ -135,7 +134,7 @@ function morphNormals(g:T.BufferGeometry){
 }
 
 // 몸을 따라 움직이는 짧은 털. 본체의 관절 가중치와 셰이프 키를 그대로 쓰고, 겹마다 점무늬를 좁혀 털 한 올로 보이게 한다.
-function coat(mesh:T.SkinnedMesh,m:T.MeshLambertMaterial,eyes:T.Vector3[]){
+function coat(mesh:T.SkinnedMesh,m:T.MeshLambertMaterial,eyes:T.Vector3[],pile:{value:number}){
  const src=mesh.geometry,at=src.attributes;
  morphNormals(src);
  const n=new T.Vector3(),p=new T.Vector3(),d=new T.Vector3();
@@ -219,26 +218,33 @@ function coat(mesh:T.SkinnedMesh,m:T.MeshLambertMaterial,eyes:T.Vector3[]){
  for(const name of ['position','normal','skinIndex','skinWeight','uv','aMouth','aPaint'])g.setAttribute(name,at[name]);
  g.setAttribute('aComb',new T.BufferAttribute(comb,4));g.setAttribute('aShift',new T.BufferAttribute(shift,2));
  g.morphTargetsRelative=true;g.morphAttributes.position=src.morphAttributes.position;g.morphAttributes.normal=src.morphAttributes.normal;
- g.instanceCount=LAYERS;
+ g.instanceCount=pile.value;
  const down=new T.MeshLambertMaterial({map:m.map,color:m.color});
- down.name='CAT_Coat';down.userData=m.userData;down.defines={...m.defines,COAT:LAYERS+'.'};
+ down.name='CAT_Coat';down.userData=m.userData;down.defines={...m.defines,COAT:''};
  down.alphaToCoverage=true;
  // 털 사이는 화면 점을 나눠 비운다. 그 투명도가 화면에 남으면 웹페이지 바탕색이 털에 비치므로 색만 쓰고 투명도는 그대로 둔다
  down.blending=T.CustomBlending;down.blendSrc=T.OneFactor;down.blendDst=T.ZeroFactor;down.blendSrcAlpha=T.ZeroFactor;down.blendDstAlpha=T.OneFactor;
  down.onBeforeCompile=(shader,r)=>{
-  m.onBeforeCompile(shader,r);
-  shader.vertexShader='attribute vec4 aComb;attribute vec2 aShift;varying float vH;varying vec3 vComb;varying vec2 vRoot;varying float vLong;\n'+shader.vertexShader
+  m.onBeforeCompile(shader,r);shader.uniforms.uPile=pile;
+  // 털끝 겹부터 그리면 그 뒤에 가려진 안쪽 겹과 살갗은 셈하지 않고 건너뛴다
+  shader.vertexShader='attribute vec4 aComb;attribute vec2 aShift;varying float vH;varying vec3 vComb;varying vec2 vRoot;varying float vLong;uniform float uPile;\n'+shader.vertexShader
    .replace('#include <morphnormal_vertex>','#include <morphnormal_vertex>\n vec3 furN=normalize(objectNormal),lay=aComb.xyz-furN*dot(furN,aComb.xyz);vLong=aComb.w;')
-   .replace('#include <begin_vertex>','#include <begin_vertex>\n vH=(float(gl_InstanceID)+1.)/COAT;transformed+=(furN*(.42*vH)+lay*(.92*vH))*aComb.w;vRoot=vMapUv;vMapUv+=aShift*vH;')
+   .replace('#include <begin_vertex>','#include <begin_vertex>\n vH=(uPile-float(gl_InstanceID))/uPile;transformed+=(furN*(.42*vH)+lay*(.92*vH))*aComb.w;vRoot=vMapUv;vMapUv+=aShift*vH;')
    // 자세 변형으로 면이 돌아가면 겹이 살갗 밑에 묻혀 맨살이 보인다 → 깊이만 털 길이만큼 앞으로 당긴다
    .replace('#include <project_vertex>','#include <project_vertex>\n {vec4 near=projectionMatrix*vec4(mvPosition.xy,mvPosition.z+aComb.w*.12,1.);gl_Position.z=near.z/near.w*gl_Position.w;}')
    .replace('#include <skinnormal_vertex>','#include <skinnormal_vertex>\n vComb=(modelViewMatrix*vec4((skinMatrix*vec4(furN*.42+lay,0.)).xyz,0.)).xyz;');
  };
  down.customProgramCacheKey=()=>m.customProgramCacheKey()+'-coat';
  const fur=new T.SkinnedMesh(g,down);
- fur.frustumCulled=false;fur.receiveShadow=true;fur.name='Hodu_Coat';
+ fur.frustumCulled=false;fur.receiveShadow=true;fur.name='Hodu_Coat';fur.renderOrder=-1;
  fur.bind(mesh.skeleton,mesh.bindMatrix);fur.morphTargetInfluences=mesh.morphTargetInfluences;
- mesh.add(fur);return fur;
+ mesh.add(fur);
+ const k=mesh.morphTargetDictionary!,shapes=['Fold','Seated','Tuck','BodySize'].map(n=>src.morphAttributes.position![k[n]]);
+ // 동그랗게 말리는 꼬리와 접히는 다리, 굽는 등은 곧은 면이 길면 각진다. 그만큼 휘었을 때 점이 옮겨 가는 거리를 자세 하나로 쳐서, 길이를 따라 촘촘히 남긴다
+ const bend=new Float32Array(at.position.count*3),turn=(d:number,r:number)=>d*d/(2*r);
+ for(let i=0;i<at.position.count;i++){const y=at.position.getY(i),z=at.position.getZ(i);bend[i*3+1]=turn(Math.max(0,.2-y),.03);bend[i*3+2]=turn(z,.08)+turn(Math.max(0,-.14-z),.012)}
+ shapes.push(new T.BufferAttribute(bend,3));
+ return {fur,g,lighten:()=>thin(src,i=>comb[i*4+3],shapes).then(ix=>{if(ix)g.setIndex(new T.BufferAttribute(ix,1))})};
 }
 
 /** 눈 가운데 두 곳 (왼쪽, 오른쪽) */
@@ -359,12 +365,12 @@ function fur(m:T.MeshLambertMaterial,kind:{value:number},skin:{value:T.Texture|n
 ${COAT_GLSL}   #ifdef COAT
    varying float vH;varying vec3 vComb;varying vec2 vRoot;varying float vLong;
    #endif
-`+shader.fragmentShader.replace('vec3 col = alb * Lt;',`
+`+shader.fragmentShader.replace('vec3 sN = normalize( normal );',`
    // 이웃한 점과의 차이로 고르는 흐린 그림은 점을 버리기 전에 읽어 둔다
    vec3 blur=texture2D(map,vMapUv,3.2).rgb;
    vec3 pelt=texture2D(uPelt,vMapUv).rgb;
    #ifdef COAT
-   // 털 사이의 빈 점은 무늬와 빛을 셈하기 전에 버린다
+   // 털 사이의 빈 점은 그림자와 빛과 무늬를 셈하기 전에 버린다
    vec2 g=vRoot*${HAIRS}.,cell=floor(g),r2=fract(sin(vec2(dot(cell,vec2(127.1,311.7)),dot(cell,vec2(269.5,183.3))))*43758.5453);
    vec2 f=fract(g)-.5-(r2-.5)*.55;
    float tall=.5+.5*fract(r2.x*7.31+r2.y*3.17),wide=mix(.66,.10,vH/tall);
@@ -384,6 +390,7 @@ ${COAT_GLSL}   #ifdef COAT
    // 젤리에는 털이 없고, 둘레의 털만 가장자리를 살짝 덮는다
    if(bean>.5*r2.y)discard;
    #endif
+   vec3 sN = normalize( normal );`).replace('vec3 col = alb * Lt;',`
    float face=smoothstep(244.,295.,p.y)*smoothstep(166.,226.,p.z);
    vec2 q=vec2(p.x,p.y-315.);
    vec2 hair=mix(mix(vec2(p.z-.3*p.y+.8*p.x,p.y+.3*p.z),vec2(p.y-.62*p.z+.8*p.x,p.z+.62*p.y),smoothstep(125.,160.,p.y)),vec2(atan(q.y,q.x)*37.,length(q)-.35*p.z),face);
@@ -585,15 +592,15 @@ export function mould({morphTargetDictionary:k,morphTargetInfluences:v}:T.Mesh,c
  // 앉거나 엎드리는 도중에 살이 접히지 않게 받친다
  v[k.Support]=1-(1-up('sit',.58))*(1-up('loaf',.49));
 }
-/** 고양이의 털과 체형을 입히고 움직일 준비를 한다. wear 로 언제든 갈아입힌다. late 는 숨이 어긋난 정도 */
-export function animateHodu(model:ModelCat,look:Look,late=0){
- const closed={value:0},gape={value:0},eyeAt=eyeCenters(model),kind={value:0},skin={value:null as T.Texture|null},tint={value:new T.Vector3(1,1,1)},hairs:T.Object3D[]=[];let shape=newShape();
+/** 고양이의 털과 체형을 입히고 움직일 준비를 한다. wear 로 언제든 갈아입힌다. late 는 숨이 어긋난 정도, hair 는 털 겹 수(pile 로 바꾼다), light 면 털을 성긴 면으로 그린다 */
+export function animateHodu(model:ModelCat,look:Look,late=0,hair=14,light=false){
+ const closed={value:0},gape={value:0},eyeAt=eyeCenters(model),kind={value:0},skin={value:null as T.Texture|null},tint={value:new T.Vector3(1,1,1)},hairs:T.Object3D[]=[],layers={value:hair},coats:ReturnType<typeof coat>[]=[];let shape=newShape();
  for(const mesh of model.meshes){
   const m=mesh.material as T.MeshLambertMaterial;
   if(m.name==='CAT_Fur'){
    // 입술 선, 콧등, 털 길이는 처음 빚은 얼굴의 자리로 정한다. 모델에서 얼굴을 고치면 그 자리(_PAINT)가 살갗을 따라온다
    const at=mesh.geometry.attributes;mesh.geometry.setAttribute('aPaint',at._paint??at.position);
-   shapeMouth(mesh);tailRoot(mesh);flesh(mesh);splitFold(mesh);fur(m,kind,skin,gape);hairs.push(coat(mesh,m,eyeAt))}
+   shapeMouth(mesh);tailRoot(mesh);flesh(mesh);splitFold(mesh);fur(m,kind,skin,gape);const c=coat(mesh,m,eyeAt,layers);coats.push(c);hairs.push(c.fur)}
   else if(m.name==='CAT_Eye'||m.name==='CAT_Cornea'){
    seatEye(mesh);eyes(m,closed,tint);mesh.castShadow=false;
   }else if(m.name==='Hodu_Whiskers'){
@@ -609,8 +616,10 @@ export function animateHodu(model:ModelCat,look:Look,late=0){
   skin.value=map??own;
   kind.value=COATS.findIndex(x=>x.id===l.coat);tint.value.fromArray(IRIS[l.coat]);shape=frame(l);for(const h of hairs)h.visible=l.coat!=='sphynx'
  };
- const dressed=wear(look);
- return {wear,dressed,express(close:number,size:number,clock:number,smile=0,sit?:Seat|null,open=0){
+ const dressed=Promise.all([wear(look),...light?coats.map(c=>c.lighten()):[]]);
+ /** 털 겹 수를 바꾼다. 겹이 적어도 털 길이는 같고 결만 성글어진다 */
+ const pile=(n:number)=>{layers.value=n;for(const c of coats)c.g.instanceCount=n};
+ return {wear,dressed,pile,express(close:number,size:number,clock:number,smile=0,sit?:Seat|null,open=0){
   closed.value=close;gape.value=wide(open);
   model.setPupil(Math.max(.28,size+.18+.035*smile));
   for(const mesh of model.meshes)mould(mesh,close,clock,smile,sit,shape,late,open);

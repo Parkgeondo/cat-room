@@ -2,6 +2,7 @@ import * as T from 'three';
 import {Cat} from './cat/cat';
 import {animateBori} from './cat/bori';
 import {animateHodu} from './cat/hodu';
+import {PHONE,Quality,WIDE} from './quality';
 import {parse,type Look} from './cat/looks';
 import {tailContact} from './cat/contact';
 import {ModelCat,bonesFromJson} from './cat/modelCat';
@@ -48,10 +49,13 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  const level=pitch,close=new Closeup(),headAt=new V();
  let subject:{root:T.Vector3,head:T.Object3D}|null=null;
  const aim=new V(),pointer=new V(),ray=new T.Raycaster();
+ const phone=matchMedia('(pointer: coarse)').matches||innerWidth<570,quality=new Quality(phone?PHONE:WIDE);
+ /** 화면 점을 몇 배로 그릴지. 큰 화면은 점의 수가 너무 많아지지 않게 줄인다 */
+ const sharpen=(ratio=quality.step.ratio)=>renderer.setPixelRatio(Math.min(devicePixelRatio,ratio,Math.sqrt(2600000/(size.x*size.y))));
  function resize(){
   // 창이 잠깐 접혀 크기가 0이면 마지막 크기를 그대로 둔다
   if(!innerWidth||!innerHeight)return;size.set(innerWidth,innerHeight);
-  renderer.setPixelRatio(Math.min(devicePixelRatio,1.8,Math.sqrt(2600000/(innerWidth*innerHeight))));
+  sharpen();
   renderer.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()
  }
  resize();window.addEventListener('resize',resize);
@@ -120,7 +124,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   cat.clipWalk=true;cat.viewer.copy(cam.position);if(soft)cat.cloth=(x,z)=>Math.max(...cushions.map(c=>c.top(x,z)));
   const model=await ModelCat.load(bytes.slice(0),cat.skel,cat.object);
   const isHodu=model.meshes.some(m=>m.morphTargetDictionary?.Cheeks!==undefined);
-  const body=isHodu?animateHodu(model,guest?{coat:'tuxedo',build:'plain'}:look,guest?2.2:0):null,expression=body?body.express:animateBori(model);
+  const body=isHodu?animateHodu(model,guest?{coat:'tuxedo',build:'plain'}:look,guest?2.2:0,quality.step.hair,phone):null,expression=body?body.express:animateBori(model);
   await body?.dressed.catch(console.error);
   const tail=isHodu?tailContact(scene,cat,room,soft):null;
   const sole=soft?new Sole(model.meshes):null;
@@ -235,7 +239,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   function press(){if(visible)sole?.each(.145,(x,y,z,light)=>{for(const c of cushions)c.touch(x,y,z,light)})}
   /** 첫 장면 전에 자세만 나아가게 한다. 표정이 살갗의 모양을 바꾸므로, 천을 누르기 전에 함께 입힌다 */
   function settle(dt:number){cat.update(dt);expression(cat.eyeClose,pupil.value,0,0,cat.sit&&lying)}
-  return {cat,acts,pet,noises,wear:(l:Look)=>void body?.wear(l).catch(console.error),praise(){petEnd=clock+1.1},model,root,walk,home,update,settle,shadow,toggle,press,calm}
+  return {cat,acts,pet,noises,pile:(n:number)=>body?.pile(n),wear:(l:Look)=>void body?.wear(l).catch(console.error),praise(){petEnd=clock+1.1},model,root,walk,home,update,settle,shadow,toggle,press,calm}
  }
  await stage(.89,undefined,2);
  const [own,friend]=await Promise.all([actor(false),actor(true)]);
@@ -359,14 +363,10 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   if(mode!==visit){mode=visit;friend.toggle(mode===1);own.toggle(mode!==2);if(mode===1&&(leaving(own.cat)||own.root.x+.13>.174))own.home()}
  }
  let last=performance.now(),acc=0,since=0,skip=0;
- let count=0,slow=0;
+ /** 끊기면 화면 점과 털 겹을 함께 한 단계 줄인다. 집중하는 동안에는 일부러 초당 30장쯤으로 그리므로 그보다 느릴 때만 줄인다 */
  function adjustQuality(dt:number){
-  if(document.hidden||dt>.75)return;
-  slow+=dt;
-  if(++count<50)return;
-  const scale=renderer.getPixelRatio();
-  if(slow/count>.049&&scale>.8)renderer.setPixelRatio(Math.max(.8,scale-.25));
-  count=0;slow=0;
+  if(document.hidden||!quality.tick(dt,focus&&!petting()?.042:.024))return;
+  sharpen();own.pile(quality.step.hair);friend.pile(quality.step.hair)
  }
  /** 장면을 그리고, 호두 곁에서는 얼굴에, 쓰다듬는 동안에는 손이 닿은 자리에 초점을 맞춘다 */
  function show(dt=0){
@@ -450,7 +450,11 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   wear(l:Look){own.wear(l)},
   /** 호두 곁으로 가거나 방 전체로 돌아온다. 호두가 놀러 나가 없으면 false */
   approach(){own.pet.stop();if(mode===2)return false;if(close.on)resetCamera();else close.set(true);return true},
-  photo(){show();return canvas.toDataURL('image/jpeg',.95)},
+  // 사진은 한 장만 그리면 되므로 가장 고운 화질로 찍고 되돌린다
+  photo(){
+   sharpen(WIDE[0].ratio);own.pile(WIDE[0].hair);friend.pile(WIDE[0].hair);show();const shot=canvas.toDataURL('image/jpeg',.95);
+   sharpen();own.pile(quality.step.hair);friend.pile(quality.step.hair);show();return shot
+  },
   /** 액자에 넣을 작은 사진. 호두가 가운데 오게 자른다 */
   snapshot(){
    show();const c=document.createElement('canvas');c.width=256;c.height=320;

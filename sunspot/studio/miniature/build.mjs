@@ -43,7 +43,9 @@ const assetTags=[
 ].join('');
 
 let page=file('index.html');
-page=edit(page,'/*STYLE*/',file('src/style.css'),'html: style');
+// 앱이 읽지 않는 것은 담지 않는다. 줄인 스크립트에서 줄이 바뀌는 곳은 셰이더 글뿐이라, 줄 앞의 빈칸과 설명을 빼도 하는 일은 같다
+const bare=code=>code.replace(/\r/g,'').replace(/\/\* ?@__PURE__ ?\*\//g,' ').replace(/\n[ \t]*\/\/[^\n`]*(?=\n)/g,'').replace(/([;{}])[ \t]*\/\/ [^\n`]*(?=\n)/g,'$1').replace(/\n[ \t]+/g,'\n').replace(/\n{2,}/g,'\n');
+page=edit(page,'/*STYLE*/',file('src/style.css').replace(/\/\*[^]*?\*\//g,'').replace(/\s*\n\s*/g,'\n'),'html: style');
 page=edit(page,'<!--ROLL-->',file('studio/miniature/roll.svg'),'html: roll');
 // 담긴 것을 받을 때마다 여는 화면의 막대가 찬다. 큰 파일은 조각으로 나누어 담아 막대가 고르게 가게 한다 (꺼내는 곳은 src/pack.ts)
 const PIECE=1.2e6,packed=assetTags+`<script id="model" type="application/octet-stream">${b64('studio/linden/cat.glb')}</script>`;let got=0;
@@ -51,6 +53,6 @@ const step=n=>{got+=n;return `<script>ready(${(.04+.66*got/packed.length).toFixe
 const pieces=packed.replace(/(<script id="([\w-]+)"[^>]*>)([^<]*)<\/script>/g,(all,open,id,text)=>{
  let out='';for(let i=0;i<text.length;i+=PIECE){const part=text.slice(i,i+PIECE);out+=(i?`<script type="application/octet-stream" data-more="${id}">`:open)+part+'</script>'+step(part.length)}return out});
 page=edit(page,'<script id="model" type="application/octet-stream">_BASE64_</script>',pieces,'html: assets');
-page=edit(page,'/*SCRIPT*/',output[0].code.replaceAll('</script','<\\/script'),'html: script');
+page=edit(page,'/*SCRIPT*/',bare(output[0].code).replaceAll('</script','<\\/script'),'html: script');
 
 writeFileSync(process.argv[2]||'../docs/index.html',page);
