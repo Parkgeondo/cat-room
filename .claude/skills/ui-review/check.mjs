@@ -2,7 +2,7 @@
 // sunspot 폴더에서: node ../.claude/skills/ui-review/check.mjs <결과 폴더> [--size 390x844,...] [--only 대기,가게] [--app 만들어 둔.html]
 import {execFileSync,spawn} from 'node:child_process';
 import {createServer} from 'node:http';
-import {createReadStream,existsSync,mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {createReadStream,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 
@@ -31,6 +31,59 @@ const SCREENS={
  '그만할까요':{go:[['#go',900],['#short',500]],at:'#panel',back:[['#options button:nth-of-type(2)',1500]]},
 };
 const only=opt('only')?.split(','),names=Object.keys(SCREENS).filter(n=>!only||only.includes(n));if(!names.length)throw Error('그런 화면이 없어요. '+Object.keys(SCREENS).join(', '));
+
+/** DESIGN.md 의 규격 표. 줄마다 [표의 갈래, 이름, 앱에서 찾는 법, {열: 값}] */
+const COLS=['너비','높이','글자','굵기','좌우 여백','둥글기','바탕','글자색','줄 높이'];
+function readSpec(md){
+ const part=md.replaceAll('\r','').split('\n### 규격\n')[1]?.split('\n## ')[0];if(!part)throw Error('DESIGN.md 에서 규격을 찾지 못했어요');
+ let kind='',head=null;const out=[];
+ for(const l of part.split('\n')){
+  if(/^\*\*/.test(l)){kind=l.split('**')[1];head=null}
+  if(!l.startsWith('|')||/^\|[-|]+\|$/.test(l))continue;
+  const c=l.split('|').slice(1,-1).map(s=>s.trim());if(!head){head=c;continue}if(head[1]!=='앱에서')continue;
+  const bad=head.slice(2).find(h=>!COLS.includes(h));if(bad)throw Error('규격 표에 모르는 열이 있어요: '+bad);
+  if(c.length!==head.length)throw Error('규격 표의 칸 수가 맞지 않아요: '+c[0]);
+  out.push([kind,c[0],c[1].replaceAll('`',''),Object.fromEntries(head.slice(2).map((h,i)=>[h,c[i+2]]))])
+ }
+ if(!out.length)throw Error('DESIGN.md 의 규격 표가 비었어요');return out
+}
+const SPEC=readSpec(readFileSync('DESIGN.md','utf8'));
+
+/** 페이지 안에서 돈다. 규격 표와 다른 곳을 찾는다 */
+function compare(spec){
+ const top=[...document.querySelectorAll('dialog[open]')].pop(),root=top??document.body,phone=innerWidth<=700,found=[],met=[],vars=getComputedStyle(document.documentElement);
+ const name=e=>(e.id?'#'+e.id:e.tagName.toLowerCase())+' “'+(e.getAttribute('aria-label')||e.textContent||'').trim().slice(0,18)+'”';
+ const probe=document.createElement('i');probe.hidden=true;document.body.append(probe);
+ const PRE={높이:'size-',글자:'font-size-',굵기:'font-weight-','좌우 여백':'space-',둥글기:'radius-',바탕:'color-',글자색:'color-'},lost=new Set();
+ const token=(col,v)=>{if(v==='0')return '0px';if(/^[\d.]+(px|%|vw)$/.test(v)||!PRE[col])return v;const got=vars.getPropertyValue('--'+PRE[col]+v).trim();if(!got)lost.add(col+' '+v);return got};
+ const color=v=>{probe.style.color='';probe.style.color=v;return getComputedStyle(probe).color};
+ const px=v=>v.endsWith('vw')?parseFloat(v)*innerWidth/100:parseFloat(v);
+ const seen=e=>e.checkVisibility({visibilityProperty:true,opacityProperty:true})&&!e.closest('#loading');
+ const test=(e,row)=>{
+  const c=getComputedStyle(e),b=e.getBoundingClientRect(),state=e.matches(':disabled,[aria-pressed=true]')||!!e.closest('.drawing #shop'),off=[];
+  for(const [col,cell] of Object.entries(row[3])){
+   const half=cell.split(' / '),want=half[phone&&half[1]?1:0];if(want==='-'||state&&['굵기','바탕','글자색'].includes(col))continue;
+   const v=want.split(' ').map(w=>token(col,w));if(v.some(x=>!x))continue;
+   const say=(now,then)=>off.push(col+' '+now+'(규격 '+then+')'),near=(a,w)=>Math.abs(a-w)<=.75;
+   if(col==='너비'||col==='높이'){const now=col==='너비'?e.offsetWidth:e.offsetHeight,w=px(v[0]);if(!near(now,w)&&!(want.endsWith('vw')&&Math.abs(now-w)<=1.5))say(now,Math.round(w))}
+   if(col==='글자'&&!near(parseFloat(c.fontSize),px(v[0])))say(parseFloat(c.fontSize),px(v[0]));
+   if(col==='굵기'&&c.fontWeight!==v[0])say(c.fontWeight,v[0]);
+   if(col==='좌우 여백'){const l=px(v[0]),r=px(v[1]??v[0]),a=parseFloat(c.paddingLeft),z=parseFloat(c.paddingRight);if(!near(a,l)||!near(z,r))say(a+'·'+z,l+'·'+r)}
+   if(col==='둥글기'&&c.borderTopLeftRadius!==v[0])say(c.borderTopLeftRadius,v[0]);
+   if(col==='바탕'&&c.backgroundColor!==color(v[0]))say(c.backgroundColor,want);
+   if(col==='글자색'&&c.color!==color(v[0]))say(c.color,want);
+   if(col==='줄 높이'&&Math.abs(parseFloat(c.lineHeight)/parseFloat(c.fontSize)-parseFloat(v[0]))>.02)say(+(parseFloat(c.lineHeight)/parseFloat(c.fontSize)).toFixed(2),v[0]);
+  }
+  met.push(row[1]);if(off.length)found.push({level:'중간',kind:'규격과 다름: '+off.join(', '),what:row[1]+' '+name(e)})
+ };
+ for(const e of [root,...root.querySelectorAll('*')]){
+  if(!seen(e)||!e.getBoundingClientRect().width)continue;
+  // 한 단추에 여러 줄이 맞으면 먼저 적힌 줄이 이긴다
+  const row=spec.find(r=>e.matches(r[2]));if(row)test(e,row);else if(e.matches('button')&&!e.closest('#cut'))found.push({level:'중간',kind:'규격에 없음',what:name(e)})
+ }
+ probe.remove();for(const l of lost)found.push({level:'중간',kind:'규격의 토큰이 없음',what:l});
+ return {found,met:[...new Set(met)]}
+}
 
 /** 페이지 안에서 돈다. 열린 창이 있으면 맨 위의 창만 본다 */
 function measure(){
@@ -64,6 +117,12 @@ function measure(){
   if(!back||e.closest(':disabled')||!e.closest('dialog,button'))continue;const c=getComputedStyle(e),f=rgb(c.color);if(f.length===4&&f[3]<1)continue;
   const [a,b]=[lum(f),lum(back)].sort((x,y)=>y-x),k=(a+.05)/(b+.05),big=parseFloat(c.fontSize)>=24||parseFloat(c.fontSize)>=18.66&&+c.fontWeight>=700;if(k<(big?3:4.5))add('중간','글자가 흐림 '+k.toFixed(1)+':1',name(e))
  }
+ // 한 판 안에서 글이 시작하는 곳이 조금씩(2~20px) 다르면 어긋나 보인다. 가운데로 맞춘 글과 옆으로 늘어놓은 것은 뺀다
+ if(top){
+  const starts=words.flatMap(e=>{const n=[...e.childNodes].find(n=>n.nodeType===3&&n.data.trim()),t=document.createRange(),c=getComputedStyle(e);if(/center|right|end/.test(c.textAlign)&&!/flex/.test(c.display)||/flex/.test(c.display)&&(c.flexDirection.startsWith('column')?c.alignItems:c.justifyContent)==='center')return [];t.selectNodeContents(n);return [{e,x:t.getBoundingClientRect().left}]});
+  const first=Math.min(...starts.map(s=>s.x)),off=starts.filter(s=>s.x-first>=2&&s.x-first<=20).sort((a,b)=>b.x-a.x)[0];
+  if(off)add('낮음','글 시작선이 어긋남 '+Math.round(off.x-first)+'px',name(starts.find(s=>s.x===first).e)+' ↔ '+name(off.e));
+ }
  const o=document.querySelector('#options');return {found,scroll:top&&o?.closest('dialog')===top&&o.scrollHeight>o.clientHeight+1?o.scrollHeight-o.clientHeight:0}
 }
 
@@ -88,7 +147,7 @@ try{
   const sees=sel=>run(`[...document.querySelectorAll(${JSON.stringify(sel)})].some(e=>e.checkVisibility({visibilityProperty:true,opacityProperty:true}))`);
   return {run,press,sees,shot:async()=>Buffer.from((await S('Page.captureScreenshot',{format:'jpeg',quality:88})).data,'base64'),reload:()=>S('Page.navigate',{url:to}),close:()=>send('Target.disposeBrowserContext',{browserContextId})}
  }
- const rows=[],pics={},opened=async p=>{for(let i=0;i<300;i++){const why=await p.run(`document.querySelector('#loading.failed p')?.textContent`).catch(()=>'');if(why)throw Error('앱이 열리지 않아요: '+why);if(await p.run(`!!document.querySelector('#loading.opened,#loading[hidden]')`).catch(()=>false)){await sleep(1800);return}await sleep(400)}throw Error('앱이 열리지 않아요')};
+ const rows=[],pics={},met=new Set(),opened=async p=>{for(let i=0;i<300;i++){const why=await p.run(`document.querySelector('#loading.failed p')?.textContent`).catch(()=>'');if(why)throw Error('앱이 열리지 않아요: '+why);if(await p.run(`!!document.querySelector('#loading.opened,#loading[hidden]')`).catch(()=>false)){await sleep(1800);return}await sleep(400)}throw Error('앱이 열리지 않아요')};
  const jobs=[...SIZES];
  // 그래픽 장치를 나누어 쓰므로 한 번에 세 크기만 본다
  await Promise.all([0,1,2].map(async()=>{for(let s;s=jobs.shift();){const [w,h]=s,size=w+'x'+h,p=await page(url,w,h,1);
@@ -101,6 +160,8 @@ try{
     for(const step of go)if(typeof step==='function'){await p.run(`(${step})()`);await sleep(400)}else if(!step[2]||!await p.sees(step[2])){await p.press(step[0]);await sleep(step[1])}
     if(!await p.sees(at))throw Error('화면이 나오지 않음: '+at);
     const file=size+' '+n+'.jpg',pic=await p.shot();writeFileSync(join(out,file),pic);(pics[size]??=[]).push([n,pic.toString('base64')]);
+    // 낮은 화면은 더 줄인 값을 쓰므로 규격과 견주지 않는다
+    if(h>=700){const r=await p.run(`(${compare})(${JSON.stringify(SPEC)})`);for(const f of r.found)rows.push({size,screen:n,...f});for(const m of r.met)met.add(m)}
     const r=await p.run(`(${measure})()`);for(const f of r.found)rows.push({size,screen:n,...f});if(r.scroll)rows.push({size,screen:n,level:'참고',kind:'창 안을 넘겨야 함',what:r.scroll+'px'});
     for(const [sel,ms] of back){await p.press(sel);await sleep(ms)}
    }catch(e){ok=false;rows.push({size,screen:n,level:'높음',kind:'가지 못함',what:e.message.split('\n')[0]})}
@@ -110,8 +171,9 @@ try{
   const p=await page('about:blank',cols*(each+10)+10,lines*(tall+10)+10,1);await p.run(`document.body.style.cssText='margin:10px;display:grid;grid-template-columns:repeat(${cols},${each}px);gap:10px;background:#222;color:#fff;font:14px sans-serif';document.body.innerHTML=${JSON.stringify(list.map(([n,d])=>`<div>${n}<img style="display:block;width:100%;margin-top:4px" src="data:image/jpeg;base64,${d}"></div>`).join(''))};Promise.all([...document.images].map(i=>i.decode())).then(()=>0)`);
   writeFileSync(join(out,'모음 '+size+'.jpg'),await p.shot());await p.close()}
  // 같은 곳의 같은 문제는 화면과 크기를 묶어 한 줄로 적는다
- const same=new Map();for(const r of rows){const k=[r.level,r.kind.replace(/[\d.]+(px|:1|×\d+)?/g,''),r.what].join('|'),m=same.get(k)??same.set(k,{...r,sizes:new Set(),screens:new Set()}).get(k);m.sizes.add(r.size);m.screens.add(r.screen)}
+ const same=new Map();for(const r of rows){const k=[r.level,r.kind.startsWith('규격')?r.kind:r.kind.replace(/[\d.]+(px|:1|×\d+)?/g,''),r.what].join('|'),m=same.get(k)??same.set(k,{...r,sizes:new Set(),screens:new Set()}).get(k);m.sizes.add(r.size);m.screens.add(r.screen)}
  const order=['높음','중간','낮음','참고'],list=[...same.values()].sort((a,b)=>order.indexOf(a.level)-order.indexOf(b.level)),text=['# 잰 결과','','화면 '+names.length+'가지 × 크기 '+SIZES.length+'가지. '+order.map(l=>l+' '+list.filter(r=>r.level===l).length).join(', '),'','| 정도 | 무엇 | 어디 | 화면 | 크기 |','|---|---|---|---|---|',...list.map(r=>`| ${r.level} | ${r.kind} | ${r.what.replaceAll('|','/')} | ${r.screens.size>3?[...r.screens].slice(0,2).join(', ')+' 등 '+r.screens.size+'곳':[...r.screens].join(', ')} | ${[...r.sizes].join(', ')} |`)].join('\n');
- writeFileSync(join(out,'잰 결과.md'),text+'\n');console.log(text);ws.close()
+ const missed=SPEC.filter(r=>!met.has(r[1])).map(r=>r[1]),note=met.size?'\n\n규격 '+SPEC.length+'줄 가운데 '+met.size+'줄을 견주었다.'+(missed.length?' 이번 화면에 나오지 않은 줄: '+missed.join(' · '):''):'\n\n높이 700px 이상인 크기가 없어 규격과 견주지 않았다.';
+ writeFileSync(join(out,'잰 결과.md'),text+note+'\n');console.log(text+note);ws.close()
 }finally{srv.close();const gone=new Promise(r=>chrome.once('exit',r));chrome.kill();await Promise.race([gone,sleep(4000)]);try{rmSync(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200})}catch{}}
 process.exit(ok?0:1);

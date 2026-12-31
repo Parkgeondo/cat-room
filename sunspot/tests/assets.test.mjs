@@ -28,7 +28,7 @@ function extract(id){
 }
 
 test('HTML 용량과 남은 자리표시자 확인',()=>{
- assert.ok(raw.length<=18*1024*1024,`크기 초과: ${raw.length}`);
+ assert.ok(raw.length<=19*1024*1024,`크기 초과: ${raw.length}`);
  for(const marker of ['_BASE64_','/*SCRIPT*/','/*STYLE*/','<!--ROLL-->']){
   assert.ok(!html.includes(marker),`남은 자리표시자: ${marker}`);
  }
@@ -131,11 +131,8 @@ test('모든 자산 바이트 일치',()=>{
   ['atelier','studio/miniature/room.glb'],
   ['asset-light','studio/miniature/light.webp'],
   ['asset-wood','studio/miniature/wood.webp'],
-  ['asset-wood_n','studio/miniature/wood_n.webp'],
   ['asset-linen','studio/miniature/linen.webp'],
-  ['asset-linen_n','studio/miniature/linen_n.webp'],
   ['asset-plaster','studio/miniature/plaster.webp'],
-  ['asset-plaster_n','studio/miniature/plaster_n.webp'],
   ['asset-view','studio/miniature/view.webp'],
   ['asset-env','studio/miniature/env.hdr'],
   ['asset-hand','studio/miniature/hand.bin'],

@@ -5,7 +5,7 @@ export const COATS=[
  {id:'tuxedo',name:'턱시도'},
  {id:'sphynx',name:'생닭'},
  {id:'calico',name:'삼색이'},
- {id:'tortie',name:'카오스'},
+ {id:'tortie',name:'칡'},
  {id:'siamese',name:'샴'},
  {id:'silver',name:'실버'}
 ] as const;

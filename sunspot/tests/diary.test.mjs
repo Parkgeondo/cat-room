@@ -13,16 +13,14 @@ test('이레의 기록은 끝난 날에 담기고, 5분을 못 채운 집중은 
  // 이웃한 두 이레는 겹치지도 비지도 않는다
  assert.equal(week(log,dawn(at(28),-13))[6].at,dawn(now[0].at,-1));
 });
-test('이어 온 날은 오늘 아직 하지 않았으면 어제까지를 세고, 하루를 거르면 끊긴다',()=>{
+test('모두 함께한 시간과 끝까지 마친 횟수만 세고, 며칠을 이어 왔는지는 세지 않는다',()=>{
  const log=[row(at(24)),row(at(26)),row(at(27),12),row(at(27))];
- assert.equal(sums(log,at(28)).run,2);assert.equal(sums([...log,row(at(28))],at(28)).run,3);assert.equal(sums(log,at(29)).run,0);assert.equal(sums([...log,row(at(28),3)],at(29)).run,0);assert.equal(sums([],at(28)).run,0);
- const s=sums(log,at(28));assert.equal(s.min,87);assert.equal(s.full,3);
+ assert.deepEqual(sums(log),{min:87,full:3});assert.deepEqual(sums([]),{min:0,full:0});assert.doesNotMatch(source,/이어 온 날/);
  // 하루치를 한 줄로 이어받은 것은 시간만 더하고 횟수로는 세지 않는다
- const old={id:at(28,0),end:at(28,0),min:75,goal:75,coins:75};assert.deepEqual(sums([old],at(28)),{min:75,full:0,run:1});
- // 이어받은 하루가 5분이 안 되면 이어 온 날로 치지 않는다
- assert.deepEqual(sums([{...old,min:3,goal:3,coins:3}],at(28)),{min:3,full:0,run:0});
+ const old={id:at(28,0),end:at(28,0),min:75,goal:75,coins:75};assert.deepEqual(sums([old]),{min:75,full:0});
+ assert.deepEqual(sums([{...old,min:3,goal:3,coins:3}]),{min:3,full:0});
  // 5분이 안 되게 맞춰 두던 예전 시계는 끝까지 셌어도 횟수로 세지 않는다
- assert.equal(sums([...log,{...row(at(28),3,3),coins:8}],at(28)).full,3);
+ assert.equal(sums([...log,{...row(at(28),3,3),coins:8}]).full,3);
  assert.equal(first(log,at(28)),at(24));assert.equal(first([row(at(2),3)],at(28)),at(28));assert.deepEqual([0,59,60,125].map(spell),['0분','59분','1시간','2시간 5분']);
 });
 test('끝난 순간을 한 번만 알리고, 그만두거나 이미 끝난 채로 열면 알리지 않는다',()=>{
@@ -121,9 +119,8 @@ test('종은 소리를 낼 수 있는 한 창에서만 울리고, 끄면 남은 
  for(const ok of [true,false]){let give;const many=shared();many.locks.request=(n,o,f)=>new Promise(r=>{give=()=>r(f(ok?{}:null))});const a=make(many);a.toll('focus',5);await rest();assert.deepEqual([a.until(),a.rung],[Infinity,0]);give();await rest();assert.deepEqual([a.until(),a.rung],ok?[6,1]:[0,0])}
  // 정해지는 사이 껐다 켜서 소리가 자고 있으면, 깨워서 울리거나 깨우지 못하면 그만둔다
  for(const wakes of [true,false]){let give;const many=shared();many.locks.request=(n,o,f)=>new Promise(r=>{give=()=>r(f({}))});const o={},a=make(many,o);a.toll('focus',5);await rest();void a.listen(false);void a.listen(true);await rest();a.audio.state='suspended';o.locked=!wakes;give();await rest();t.mock.timers.tick(1600);await rest();assert.equal(a.rung,wakes?1:0)}
- // 거둔 종은 이어진 곳을 끊고 예약한 음도 모두 멈춘다
- const node=[],ctx={currentTime:0,createOscillator(){const o={frequency:{},connect:x=>x,start(){},stop(t){o.end=t},end:0};node.push(o);return o},createGain:()=>({gain:{setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}},connect:x=>x,disconnect(){node.cut=true}})};
- const {long,stop}=chime(ctx,{},'focus');assert.ok(long>3&&node.length===18&&node.every(o=>o.end>0));stop();assert.ok(node.cut&&node.every(o=>o.end===undefined));
+ // 소리 파일이 아직 풀리지 않았으면 조용히 넘어간다
+ const {long,stop}=chime({},{},'focus');assert.equal(long,0);stop();
 });
 test('알림을 켤 때 정말 떴는지 보고, 켜지 못하면 까닭을 그 창 안에 적는다',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});
@@ -144,7 +141,7 @@ test('알림을 켤 때 정말 떴는지 보고, 켜지 못하면 까닭을 그 
 test('자정에 서머타임이 시작하는 곳에서도 날이 어긋나지 않고, 고른 날이 사라지면 새로 고른 날을 짚는다',()=>{
  const was=process.env.TZ;try{
   process.env.TZ='America/Santiago';const t=(d,h,m=0)=>new Date(2026,8,d,h,m).getTime();assert.equal(new Date(t(6,0)).getHours(),1);
-  const log=[row(t(5,12)),row(t(6,12)),row(t(7,0,30))];assert.equal(sums(log.slice(0,2),t(6,13)).run,2);assert.equal(sums(log,t(7,13)).run,3);assert.deepEqual(week(log,dawn(t(7,13),-6)).map(d=>d.min),[0,0,0,0,25,25,25])
+  const log=[row(t(5,12)),row(t(6,12)),row(t(7,0,30))];assert.deepEqual(week(log,dawn(t(7,13),-6)).map(d=>d.min),[0,0,0,0,25,25,25])
  }finally{if(was===undefined)delete process.env.TZ;else process.env.TZ=was}
  assert.ok(source.includes("if(d.at===chosen)b.dataset.safe='';"));
  // 저절로 다시 그릴 때는 짚은 단추가 보이게 넘기지 않고 읽던 곳에 둔다

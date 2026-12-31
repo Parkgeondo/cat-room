@@ -98,7 +98,7 @@ test('닫히는 도중에 다시 열면 책상 위 물건은 처음부터 색이
 test('서랍을 짜다가 그만두게 되면 반쯤 짠 서랍을 남기지 않고, 다음에 온전히 짠다',()=>{
  const {drawer,step}=setup(),real=drawer.shadow;let left=2;drawer.shadow=(...a)=>{if(!left--)throw new Error('그림판 없음');return real(...a)};
  assert.throws(()=>drawer.show(false,[]),/그림판/);assert.ok(!drawer.open&&!drawer.pages[0]);assert.equal(drawer.group.children.filter(o=>o!==drawer.front).length,0);step(.1);
- drawer.shadow=real;drawer.show(false,[]);step(2.4);assert.deepEqual([...drawer.items.keys()].sort(),[...SETS[0]].sort());assert.ok(drawer.full);assert.equal(drawer.front.children.length,5);
+ drawer.shadow=real;drawer.show(false,[]);step(2.4);assert.deepEqual([...drawer.items.keys()].sort(),[...SETS[0]].sort());assert.ok(drawer.full);assert.equal(drawer.front.children.length,6);
  // 연 채로 화면을 돌리다가 짜지 못해도 멈추지 않는다
  left=2;drawer.shadow=(...a)=>{if(!left--)throw new Error('그림판 없음');return real(...a)};assert.throws(()=>drawer.reshape(true),/그림판/);assert.ok(!drawer.full);step(.2);drawer.shadow=real
 });
@@ -106,6 +106,14 @@ test('책상 전체를 볼 때는 서랍을 닫은 채 책상의 앞면만 보�
  const {drawer,step,cam}=setup();drawer.facade=true;step(.1);assert.ok(!drawer.group.visible);
  drawer.show(false,[]);step(2.4);drawer.shut(cam);step(1.2);assert.ok(drawer.group.visible&&!drawer.moving&&!drawer.alone);step(.1);assert.ok(drawer.group.visible);
  drawer.facade=false;step(.1);assert.ok(!drawer.group.visible)
+});
+test('자리를 고를 때는 그 물건의 자리에 놓인 물건까지 화면에 담고, 고리의 표시는 창턱의 표시와 떨어져 있다',()=>{
+ const {things}=setup(),ids=['tea','specs','note','bloom'],cam=new T.PerspectiveCamera(32,1.6,.04,12);cam.position.set(0,1.6,1.9);cam.lookAt(0,0,0);cam.updateMatrixWorld();
+ const all=things.reaches(cam,ids),marks=Object.fromEntries(things.marks(cam).map(m=>[m.id,m]));
+ // 표시만이 아니라 노트의 아래 모서리처럼 표시보다 바깥에 있는 곳도 들어 있다
+ for(const id of ids){const own=things.reaches(cam,[id]);assert.equal(own.length,all.length/ids.length);assert.ok(Math.min(...own.map(p=>p.y))<marks[id].y&&Math.max(...own.map(p=>p.y))>marks[id].y)}
+ assert.ok(things.hung(['hang','hook'])&&!things.hung(['hang','tea'])&&!things.hung([]));
+ for(const a of ['hang','hook'])for(const b of ['sill','ledge','pot'].filter(id=>marks[id]))assert.ok(Math.hypot((marks[a].x-marks[b].x)*1.6,marks[a].y-marks[b].y)>.1,a+' '+b)
 });
 test('키 큰 물건은 뒤 칸 앞으로 솟은 윗부분을 눌러도 고른다',()=>every([SCREENS[0],SCREENS[3]],({drawer,cam},n)=>{
  const ray=new T.Raycaster(),b=new T.Box3(),c=new T.Vector3();

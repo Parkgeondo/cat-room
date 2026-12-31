@@ -1,4 +1,6 @@
-// 행동 보기: 방과 물건 없이 고양이의 행동만 하나씩 돌려 보는 개발용 화면. 움직임은 앱과 같은 코드로 만든다 (README.md)
+// 행동 보기: 방과 물건 없이 고양이의 행동만 하나씩 돌려 보는 개발용 화면. 움직임은 앱과 같은 코드로 만든다.
+// npm run acts 로 연다. 새 행동은 plays.ts 에 한 줄 보탠다. src/scene.ts 의 update 차례를 바꾸면 여기 tick 도 함께 고친다.
+// 단축키: 스페이스 멈춤, 화살표 한 칸(Shift 는 열두 칸), R 반복, B 뼈대
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {Acts} from '../../src/cat/acts';

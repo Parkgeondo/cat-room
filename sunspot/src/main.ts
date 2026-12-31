@@ -2,7 +2,8 @@ import {take} from './pack';
 import {createDesk} from './scene';
 import {SETS} from './world/drawer';
 import {Outside} from './birds';
-import {Voice,unpack} from './voice';
+import {Voice} from './voice';
+import {unpack} from './clips';
 import type {Ears} from './cat/noises';
 import {Timer} from './timer';
 import {BONUS,Book,LEAST,olds,slots,thing,wares} from './book';
@@ -294,7 +295,7 @@ let back=0,chosen=0;
 /** 함께한 기록. 이레를 막대로 보이고, 막대를 누르면 그날의 집중을 아래에 늘어놓는다 */
 function diary(){
  page='diary';
- const now=Date.now(),{log}=store.book,days=week(log,dawn(now,-6-7*back)),most=Math.max(30,...days.map(d=>d.min)),total=days.reduce((n,d)=>n+d.min,0),all=sums(log,now),o=q('#options'),short=(t:number)=>new Date(t).toLocaleDateString('ko',{weekday:'short'});
+ const now=Date.now(),{log}=store.book,days=week(log,dawn(now,-6-7*back)),most=Math.max(30,...days.map(d=>d.min)),total=days.reduce((n,d)=>n+d.min,0),all=sums(log),o=q('#options'),short=(t:number)=>new Date(t).toLocaleDateString('ko',{weekday:'short'});
  if(!days.some(d=>d.at===chosen))chosen=(days.filter(d=>d.min).pop()??days[6]).at;
  q('h2').textContent='함께한 기록';o.replaceChildren();
  if(server){const b=add(o,'button','','me'),d=add(b,'span',me?me.name:'기록을 계정에 보관하기');b.dataset.key='me';b.prepend(Object.assign(document.createElement('i'),{innerHTML:icon('cloud')}));add(d,'small',me?mood():'카카오로 로그인하면 기기를 바꿔도 이어 써요');b.onclick=()=>{account();o.scrollTop=0}}
@@ -317,7 +318,7 @@ function diary(){
    add(r,'span',old?'예전 판에서 이어받은 기록':new Date(f.end).toLocaleTimeString('ko',{hour:'numeric',minute:'2-digit'})+'에 '+(f.min<f.goal?'멈춤':'마침'));add(r,'em','코인 '+f.coins+'개');
   }
  }
- const s=add(o,'dl','','sums');for(const [k,v] of [['이어 온 날',all.run+'일'],['끝까지 마친 집중',all.full+'번'],['모두 함께한 시간',spell(all.min)]]){const d=add(s,'div');add(d,'dt',k);add(d,'dd',v)}
+ const s=add(o,'dl','','sums');for(const [k,v] of [['끝까지 마친 집중',all.full+'번'],['모두 함께한 시간',spell(all.min)]]){const d=add(s,'div');add(d,'dt',k);add(d,'dd',v)}
  add(o,'p',LEAST+'분 이상 함께한 집중만 적어요. '+(me?'기록은 계정에도 보관해요':'기록은 이 브라우저에만 남아요'));
  if(!panel.open){panel.showModal();o.scrollTop=0}
 }
@@ -393,6 +394,10 @@ function rack(){
 }
 /** 꾸미는 판이 가리는 만큼 고양이를 위로 비켜 보이게 한다 */
 const shade=()=>{if(dressing)view?.cover(1-q('#dressing').getBoundingClientRect().top/innerHeight)};
+/** 세로 휴대폰에서 종이 판이 올라오면, 가리는 만큼 방을 위로 올려 고양이가 보이게 한다 */
+const upright=matchMedia('(max-width:700px) and (max-aspect-ratio:999/1000)');
+const lift=()=>{const d=document.querySelector('dialog[open]');view?.veil(d&&upright.matches?1-d.getBoundingClientRect().top/innerHeight:0)};
+{const o=new ResizeObserver(lift);for(const d of document.querySelectorAll('dialog'))o.observe(d);upright.addEventListener('change',lift)}
 /** 꾸미기를 열고 닫는다. 여는 동안에는 고양이 곁으로 다가가고, 닫으면 있던 자리로 돌아온다 */
 function dress(open:boolean){
  if(open===dressing)return;dressing=open;document.body.classList.toggle('dressing',open);q('#dressing').hidden=!open;

@@ -448,7 +448,7 @@ ${COAT_GLSL}   #ifdef COAT
     vec3 furry[8]=vec3[8](vec3(.82,.68,.52),vec3(.34,.28,.22),vec3(.78,.74,.68),vec3(.66,.38,.30),vec3(.78,.70,.60),vec3(.12,.07,.045),vec3(.16,.10,.075),vec3(.45,.43,.41));
     vec3 pads[8]=vec3[8](vec3(.80,.34,.30),vec3(.34,.15,.135),vec3(.78,.34,.32),vec3(.78,.32,.29),vec3(.78,.34,.31),vec3(.24,.10,.095),vec3(.38,.18,.185),vec3(.24,.12,.125));
     vec3 pad=pads[uCoat];
-    // 삼색이와 카오스는 젤리도 분홍과 검정이 섞인다
+    // 삼색이와 칡은 젤리도 분홍과 검정이 섞인다
     if(uCoat==4||uCoat==5)pad=mix(vec3(.78,.34,.31),vec3(.10,.055,.055),smoothstep(-.08,.08,vnoise(p.xz*.13+vec2(p.x>0.?3.:9.,p.z>0.?5.:1.))-(uCoat==4?.62:.42)));
     alb=mix(alb,furry[uCoat]*(.86+.18*fibers),1.-smoothstep(uCoat==0?7.:3.,uCoat==0?17.:10.,p.y));
     alb=mix(alb,pad*mix(vec3(.62,.52,.52),vec3(1.),smoothstep(0.,1.5,bean))*(.97+.06*vnoise(p.xz*2.2)),jelly);

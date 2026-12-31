@@ -751,7 +751,7 @@ export {windowGlass,PANES,ROWS} from '../studio/miniature/glass';
 export const cushion=()=>makeCushions()[0];
 export {DoubleSide as DOUBLE} from 'three';
 import type {Pelt} from '../src/cat/pelt';
-export {songs,pause,Birds,Outside} from '../src/birds';
+export {pause,Birds,Outside} from '../src/birds';
 import {mould,splitFold} from '../src/cat/hodu';
 
 /** 앉은 호두의 몸(뼈 이름)을 문질러 손이 닿은 갈래와, 손이 살갗에서 떨어진 거리, 한 칸에 움직인 폭(m)을 잰다 */
@@ -957,7 +957,8 @@ export function draws(turn:boolean,seed=1){
 export {reach} from '../src/lens';
 
 export {Voice,unpack} from '../src/voice';
-export {RATE,LOUD,loop,smack,wipe,rustle,grab,kick,step as pawStep} from '../src/voice';
+export {chime} from '../src/bell';
+export {RATE,LOUD,loop} from '../src/voice';
 /** 호두의 움직임에서 나는 소리를 때와 함께 적는다. what 은 볼 행동이고, 걷기는 방석 옆 책상까지 갔다 온다 */
 export function noises(what:'yawn'|'cut'|'lick'|'belly'|'walk'|'pet'|'still'|'mute'|'stroke'|'nap'|'dab'|'touch'|'hush'|'gone'|'doze'|'held'|'idle'|'shut'|'refused'|'parted'|'lift'|'rest',seed=1){
  const old=Math.random;Math.random=seeded(seed);
