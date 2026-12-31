@@ -6,7 +6,7 @@ const file=p=>readFileSync(p,'utf8');
 const b64=p=>readFileSync(p).toString('base64');
 
 const PELTS=['mackerel','tuxedo','sphynx','calico','tortie','siamese','silver'];
-const ASSETS=['light','shade','wood','wood_n','linen','linen_n','plaster','plaster_n','view','env'];
+const ASSETS=['light','shade','wood','linen','plaster','view','env'];
 
 const bundle=await rolldown({input:'src/main.ts',platform:'browser',plugins:[{
  name:'miniature',transform(code,id){

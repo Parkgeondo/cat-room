@@ -9,6 +9,7 @@ import {softShadow} from '../../src/world/desk';
 import {Things} from '../../src/world/things';
 import {crown} from './crown';
 import {windowGlass} from './glass';
+import {DEPTH,carve} from './grain';
 import {GREEN,PETAL,drawVeins,growLeaves,leafMaterial} from './leaf';
 
 // 조정용 상수
@@ -123,16 +124,13 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
   return new GLTFLoader().parseAsync(bytes.buffer,'');
  };
 
- const [gltf,lightMap,foot,wood,woodN,linen,linenN,plaster,plasterN,viewTex,rawEnv]=await Promise.all([
+ const [gltf,lightMap,foot,wood,linen,plaster,viewTex,rawEnv]=await Promise.all([
   loadRoom(),
   loadTex('light'),
   loadTex('shade'),
   loadTex('wood'),
-  loadTex('wood_n'),
   loadTex('linen'),
-  loadTex('linen_n'),
   loadTex('plaster'),
-  loadTex('plaster_n'),
   loadTex('view'),
   loadHdr('env'),
  ]);
@@ -156,12 +154,7 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
   t.anisotropy=maxAniso;
   t.channel=1;
  }
- for(const t of [woodN,linenN,plasterN]){
-  t.colorSpace=T.NoColorSpace;
-  t.wrapS=t.wrapT=T.RepeatWrapping;
-  t.anisotropy=maxAniso;
-  t.channel=1;
- }
+ const [woodN,linenN,plasterN]=carve(renderer,[[wood,DEPTH.wood],[linen,DEPTH.linen],[plaster,DEPTH.plaster]]);
  viewTex.colorSpace=T.SRGBColorSpace;
 
  rawEnv.mapping=T.EquirectangularReflectionMapping;
