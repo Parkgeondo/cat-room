@@ -4,6 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {stripTypeScriptTypes} from 'node:module';
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
+import {gunzipSync} from 'node:zlib';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -23,7 +24,7 @@ before(()=>{
 function extract(id){
  const parts=[...html.matchAll(new RegExp(`<script (?:id="${id}"|type="application/octet-stream" data-more="${id}")[^>]*>([^<]*)</script>`,'g'))];
  assert.ok(parts.length&&parts[0][0].includes(`id="${id}"`),`스크립트 #${id} 없음`);
- return Buffer.from(parts.map(m=>m[1]).join(''),'base64');
+ const bytes=Buffer.from(parts.map(m=>m[1]).join(''),'base64');return /^<script [^>]*data-gzip/.test(parts[0][0])?gunzipSync(bytes):bytes;
 }
 
 test('HTML 용량과 남은 자리표시자 확인',()=>{
@@ -144,10 +145,10 @@ test('모든 자산 바이트 일치',()=>{
  // 앱이 꺼내는 방법 그대로, 나뉜 조각을 이어 원본과 견준다. 꺼낸 조각은 화면에서 지운다
  const parts=[...html.matchAll(/<script (?:id="([\w-]+)"|type="application\/octet-stream" data-more="([\w-]+)")[^>]*>([^<]*)<\/script>/g)].map(m=>({id:m[1],more:m[2],textContent:m[3],remove(){this.gone=true}}));
  const document={getElementById:id=>parts.find(p=>p.id===id&&!p.gone)??null,querySelectorAll:s=>parts.filter(p=>p.more&&!p.gone&&s===`script[data-more="${p.more}"]`)};
- const take=new Function('document',stripTypeScriptTypes(readFileSync(join(root,'src/pack.ts'),'utf8')).replace('export ','')+';return take')(document);
+ const take=new Function('document',stripTypeScriptTypes(readFileSync(join(root,'src/pack.ts'),'utf8')).replaceAll('export ','')+';return take')(document);
  for(const [id,rel] of pairs){
   const expected=readFileSync(join(root,rel));
-  assert.ok(extract(id).equals(expected),`바이트 불일치: ${id}`);assert.ok(Buffer.from(take(id),'base64').equals(expected),`꺼낸 것이 다름: ${id}`);assert.equal(take(id),null);
+  assert.ok(extract(id).equals(expected),`바이트 불일치: ${id}`);const got=Buffer.from(take(id),'base64');assert.ok((id==='asset-hand'?gunzipSync(got):got).equals(expected),`꺼낸 것이 다름: ${id}`);assert.equal(take(id),null);
  }
  assert.equal(take('asset-cat'),readFileSync(join(root,'studio/miniature/cat.json'),'utf8').trim());
  assert.ok(parts.filter(p=>p.more).length>5);assert.deepEqual(parts.filter(p=>!p.gone).map(p=>p.id??p.more),[]);

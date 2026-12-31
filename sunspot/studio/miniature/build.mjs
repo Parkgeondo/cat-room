@@ -1,6 +1,7 @@
 import {edit,tune} from './tune.mjs';
 import {rolldown} from 'rolldown';
 import {readFileSync,writeFileSync} from 'node:fs';
+import {gzipSync} from 'node:zlib';
 
 const file=p=>readFileSync(p,'utf8');
 const b64=p=>readFileSync(p).toString('base64');
@@ -33,7 +34,8 @@ if(output.length!==1)throw Error('스크립트 묶음 오류');
 const assetTags=[
  `<script id="asset-cat" type="application/json">${file('studio/miniature/cat.json').trim()}</script>`,
  `<script id="atelier" type="application/octet-stream">${b64('studio/miniature/room.glb')}</script>`,
- `<script id="asset-hand" type="application/octet-stream">${b64('studio/miniature/hand.bin')}</script>`,
+ // 그림과 달리 눌러 두지 않은 자료라 눌러 담는다. 푸는 곳은 src/pack.ts 의 unzip
+ `<script id="asset-hand" type="application/octet-stream" data-gzip>${gzipSync(readFileSync('studio/miniature/hand.bin'),{level:9}).toString('base64')}</script>`,
  ...ASSETS.map(name=>{
   const ext=name==='env'?'.hdr':'.webp';
   const mime=name==='env'?'application/octet-stream':'image/webp';

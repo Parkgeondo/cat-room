@@ -14,6 +14,7 @@ import {Closeup,BESIDE} from './closeup';
 import {Acts} from './cat/acts';
 import {Petting} from './cat/petting';
 import {createHand} from './hand';
+import {unzip} from './pack';
 import {Habits} from './cat/habits';
 import {type Ears,Noises} from './cat/noises';
 import {Mouth} from './cat/mouth';
@@ -244,7 +245,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  await stage(.89,undefined,2);
  const [own,friend]=await Promise.all([actor(false),actor(true)]);
  mine=own;
- const hand=createHand();
+ const hand=createHand(await unzip('asset-hand'));
  subject={root:own.root,head:own.cat.skel.bone('head')};
  const mouse=new T.Vector2();
  const heart=document.getElementById('love')!;
@@ -362,6 +363,10 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   if(working!==focus){focus=working;if(focus&&mode!==2&&(leaving(own.cat)||Math.abs(own.root.x+.13)>.174))own.home()}
   if(mode!==visit){mode=visit;friend.toggle(mode===1);own.toggle(mode!==2);if(mode===1&&(leaving(own.cat)||own.root.x+.13>.174))own.home()}
  }
+ /** 다른 사람의 고양이를 들일 수 있는지. 앞의 고양이가 다 나간 뒤에야 모습을 바꿀 수 있다 */
+ const vacant=()=>!friend.cat.object.visible;
+ /** 들어올 고양이의 모습을 갈아입힌다. 들이는 것은 setState 가 한다 */
+ const invite=(l:Look)=>friend.wear(l);
  let last=performance.now(),acc=0,since=0,skip=0;
  /** 끊기면 화면 점과 털 겹을 함께 한 단계 줄인다. 집중하는 동안에는 일부러 초당 30장쯤으로 그리므로 그보다 느릴 때만 줄인다 */
  function adjustQuality(dt:number){
@@ -432,7 +437,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  // 그래픽 장치를 잃으면 오류 없이 빈 화면만 그려진다. 여는 중이면 까닭과 다시 여는 단추를 보인다
  if(renderer.getContext().isContextLost())throw new Error('그래픽 장치와 연결이 끊겼어요.');
  requestAnimationFrame(frame);
- return {setState,resetCamera,
+ return {setState,vacant,invite,resetCamera,
   /** 소리를 끌 때 부른다 */
   hush(){own.noises?.hush()},
   /** 화면을 떠날 때 부른다. 누르고 있던 손가락을 모두 뗀 것으로 친다. 뗀 것을 듣지 못하면 다음 손가락이 둘째 손가락이 된다 */

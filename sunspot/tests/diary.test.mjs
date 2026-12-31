@@ -148,5 +148,5 @@ test('자정에 서머타임이 시작하는 곳에서도 날이 어긋나지 �
  }finally{if(was===undefined)delete process.env.TZ;else process.env.TZ=was}
  assert.ok(source.includes("if(d.at===chosen)b.dataset.safe='';"));
  // 저절로 다시 그릴 때는 짚은 단추가 보이게 넘기지 않고 읽던 곳에 둔다
- assert.ok(source.includes("else detail(page);o.scrollTop=top},undefined,page!=='diary')"));for(const reveal of [true,false]){const b={dataset:{key:'a'},focus(o){b.how=o}},o={querySelectorAll:()=>[b]};piece('function hold(','/** 시계를 고친다. was',{document:{activeElement:b}},'hold')(o,()=>{},()=>null,reveal);assert.deepEqual(b.how,{preventScroll:!reveal})}
+ assert.ok(source.includes("else detail(page);o.scrollTop=top},undefined,page!=='diary'&&page!=='account')"));for(const reveal of [true,false]){const b={dataset:{key:'a'},focus(o){b.how=o}},o={querySelectorAll:()=>[b]};piece('function hold(','/** 시계를 고친다. was',{document:{activeElement:b}},'hold')(o,()=>{},()=>null,reveal);assert.deepEqual(b.how,{preventScroll:!reveal})}
 });

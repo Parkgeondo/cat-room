@@ -7,3 +7,7 @@ dist/
 blender/bake/
 # 호두 모델을 고칠 때 남겨 두는 바로 전 파일
 sunspot/studio/linden/*.prev.*
+
+# 서버를 이 컴퓨터에서 돌릴 때 생기는 것과 비밀 값
+.wrangler/
+.dev.vars

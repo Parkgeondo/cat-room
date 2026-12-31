@@ -611,7 +611,7 @@ test('자리가 겹쳤다는 안내는 뒤에 온 안내가 덮지 못하고, �
   let grown=0;go();t.toast(()=>grown+'분');grown=25;all();assert.deepEqual(said,['25분'])}
  // 판이 덮은 사이에 하나를 다시 놓으면 글에서 빼고, 모두 놓으면 판을 닫아도 더 보이지 않는다
  {const said=[],e={hidden:true,set textContent(s){said.push(s)}},wait=new Map(),seat={};let k=0;const v={...w,q:s=>s==='#loading'?{}:e,getComputedStyle:()=>({visibility:'hidden'}),document:{hidden:false},panel:{open:false},window:{setTimeout(f){wait.set(++k,f);return k}},clearTimeout:i=>wait.delete(i),store:{bumped:new Map([['노트',1],['컵',1]]),book:{has:id=>({slot:seat[id]??null})}}},t=piece('let firm=false','function update()','q,getComputedStyle,document,panel,window,clearTimeout,thing,store','toast,moved',v),step=()=>{const [[i,f]]=wait;wait.delete(i);f()};
-  t.moved();step();v.panel.open=true;step();seat.노트='note';step();assert.match(said.at(-1),/^컵, 다른 창/);assert.equal(e.hidden,false);seat.컵='tea';step();assert.equal(e.hidden,true);v.panel.open=false;assert.equal(wait.size,0);assert.equal(said.length,2);
+  t.moved();step();v.panel.open=true;step();seat.노트='note';step();assert.match(said.at(-1),/^컵, 다른 곳/);assert.equal(e.hidden,false);seat.컵='tea';step();assert.equal(e.hidden,true);v.panel.open=false;assert.equal(wait.size,0);assert.equal(said.length,2);
   // 기다리던 보통 안내는 판 뒤에서 뜨지 않고, 판을 닫은 뒤에 제 시간만큼 보인다
   seat.노트=null;v.store.bumped.set('노트',1);t.moved();t.toast('저장 못 함');v.panel.open=true;step();seat.노트='note';for(let i=0;i<20;i++)step();assert.equal(e.hidden,true);assert.equal(said.length,3);
   v.panel.open=false;step();assert.equal(said.at(-1),'저장 못 함');assert.equal(e.hidden,false);for(let i=0;i<11;i++)step();assert.equal(e.hidden,false);step();assert.equal(e.hidden,true);assert.equal(wait.size,0);
@@ -624,12 +624,12 @@ test('자리가 겹쳤다는 안내는 뒤에 온 안내가 덮지 못하고, �
   // 물건과 상관없는 꼭 보아야 하는 안내는 제 시간만큼 떠 있다
   t.toast('끝났어요',true);for(let i=0;i<17;i++)step();assert.equal(e.hidden,false);step();assert.equal(e.hidden,true);assert.equal(said.length,5)}
  // 그사이 다시 놓인 물건은 알리지 않는다
- w.document.hidden=false;toast('먼저 뜬 안내');moved();assert.match(shown[1],/^노트, 다른 창/);
+ w.document.hidden=false;toast('먼저 뜬 안내');moved();assert.match(shown[1],/^노트, 다른 곳/);
  toast('하나');toast('넣어 두었어요');assert.equal(shown.length,2);
  // 알리는 사이에 밀려난 것은 기다렸다가, 띄울 때에 아직 서랍에 있는 것만 알린다
  w.store.bumped.set('커피',1).set('안경',1);moved();assert.equal(shown.length,2);at.커피='tea';
  // 떠 있던 시간은 보인 만큼만 친다(3.6초를 0.2초씩)
- run();w.panel.open=true;run(30);assert.equal(el.hidden,false);assert.equal(shown.length,2);w.panel.open=false;run(16);assert.equal(shown.length,2);run();assert.equal(shown.length,3);assert.match(shown[2],/^안경, 다른 창/);
+ run();w.panel.open=true;run(30);assert.equal(el.hidden,false);assert.equal(shown.length,2);w.panel.open=false;run(16);assert.equal(shown.length,2);run();assert.equal(shown.length,3);assert.match(shown[2],/^안경, 다른 곳/);
  // 보통 안내는 그다음에 마지막 하나만 뜬다
  run(18);assert.deepEqual(shown.slice(3),['넣어 두었어요']);run(12);assert.equal(el.hidden,true);assert.equal(jobs.size,0);w.store.bumped.delete('커피');w.store.bumped.delete('꽃병');assert.equal(w.store.bumped.size,0);
  // 모두 다시 놓였으면 띄우지 않는다
