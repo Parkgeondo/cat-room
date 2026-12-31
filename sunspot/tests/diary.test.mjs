@@ -121,9 +121,8 @@ test('종은 소리를 낼 수 있는 한 창에서만 울리고, 끄면 남은 
  for(const ok of [true,false]){let give;const many=shared();many.locks.request=(n,o,f)=>new Promise(r=>{give=()=>r(f(ok?{}:null))});const a=make(many);a.toll('focus',5);await rest();assert.deepEqual([a.until(),a.rung],[Infinity,0]);give();await rest();assert.deepEqual([a.until(),a.rung],ok?[6,1]:[0,0])}
  // 정해지는 사이 껐다 켜서 소리가 자고 있으면, 깨워서 울리거나 깨우지 못하면 그만둔다
  for(const wakes of [true,false]){let give;const many=shared();many.locks.request=(n,o,f)=>new Promise(r=>{give=()=>r(f({}))});const o={},a=make(many,o);a.toll('focus',5);await rest();void a.listen(false);void a.listen(true);await rest();a.audio.state='suspended';o.locked=!wakes;give();await rest();t.mock.timers.tick(1600);await rest();assert.equal(a.rung,wakes?1:0)}
- // 거둔 종은 이어진 곳을 끊고 예약한 음도 모두 멈춘다
- const node=[],ctx={currentTime:0,createOscillator(){const o={frequency:{},connect:x=>x,start(){},stop(t){o.end=t},end:0};node.push(o);return o},createGain:()=>({gain:{setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}},connect:x=>x,disconnect(){node.cut=true}})};
- const {long,stop}=chime(ctx,{},'focus');assert.ok(long>3&&node.length===18&&node.every(o=>o.end>0));stop();assert.ok(node.cut&&node.every(o=>o.end===undefined));
+ // 소리 파일이 아직 풀리지 않았으면 조용히 넘어간다
+ const {long,stop}=chime({},{},'focus');assert.equal(long,0);stop();
 });
 test('알림을 켤 때 정말 떴는지 보고, 켜지 못하면 까닭을 그 창 안에 적는다',async t=>{
  t.mock.timers.enable({apis:['setTimeout']});

@@ -54,16 +54,8 @@ test('식빵을 굽고 일어서는 동안 발이 구겨지지 않는다',()=>{
  const r=app.crumple(readFileSync(root+'studio/linden/cat.glb')),at=JSON.stringify(r);
  assert.ok(r.edges>5000,at);assert.ok(r.most<.05,at);
 });
-test('새소리는 귀에 거슬리지 않는 높이와 길이로, 부를 때마다 조금씩 다르게 난다',()=>{
+test('새들은 한 번 울고 3초에서 11초쯤 쉰다',()=>{
  let a=3;const dice=()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
- for(const [bird,song] of Object.entries(app.songs)){
-  const all=Array.from({length:40},()=>song(dice));
-  assert.ok(new Set(all.map(n=>JSON.stringify(n))).size>35,bird);
-  for(const notes of all){
-   assert.ok(notes.length>=2&&notes.length<=14,bird);
-   for(const n of notes){assert.ok(n.at>=0&&n.at+n.long<3&&n.long>.03&&n.loud>=0&&n.loud<=1,bird+JSON.stringify(n));for(const f of n.pitch)assert.ok(f>2200&&f<8000,bird+f)}
-  }
- }
  for(let i=0;i<200;i++){const t=app.pause(dice);assert.ok(t>=3&&t<=11)}
 });
 /** room.glb 에서 창 둘레의 나무 조각마다 [작은 구석, 큰 구석] */

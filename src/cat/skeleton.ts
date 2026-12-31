@@ -16,7 +16,6 @@ export interface BoneDef {
  * - 단위: m, 실제 집고양이 크기 (몸길이 ≈ 46cm, 어깨높이 ≈ 25cm, 꼬리 ≈ 30cm)
  * - 기본 자세: 네 발로 선 중립 자세, +Z 를 바라봄, Y 가 위, 고양이의 왼쪽 = +X
  * - 뼈 로컬축: +Y = 뼈 방향(머리→꼬리), +X = 몸의 오른쪽, +Z = X × Y
- * 자세한 내용은 RIG.md
  */
 const CENTER: BoneDef[] = [
   { name: 'root', parent: null, head: [0, 0, 0], tail: [0, 0, 0.1] },

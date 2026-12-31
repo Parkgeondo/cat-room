@@ -383,6 +383,10 @@ function rack(){
 }
 /** 꾸미는 판이 가리는 만큼 고양이를 위로 비켜 보이게 한다 */
 const shade=()=>{if(dressing)view?.cover(1-q('#dressing').getBoundingClientRect().top/innerHeight)};
+/** 세로 휴대폰에서 종이 판이 올라오면, 가리는 만큼 방을 위로 올려 고양이가 보이게 한다 */
+const upright=matchMedia('(max-width:700px) and (max-aspect-ratio:999/1000)');
+const lift=()=>{const d=document.querySelector('dialog[open]');view?.veil(d&&upright.matches?1-d.getBoundingClientRect().top/innerHeight:0)};
+{const o=new ResizeObserver(lift);for(const d of document.querySelectorAll('dialog'))o.observe(d);upright.addEventListener('change',lift)}
 /** 꾸미기를 열고 닫는다. 여는 동안에는 고양이 곁으로 다가가고, 닫으면 있던 자리로 돌아온다 */
 function dress(open:boolean){
  if(open===dressing)return;dressing=open;document.body.classList.toggle('dressing',open);q('#dressing').hidden=!open;

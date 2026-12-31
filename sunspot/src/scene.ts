@@ -89,6 +89,18 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  /** 꾸미는 판이 가리는 화면의 비율에 맞춘 물러나는 배율과, 고양이를 위로 올리는 정도. 판이 화면의 4할을 넘으면 남은 높이에 온몸이 들어가게 한다 */
  let roomy=1,lifted=.115;
  function cover(share:number){const c=T.MathUtils.clamp(share,0,.75);roomy=Math.max(1,.545/(.93-c));lifted=Math.max(.115,.573*(.275/roomy+c-.48))}
+ /** 아래에서 올라온 판이 가리는 화면의 비율과, 그만큼 방을 위로 올려 잡은 정도(화면 높이의 몇 배) */
+ let hidden=0,risen=0;
+ function rise(dt:number){
+  let goal=0;
+  if(hidden&&subject&&mode!==2){
+   // 발과 방석이 판 위로 오게 올리되, 귀가 화면 위로 나가기 전에 멈춘다
+   const y=(p:T.Vector3)=>(1-sharp.copy(p).project(cam).y)/2+risen,feet=y(subject.root)+.09,ears=y(headAt)-.13;
+   goal=T.MathUtils.clamp(feet-(1-hidden),0,Math.max(0,ears))
+  }
+  const was=risen;risen=T.MathUtils.damp(risen,goal,5,dt);if(!goal&&risen<.001)risen=0;
+  if(risen)cam.setViewOffset(size.x,size.y,0,risen*size.y,size.x,size.y);else if(was)cam.clearViewOffset()
+ }
  /** settle 이 켜져 있으면 시선이 돌아가는 방향. before 는 꾸미기를 열기 전에 보던 곳 */
  let facing={a:0,p:level},before={...close.spot,...facing};
  function camera(dt:number){
@@ -115,7 +127,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   const p=pitch+(portrait?.092:0)*(1-close.near)-.12*close.near+(laid?above()*laid:0);
   cam.position.set(Math.sin(a)*Math.cos(p)*r,Math.sin(p)*r,Math.cos(a)*Math.cos(p)*r).add(aim);
   drawer?.view(cam,cam.position,aim,size.y<536);
-  cam.lookAt(aim);cam.updateMatrixWorld();
+  cam.lookAt(aim);cam.updateMatrixWorld();rise(dt);
  }
  let mine:Awaited<ReturnType<typeof actor>>|undefined;
  camera(1);
@@ -446,6 +458,8 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   },
   /** 꾸미는 판이 아래에서부터 화면의 얼마를 가리는지 알린다 */
   cover,
+  /** 종이 판이 아래에서부터 화면의 얼마를 가리는지 알린다. 0이면 방을 제자리로 돌린다 */
+  veil(share:number){hidden=share},
   /** 털과 체형을 바꾼다 */
   wear(l:Look){own.wear(l)},
   /** 호두 곁으로 가거나 방 전체로 돌아온다. 호두가 놀러 나가 없으면 false */

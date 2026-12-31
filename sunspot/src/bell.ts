@@ -35,20 +35,9 @@ export function claim(key:string,id:number,locks:LockManager|undefined,box:()=>S
 export const shown=(n:Pick<Notification,'onshow'|'onerror'>,wait=4000)=>new Promise<boolean|undefined>(r=>{n.onshow=()=>r(true);n.onerror=()=>r(false);setTimeout(()=>r(undefined),wait)});
 /** 파일로 담은 종소리의 크기 */
 const TOLL=.25;
-/** 부드러운 종소리를 울린다. 담아 둔 파일(focus, break)이 있으면 그것을 한 번 틀고, 없으면 셈해서 낸다. 셈할 때는 집중이 끝나면 올라가는 세 음을 두 번, 쉬는 시간이 끝나면 두 음을 한 번. 길이(초)와, 남은 음까지 바로 거두는 일을 돌려준다 */
+/** 끝났다고 알리는 소리(focus, break)를 한 번 튼다. 아직 풀리지 않았으면 내지 않는다. 길이(초)와, 바로 거두는 일을 돌려준다 */
 export function chime(ctx:BaseAudioContext,to:AudioNode,kind:Timer['kind']){
- const file=clips(kind)[0];
- if(file){
-  const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=file;g.gain.value=TOLL;s.connect(g).connect(to);s.start(ctx.currentTime+.03);
-  return {long:file.duration,stop(){g.disconnect();try{s.stop()}catch{}}};
- }
- const tune=kind==='break'?[[0,784],[.28,988]]:[0,1.7].flatMap(t=>[[t,659.3],[t+.24,784],[t+.48,1046.5]]);
- const out=ctx.createGain(),all:OscillatorNode[]=[];out.connect(to);
- // 나무 막대를 두드린 것처럼 높은 배음이 먼저 사그라진다
- for(const [at,hz] of tune)for(const [k,loud,long] of [[1,.2,1.5],[2.76,.045,.45],[5.4,.018,.16]]){
-  const o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+.03+at;
-  o.frequency.value=hz*k;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(loud,t+.006);g.gain.exponentialRampToValueAtTime(.0001,t+long);
-  all.push(o);o.connect(g).connect(out);o.onended=()=>g.disconnect();o.start(t);o.stop(t+long+.02);
- }
- return {long:tune[tune.length-1][0]+1.6,stop(){out.disconnect();for(const o of all)try{o.stop()}catch{}}};
+ const file=clips(kind)[0];if(!file)return {long:0,stop(){}};
+ const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=file;g.gain.value=TOLL;s.connect(g).connect(to);s.start(ctx.currentTime+.03);
+ return {long:file.duration,stop(){g.disconnect();try{s.stop()}catch{}}};
 }

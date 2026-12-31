@@ -1,5 +1,5 @@
 // 일레븐랩스로 만들어 studio/miniature/cat.json 에 담은 소리. 이 앱에서만 쓰고 소리만 따로 나누지 않는다.
-// 아직 파일이 없는 소리는 부르는 쪽(voice, bell, birds)이 셈해서 만든 것을 대신 낸다. 파일을 담으면 저절로 그것으로 바뀐다.
+// 파일이 다 풀리기 전에 부른 소리는 내지 않는다.
 
 /** 셈하는 촘촘함(Hz). 파일도 이 촘촘함으로 푼다 */
 export const RATE=32000;
@@ -19,9 +19,9 @@ export function loop(x:Float32Array,rate:number,lap=.6,edge=.12){
 export async function unpack(){
  const el=document.getElementById('asset-cat');if(!el)return;
  const all=JSON.parse(el.textContent!) as Record<string,string[]>,ctx=new OfflineAudioContext(1,1,RATE);el.remove();
- for(const name of Object.keys(all))for(const text of all[name]){
+ for(const name of Object.keys(all))for(const text of all[name])try{
   let b=await ctx.decodeAudioData(Uint8Array.from(atob(text),c=>c.charCodeAt(0)).buffer);
   if(LOOPED.includes(name)){const x=loop(b.getChannelData(0),b.sampleRate);b=ctx.createBuffer(1,x.length,b.sampleRate);b.copyToChannel(x,0)}
   kept.set(name,[...clips(name),b]);
- }
+ }catch{/* 하나를 풀지 못해도 나머지는 낸다 */}
 }
