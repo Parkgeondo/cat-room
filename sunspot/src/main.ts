@@ -286,7 +286,7 @@ let back=0,chosen=0;
 /** 함께한 기록. 이레를 막대로 보이고, 막대를 누르면 그날의 집중을 아래에 늘어놓는다 */
 function diary(){
  page='diary';
- const now=Date.now(),{log}=store.book,days=week(log,dawn(now,-6-7*back)),most=Math.max(30,...days.map(d=>d.min)),total=days.reduce((n,d)=>n+d.min,0),all=sums(log,now),o=q('#options'),short=(t:number)=>new Date(t).toLocaleDateString('ko',{weekday:'short'});
+ const now=Date.now(),{log}=store.book,days=week(log,dawn(now,-6-7*back)),most=Math.max(30,...days.map(d=>d.min)),total=days.reduce((n,d)=>n+d.min,0),all=sums(log),o=q('#options'),short=(t:number)=>new Date(t).toLocaleDateString('ko',{weekday:'short'});
  if(!days.some(d=>d.at===chosen))chosen=(days.filter(d=>d.min).pop()??days[6]).at;
  q('h2').textContent='함께한 기록';o.replaceChildren();
  const nav=add(o,'div','','weeks'),turn=(key:string,label:string,by:number,off:boolean)=>{const b=add(nav,'button');b.innerHTML=icon(key);b.dataset.key=key;b.setAttribute('aria-label',label);b.disabled=off;b.onclick=()=>{hold(o,()=>{back+=by;chosen=0;diary()},()=>o.querySelector<HTMLButtonElement>('.weeks>button:not(:disabled)'))};return b};
@@ -308,7 +308,7 @@ function diary(){
    add(r,'span',old?'예전 판에서 이어받은 기록':new Date(f.end).toLocaleTimeString('ko',{hour:'numeric',minute:'2-digit'})+'에 '+(f.min<f.goal?'멈춤':'마침'));add(r,'em','코인 '+f.coins+'개');
   }
  }
- const s=add(o,'dl','','sums');for(const [k,v] of [['이어 온 날',all.run+'일'],['끝까지 마친 집중',all.full+'번'],['모두 함께한 시간',spell(all.min)]]){const d=add(s,'div');add(d,'dt',k);add(d,'dd',v)}
+ const s=add(o,'dl','','sums');for(const [k,v] of [['끝까지 마친 집중',all.full+'번'],['모두 함께한 시간',spell(all.min)]]){const d=add(s,'div');add(d,'dt',k);add(d,'dd',v)}
  add(o,'p',LEAST+'분 이상 함께한 집중만 적어요. 기록은 이 브라우저에만 남아요');
  if(!panel.open){panel.showModal();o.scrollTop=0}
 }
