@@ -209,6 +209,13 @@ export class Book{
  }
  /** log 에는 kept 와 runs 에서 셈한 것을 함께 적는다. runs 를 모르는 예전 판의 창이 다시 적어도 코인이 남는다 */
  toJSON(){return {log:this.log,kept:this.kept.map(f=>({...f,sum:mark(f)})),owned:this.things,runs:this.runs.map(r=>({...r,sum:sum(r)}))}}
+ /**
+  * 계정에 맡길 글. 아직 하는 중인 집중은 이 기기의 시계에 걸린 것이라 넣지 않는다. 넣으면 다른 기기가 놓은 집중으로 보고 마무리해 버린다.
+  * log 는 다른 줄에서 셈할 수 있어 뺀다. 같은 장부면 늘 같은 글이 된다
+  */
+ share(){return Book.plain(JSON.stringify({...this.toJSON(),log:undefined,runs:this.runs.filter(over).map(r=>({...r,sum:sum(r)}))}))}
+ /** 맡아 둔 글을 share 와 같은 꼴로 고쳐 적는다 */
+ static plain(text:string){const {log,...rest}=Book.read(text).toJSON();return JSON.stringify(rest)}
  /** 적을 것이 같은지 */
  same(other:Book){
   // 적힌 차례가 달라도 값이 같으면 같은 것이다. 그러지 않으면 두 창이 서로 다르다고 보고 끝없이 다시 적는다.

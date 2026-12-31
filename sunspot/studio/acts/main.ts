@@ -16,6 +16,7 @@ import {Roam,homeSpot} from '../../src/cat/roam';
 import rig from '../../src/cat/rig_tabby.json';
 import {G,SUN_DIR,softMat} from '../../src/gfx/soft';
 import {createHand} from '../../src/hand';
+import {unzip} from '../../src/pack';
 import {NavGrid} from '../../src/world/nav';
 import {Room} from '../../src/world/room';
 import {clearAisle} from '../../src/world/things';
@@ -56,7 +57,7 @@ cam.position.fromArray(saved.cam??[.55,.55,1.45]);orbit.target.fromArray(saved.a
 const cat=new Cat(room,nav,{defs:bonesFromJson(rig as never),probeScale:1.5,clips:true});cat.clipWalk=false;scene.add(cat.object);
 const model=await ModelCat.load(await (await fetch('/cat.glb',{cache:'no-store'})).arrayBuffer(),cat.skel,cat.object),fur=model.meshes.find(m=>(m.material as T.Material).name==='CAT_Fur')!;
 const body=animateHodu(model,look),mouth=new Mouth(model,cat.skel),pupil=new PupilDriver();await body.dressed;
-const acts=new Acts(cat,model),hand=new Petting(cat,fur,acts),drawn=createHand();
+const acts=new Acts(cat,model),hand=new Petting(cat,fur,acts),drawn=createHand(await unzip('asset-hand'));
 const walk=(x:number,z:number)=>{cat.setGoal(new V(x,room.heightAt(x,z),z))},home=()=>{const to=homeSpot(cat.skel.root.position,cat.yaw);walk(to.x,to.z)};
 let roam=new Roam(cat,walk,home),habits=new Habits(cat,acts);
 const helper=new T.SkeletonHelper(cat.skel.root);helper.visible=saved.bones??false;helper.renderOrder=60;scene.add(helper);

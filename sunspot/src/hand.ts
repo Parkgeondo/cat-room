@@ -37,9 +37,7 @@ void main(){
  * 쓰다듬는 손. 테두리 선만 그려서 호두가 그대로 비쳐 보인다.
  * 손은 깊이를 지우고 그리므로, 깊이를 읽는 초점(lens.ts)까지 끝난 화면 위에 따로 얹어야 한다.
  */
-export function createHand(){
- const el=document.getElementById('asset-hand')!;
- const bytes=Uint8Array.from(atob(el.textContent!.trim()),c=>c.charCodeAt(0));el.remove();
+export function createHand(bytes:Uint8Array<ArrayBuffer>){
  const [points,corners]=new Uint32Array(bytes.buffer,0,2),geo=new T.BufferGeometry();
  const metre=(from:number)=>new T.BufferAttribute(Float32Array.from(new Int16Array(bytes.buffer,from,points*3),v=>v/1e5),3);
  geo.setAttribute('position',metre(8));geo.setAttribute('bend',metre(8+points*6));

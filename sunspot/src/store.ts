@@ -1,7 +1,7 @@
 import {acts,Book,flow,gone,hash,type Run,whole} from './book';
 import type {Timer} from './timer';
 
-type Box=Pick<Storage,'getItem'|'setItem'>;
+type Box=Pick<Storage,'getItem'|'setItem'|'removeItem'>;
 /** 시계와 장부를 함께 적는 자리. 한 번에 적으므로 한쪽만 저장되는 일이 없다. TIMER 는 시계를 따로 적던 예전 판의 자리로, 읽기만 한다 */
 export const BOOK='sunspot:book:v1',TIMER='sunspot:desk:v1';
 /** 시계를 고친 때와 고친 창. 여러 창의 시계 가운데 새것을 고르고, 그사이 바뀌었는지 알아보는 데 쓴다 */
@@ -78,7 +78,8 @@ export class Store{
   for(const [id,at] of now)if(this.known.get(id)!==at)this.bumped.set(id,{});
   this.known=now;
  }
- constructor(private box:()=>Box,private timer:Timer,private steady=()=>performance.now()){}
+ /** key 는 장부를 적는 자리다. 로그인하면 계정마다 다르다 */
+ constructor(private box:()=>Box,private timer:Timer,private steady=()=>performance.now(),private key=BOOK){}
  /** 화면에 보이는 시계. 고르는 창을 열 때 적어 두었다가 turn 에 준다 */
  get look(){return {...this.stamp,phase:this.timer.phase}}
  /** 저장된 글. 없으면 null, 읽지 못하면 undefined */
@@ -87,8 +88,8 @@ export class Store{
  private fail(){if(!this.owing)this.spell++;this.owing=true;this.retry=this.steady()+2000}
  /** 저장된 장부. 장부에 시계가 없으면 예전 판의 시계도 한 번에 읽는다. 어느 하나라도 읽지 못하면 undefined */
  private load(now:number):{text:string|null,old:string|null}|undefined{
-  const text=this.get(BOOK);if(text===undefined)return;
-  const old=parse(text)?.clock?null:this.get(TIMER);return old===undefined?undefined:{text,old};
+  const text=this.get(this.key);if(text===undefined)return;
+  const old=parse(text)?.clock||this.key!==BOOK?null:this.get(TIMER);return old===undefined?undefined:{text,old};
  }
  /** 저장된 글을 이 창에 합친다. 글과 똑같아졌으면 true. 이어서 더 합칠 글이 있으면 last 를 false 로 해서, 시계에 걸리지 않은 집중을 섣불리 마무리하지 않는다 */
  private take({text,old}:{text:string|null,old:string|null},now:number,last=true){
@@ -146,7 +147,7 @@ export class Store{
  private write(){
   // 지금까지 센 만큼을 집중의 줄에도 적는다. 창을 닫은 사이 시각을 되돌려도 센 것이 줄지 않는다
   this.sync(true);const {rev,by}=this.stamp,state=stateOf(this.timer),clock=rev?{rev,by,...state,sum:seal({rev,by,state})}:undefined;
-  try{this.box().setItem(BOOK,JSON.stringify({...this.book.toJSON(),clock}));this.owing=false}catch{this.fail()}
+  try{this.box().setItem(this.key,JSON.stringify({...this.book.toJSON(),clock}));this.owing=false}catch{this.fail()}
  }
  /** 저장된 것과 합친 다음 fn 으로 고치고 한 번에 적는다. 읽지 못했으면 이 창에만 두고, 읽을 수 있게 된 뒤에 합쳐서 적는다 */
  private change<R>(fn:(now:number)=>R,at?:number){
@@ -161,6 +162,13 @@ export class Store{
  leave(now:number){if(this.timer.phase==='active'||this.owing)this.change(()=>this.pass(now),now)}
  /** 앱을 열 때 한 번 */
  open(now:number){this.see(now);const saved=this.load(now);if(!saved)this.fail();else if(!this.take(saved,now)&&(saved.text!==null||this.stamp.rev||this.book.log.length))this.write();this.bumped.clear()}
+ /** 적는 자리를 옮긴다. 이 창의 시계와 장부를 옮긴 자리에 있던 것과 합치고, 다 적었으면 앞의 자리를 비운다 */
+ move(key:string){
+  const from=this.key;if(key===from)return;this.key=key;this.change(()=>{});
+  if(!this.owing)try{this.box().removeItem(from)}catch{}
+ }
+ /** 계정에 맡겨 둔 장부를 합친다 */
+ join(text:string){this.heard(this.key,text)}
  /** 장부를 고친다 */
  note<R>(fn:(b:Book)=>R,at?:number){return this.change(()=>fn(this.book),at)}
  /** 시계를 고친다. fn 은 고치는 때를 받는다. was 를 본 뒤로 시계가 바뀌었거나 집중이 끝났으면 고치지 않고 false */
@@ -183,7 +191,7 @@ export class Store{
  }
  /** 다른 창에서 저장했다. 그 글과 지금 저장된 글을 모두 합치고, 저장된 글에 빠진 것이 있으면 다시 적는다 */
  heard(key:string|null,text:string|null,now=Date.now()){
-  if(key!==BOOK||!text)return;
+  if(key!==this.key||!text)return;
   this.see(now);this.held=this.focus;this.take({text,old:null},now,false);const saved=this.load(now);this.blind=!saved;
   if(!saved){this.settle(now);this.fail();return}
   const same=this.take(saved,now);this.guesses.clear();if(!same)this.write();
