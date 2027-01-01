@@ -1,9 +1,9 @@
 import type {Cat} from './cat';
-import {BERTH,SPOTS} from '../world/things';
+import {ASIDE,BERTH} from '../world/things';
 
 /** 방석 위에서 다음에 갈 곳(가슴 기준)을 무작위로 고른다. 너무 가깝거나 뒤로 홱 돌아야 하는 곳은 덜 고른다 */
 export function pickSpot(from:{x:number,z:number},yaw:number){
- let best=-1,x=-.13,z=.02;const {tea:{at:[tx,,tz]}}=SPOTS;
+ let best=-1,x=-.13,z=.02;const [tx,tz]=ASIDE;
  for(let i=0;i<16;i++){
   const u=-.34+Math.random()*.86,v=-.10+Math.random()*.23,dx=u-from.x,dz=v-from.z,far=Math.hypot(dx,dz);
   // 닿았을 때 가슴 뒤로 이어지는 몸까지 방석 안에 들어가야 한다. 두 방석의 틈(x .238)에도 서지 않는다

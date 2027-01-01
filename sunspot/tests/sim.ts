@@ -32,7 +32,7 @@ export function away(){
  go(.54,.10,false);go(-.275,.017,true);
 }
 export {Timer};
-export {Book,wares,olds,slots,BONUS,LEAST} from '../src/book';
+export {Book,wares,olds,slots,clash,BONUS,LEAST} from '../src/book';
 export {seeded} from './check';
 /** 앱과 같은 길로 돌아다니다가 나가고 들어오는 동안 발과 몸이 지나간 곳: [x, z, 반지름, 발인지] */
 export function outing(seed:number,times:number){

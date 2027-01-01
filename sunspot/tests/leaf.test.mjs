@@ -213,7 +213,7 @@ test('화분과 꽃병, 안경은 어느 자리에 놓아도 벽과 커튼, 창�
  const wall=Math.max(...points(room,/Plaster/,false).map(p=>p.z).filter(z=>z<-.6)),front=new Map(),key=(x,y)=>Math.round(x/.012)+'/'+Math.round(y/.05);
  for(const p of points(room,/LinenDrape/,false)){const k=key(p.x,p.y);front.set(k,Math.max(front.get(k)??-9,p.z))}
  assert.ok(front.size>200);
- const book=new Book(),home=id=>SPOTS[made.olds[id].home].at;
+ const book=new Book(),home=id=>made.olds[id].from??SPOTS[made.olds[id].home].at;
  for(const id of ['pilea','fern']){
   const green=points(made.olds[id].group,/Fern/),from=home(id);assert.ok(green.length>5000);
   for(const s of slots.filter(s=>book.fits(id,s.id)))for(const p of green){

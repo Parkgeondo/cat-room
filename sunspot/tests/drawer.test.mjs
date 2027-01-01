@@ -178,7 +178,7 @@ test('방에 있던 물건의 모형은 놓일 자리를 기준으로 하고, �
   const {group}=things.model(id,{value:[]});b.setFromObject(group).getCenter(c);assert.ok(c.distanceTo(new T.Vector3(...off))<1e-6,id);assert.ok(b.getSize(c).distanceTo(new T.Vector3(...size))<1e-6);
   group.traverse(m=>{if(m.isMesh)things.toss(m)});assert.deepEqual([...room.children[0].geometry.attributes.position.array],was)
  }
- assert.equal(things.rest('fern','hang'),null);assert.equal(things.rest('cup','sill').face,0);assert.notEqual(things.rest('note','tea').at.x,SPOTS.tea.at[0])
+ assert.equal(things.rest('fern','hang'),null);assert.equal(things.rest('cup','sill').face,0);assert.equal(things.rest('note','tea').at.x,SPOTS.tea.at[0])
 });
 test('닫히는 도중에 다시 열어도 되고, 여닫고 넘기기를 되풀이해도 그림 자원이 쌓이지 않는다',()=>{
  const {drawer,step,cam,scene,flip}=setup(),count=()=>{let n=0;scene.traverse(()=>n++);return n};

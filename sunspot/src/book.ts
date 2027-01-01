@@ -1,3 +1,4 @@
+import {OLD,PLACES} from './world/grid';
 /** 집중 한 번의 기록 */
 export interface Focus{
  /** 시작할 때 정한 번호. 창을 두 개 열어 두어도 같은 집중이 두 번 적히지 않게 한다 */
@@ -57,8 +58,8 @@ export interface Ware{
  /** 처음부터 방에 있던 물건이 놓여 있던 자리 */
  home?:string;
 }
-/** room 은 놓을 수 있는 가장 큰 반지름(m). wall 은 벽, hang 은 창문에 달린 고리, under 는 커튼 자락 밑, tight 는 책과 벽 사이의 좁은 곳 */
-export interface Slot{id:string;name:string;room:number;wall?:boolean;hang?:boolean;under?:boolean;tight?:boolean}
+/** cover 는 차지하는 책상 격자의 칸(world/grid.ts). 칸이 하나라도 겹치는 두 자리는 함께 쓰지 못한다. only 는 그 물건에만 권하는 자리. room 은 놓을 수 있는 가장 큰 반지름(m). wall 은 벽, hang 은 창문에 달린 고리, under 는 커튼 자락 밑, tight 는 책과 벽 사이의 좁은 곳 */
+export interface Slot{id:string;name:string;room:number;wall?:boolean;hang?:boolean;under?:boolean;tight?:boolean;cover?:string[];only?:string}
 
 /** 끝까지 마치면 더 주는 코인과, 중간에 그만둬도 남기는 가장 짧은 시간(분) */
 export const BONUS=5,LEAST=5;
@@ -86,9 +87,16 @@ export const slots:Slot[]=[
  {id:'bloom',name:'책 옆',room:.11,tight:true},{id:'lamp',name:'램프 옆',room:.065},
  {id:'sill',name:'창턱 왼쪽',room:.075},{id:'ledge',name:'창턱 가운데',room:.075},{id:'pot',name:'창턱 오른쪽',room:.075},
  {id:'hang',name:'창문 왼쪽 고리',room:.065,hang:true},{id:'hook',name:'창문 오른쪽 고리',room:.065,hang:true},
- {id:'tea',name:'방석 왼쪽',room:.11},{id:'specs',name:'앞쪽 왼편',room:.11},{id:'note',name:'앞쪽 가운데',room:.11},
+ {id:'tea',name:'방석 왼쪽',room:.11},{id:'specs',name:'앞쪽 왼편',room:.11},{id:'note',name:'앞쪽 가운데',room:.11,only:'note'},
  {id:'wall',name:'벽',room:.065,wall:true},
+ ...PLACES.map(({id,name,cover,big})=>({id,name,cover,room:big?.11:SMALL})),
 ];
+for(const s of slots)s.cover??=OLD[s.id];
+const covers=new Map(slots.map(s=>[s.id,s.cover]));
+/** 두 자리가 겹치는지 */
+export const clash=(a:string|null,b:string|null)=>{
+ if(!a||!b)return false;if(a===b)return true;const p=covers.get(a),q=covers.get(b);return !!p&&!!q&&p.some(c=>q.includes(c))
+};
 /** 가진 물건을 이름표로 찾는다 */
 export const thing=(id:string)=>wares.find(w=>w.id===id)??olds.find(w=>w.id===id);
 /** 마지막으로 손으로 옮긴 때. 놓은 것이면 0 이상, 넣은 것이면 -1에서 그만큼 뺀다. when 이 없던 예전 장부의 0 도 갈린다 */
@@ -277,12 +285,12 @@ export class Book{
   if(any)this.count();
  }
  /** 자리를 두고 다투다 밀려, 손으로 넣은 적이 없는데 상자에 있는 물건들과 밀리기 전에 놓았던 때(at), 밀린 때(by, 그 자리를 차지한 물건을 놓은 때). 장부만 보고 정해지므로 글을 읽은 차례와 상관없이 같다 */
- get pushed(){const seen=this.owned;return this.things.flatMap(({id,slot,when,out})=>{const o=slot===null?undefined:seen.find(q=>q.slot===slot),at=slot===null?out??-1:o?.id===id?-1:when;return at<0?[]:[{id,at,by:o?.when??when-1}]})}
- /** 가진 물건들. 두 창에서 한자리에 놓은 물건은 나중에 놓은 것만 그 자리에 있고, 나머지는 상자에 있다 */
+ get pushed(){const seen=this.owned;return this.things.flatMap(({id,slot,when,out})=>{const o=slot===null?undefined:seen.filter(q=>clash(q.slot,slot)).sort((a,b)=>less([a.when,a.id],[b.when,b.id])?1:-1)[0],at=slot===null?out??-1:o?.id===id?-1:when;return at<0?[]:[{id,at,by:o?.when??when-1}]})}
+ /** 가진 물건들. 두 창에서 겹치는 자리에 놓은 물건은 나중에 놓은 것만 그 자리에 있고, 나머지는 상자에 있다 */
  get owned():Owned[]{
-  const at=new Map<string,Owned>();
-  for(const o of this.things)if(o.slot){const q=at.get(o.slot);if(!q||less([q.when,q.id],[o.when,o.id]))at.set(o.slot,o)}
-  return this.things.map(o=>({...o,slot:o.slot&&at.get(o.slot)===o?o.slot:null}));
+  const at:Owned[]=[];
+  for(const o of this.things.filter(o=>o.slot).sort((a,b)=>less([a.when,a.id],[b.when,b.id])?1:-1))if(!at.some(q=>clash(q.slot,o.slot)))at.push(o);
+  return this.things.map(o=>({...o,slot:at.includes(o)?o.slot:null}));
  }
  /** 코인이 생기기 전에 적어 둔 오늘의 집중(분)을 이어받는다. 몇 번을 해도 한 줄이다 */
  carry(min:unknown,now:number){
@@ -307,12 +315,17 @@ export class Book{
  get seats():Record<string,string|null>{return Object.fromEntries(this.owned.map(o=>[o.id,o.slot]))}
  /** 화면에 그렸던 자리(seen)를 보고 고른 대로 놓는다. 그 자리의 물건이나 이 물건의 자리가 그사이 바뀌었으면 보지 못한 물건을 말없이 치우게 되므로 놓지 않고 false */
  move(id:string,slot:string,seen:Record<string,string|null>,now=Date.now()){
-  const there=(s:Record<string,string|null>)=>Object.keys(s).find(k=>s[k]===slot),is=this.seats;
+  const there=(s:Record<string,string|null>)=>Object.keys(s).filter(k=>clash(s[k],slot)).sort().join(),is=this.seats;
   return is[id]===seen[id]&&there(is)===there(seen)&&this.put(id,slot,now);
  }
  has(id:string){return this.owned.find(o=>o.id===id)}
- at(slot:string){return this.owned.find(o=>o.slot===slot)}
+ /** 이 자리를 쓰고 있는 물건. 칸이 겹치는 물건이 여럿이면 바로 그 자리의 것을 먼저 본다 */
+ at(slot:string){const l=this.on(slot);return l.find(o=>o.slot===slot)??l[0]}
+ /** 이 자리와 칸이 겹치는 물건 모두 */
+ on(slot:string){return this.owned.filter(o=>clash(o.slot,slot))}
  fits(id:string,slot:string){const w=thing(id),s=slots.find(s=>s.id===slot);return !!w&&!!s&&(!s.wall||!!w.wall)&&(!w.hang||!!s.hang)&&(!w.leafy||!s.under)&&(!w.long||!s.tight)&&(w.size??SMALL)<=s.room}
+ /** 이 물건을 놓으라고 권할 자리인지. 작은 물건에는 한 칸을, 큰 물건에는 여러 칸을 권한다. 예전에 놓은 곳은 권하지 않는 자리여도 그대로 둔다 */
+ suits(id:string,s:Slot){return (!s.only||s.only===id)&&(!s.cover||s.cover.length>1===(thing(id)?.size??SMALL)>SMALL)}
  /** 산다. 코인이 모자라거나 이미 있으면 false */
  buy(id:string,now:number){
   const w=wares.find(w=>w.id===id);if(!w||this.has(id)||this.balance<w.price)return false;
@@ -323,15 +336,16 @@ export class Book{
   if(!this.buy(id,now))return false;
   const free=to.find(s=>this.fits(id,s)&&!this.at(s));if(free)this.put(id,free,now);return true
  }
- /** 자리에 놓는다. 다른 물건이 있으면 서로 자리를 바꾸고, 바꿀 수 없으면 그 물건은 넣어 둔다. null 이면 넣어 둔다 */
+ /** 자리에 놓는다. 다른 물건이 하나 있으면 서로 자리를 바꾸고, 바꿀 수 없거나 겹치는 물건이 여럿이면 그 물건들은 넣어 둔다. null 이면 넣어 둔다 */
  put(id:string,slot:string|null,now=Date.now()){
   const seen=this.owned,o=seen.find(o=>o.id===id);if(!o||slot!==null&&!this.fits(id,slot))return false;
-  const when=Math.min(8.64e15,Math.max(now,...seen.map(o=>o.when+1))),other=slot===null?undefined:seen.find(q=>q.slot===slot&&q!==o),back=other&&o.slot&&this.fits(other.id,o.slot)?o.slot:null;
+  const when=Math.min(8.64e15,Math.max(now,...seen.map(o=>o.when+1))),others=slot===null?[]:seen.filter(q=>q!==o&&clash(q.slot,slot)),from=slots.find(s=>s.id===o.slot),
+   back=others.length===1&&from&&this.fits(others[0].id,from.id)&&(from.id===thing(others[0].id)!.home||this.suits(others[0].id,from))&&!clash(from.id,slot)?from.id:null;
   for(const q of this.things){
-   if(q.id===id||q.id===other?.id){q.slot=q.id===id?slot:back;q.when=when;if(q.slot)delete q.out;else q.out=-1-when}
+   if(q.id===id||others.some(p=>p.id===q.id)){q.slot=q.id===id?slot:back;q.when=when;if(q.slot)delete q.out;else q.out=-1-when}
    // 떠난 자리나 새 자리를 두고 다투다 밀려 있던 물건은 상자에 있던 것으로 적어, 자리가 비었다고 저절로 나오지 않게 한다.
    // 옮긴 때는 그 자리를 차지한 물건의 바로 뒤로 해서, 다른 창에서 그 뒤에 옮긴 것을 되돌리지 않는다
-   else{const held=q.slot&&(q.slot===o.slot?o:q.slot===other?.slot?other:undefined);if(held){q.out=hand(q);q.slot=null;q.when=Math.min(8.64e15,held.when+1)}}
+   else{const held=q.slot&&[o,...others].find(p=>clash(p.slot,q.slot));if(held){q.out=hand(q);q.slot=null;q.when=Math.min(8.64e15,held.when+1)}}
   }
   return true;
  }

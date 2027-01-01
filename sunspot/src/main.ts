@@ -6,7 +6,7 @@ import {Voice} from './voice';
 import {unpack} from './clips';
 import type {Ears} from './cat/noises';
 import {Timer} from './timer';
-import {BONUS,Book,LEAST,olds,slots,thing,wares} from './book';
+import {BONUS,Book,LEAST,clash,olds,slots,thing,wares} from './book';
 import {BOOK,Store} from './store';
 import {address,arrive,Cloud,depart,shelf,WHO,who} from './cloud';
 import {comer,Crowd,HALL,type Near} from './crowd';
@@ -337,7 +337,7 @@ function diary(){
  if(!panel.open){panel.showModal();o.scrollTop=0}
 }
 /** 이 물건을 놓을 수 있고 지금 화면에서 보이는 자리. 지금 놓인 자리와 원래 자리는 보이지 않아도 넣는다 */
-const open=(id:string,seen=view?.seen()??[])=>slots.filter(s=>store.book.fits(id,s.id)&&(seen.includes(s.id)||store.book.has(id)?.slot===s.id||thing(id)!.home===s.id));
+const open=(id:string,seen=view?.seen()??[])=>slots.filter(s=>store.book.fits(id,s.id)&&(seen.includes(s.id)&&store.book.suits(id,s)||store.book.has(id)?.slot===s.id||thing(id)!.home===s.id));
 /** 자리 목록을 그린 때에 물건마다 놓여 있던 자리와, 화면을 누르기 시작한 때의 것 */
 let drew:Record<string,string|null>={},grasp=drew;
 /** 자리를 고르거나 목록을 여닫은 횟수. 그 뒤에 늘었으면 앞의 안내는 띄우지 않는다 */
@@ -350,13 +350,13 @@ function place(id:string){
  const was=placing;if(id!==placing)picks++;placing=id;drew=store.book.seats;document.body.classList.toggle('placing',!!id);q('#placing').hidden=!id;
  // 짚고 있던 단추는 앞의 화면과 함께 사라졌다
  if(!id){view?.offer(null);if(was)q('#shop').focus({preventScroll:true});return}
- const at=store.book.has(id)?.slot??'',list=open(id,slots.map(s=>s.id)),o=q('#spots');
+ const at=store.book.has(id)?.slot??'',list=open(id,view?.reach()),o=q('#spots');
  q('#where').textContent=thing(id)!.name+', 어디에 둘까요?';o.replaceChildren();
  for(const s of list){
   // 그 자리의 물건이나 이 물건의 자리가 바뀌면 눌렀을 때 하는 일도 달라지므로, 하는 일(key)에 함께 적는다
-  const other=store.book.at(s.id),mine=s.id===at,b=add(o,'button','',other&&!mine?'taken':'');b.dataset.key=[s.id,other?.id??'',at].join('/');b.dataset.id=s.id;b.setAttribute('aria-pressed',String(mine));
+  const other=store.book.at(s.id),mine=s.id===at,full=other?.slot===s.id&&!mine,b=add(o,'button','',full?'taken':mine?'':other&&other.id!==id?'cell over':'cell');b.dataset.key=[s.id,other?.id??'',at].join('/');b.dataset.id=s.id;b.setAttribute('aria-pressed',String(mine));
   b.setAttribute('aria-label',s.name+(mine?', 지금 자리':other?', '+thing(other.id)!.name+' 있음':', 빈자리'));
-  add(b,'i').innerHTML=icon(mine?'check':other?'swap':'plus');add(b,'span',s.name);b.onclick=()=>choose(s.id)
+  add(b,'i').innerHTML=mine||full?icon(mine?'check':'swap'):'';add(b,'span',s.name);b.onclick=()=>choose(s.id)
  }
  pin();view?.offer(list.map(s=>s.id),at,was===id);if(!was)q('#placed').focus({preventScroll:true})
 }
@@ -367,11 +367,11 @@ function stowed(id:string,s=thing(id)!.name+', 서랍에 넣어 두었어요'){c
 function choose(slot:string,seen=drew){
  if(!placing)return;const pick=++picks;
  // 목록을 그린 뒤로 다른 창에서 옮겼으면 놓지 않는다. 보지 못한 물건을 말없이 치우게 되기 때문이다
- const was=Object.keys(seen).find(id=>seen[id]===slot),on=q('#spots').contains(document.activeElement),done=note(b=>b.move(placing,slot,seen));refresh();
+ const was=Object.keys(seen).filter(id=>id!==placing&&clash(seen[id],slot)),on=q('#spots').contains(document.activeElement),done=note(b=>b.move(placing,slot,seen));refresh();
  if(!done){toast('그사이 다른 창에서 자리가 바뀌었어요. 다시 골라 주세요',false,()=>pick===picks);return}
  // 내가 고른 것이면 고른 자리를 그대로 짚는다. 다시 그리는 사이 다른 창에서 그 자리를 차지했으면 again 이 옮긴 곳에 둔다
  if(on&&store.book.at(slot)?.id===placing)[...q('#spots').querySelectorAll('button')].find(b=>b.dataset.key!.startsWith(slot+'/'))?.focus();
- if(was&&was!==placing)stowed(was)
+ const gone=was.filter(id=>store.book.has(id)?.slot===null);if(gone.length)stowed(gone[0],gone.map(id=>thing(id)!.name).join(', ')+', 서랍에 넣어 두었어요')
 }
 q('#shop').onclick=()=>{if(placing)place('');if(drawn)leave();else if(view?.drawer)enter();else shop()};
 /** 누르기 시작한 단추와 그때 그 단추가 하던 일(data-key 와 누를 수 있었는지). 누르는 사이 집중이 끝나거나 다른 창에서 물건을 옮겨 하는 일이 바뀌었으면, 보고 누른 것이 아니므로 떼어도 아무 일도 하지 않는다. 마우스로 누르는 동안 글쇠를 눌러도 섞이지 않게 따로 기억한다 */

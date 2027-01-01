@@ -7,7 +7,7 @@ const code=(await build.generate({format:'esm'})).output[0].code;
 await build.close();
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const {outing,seeded,Timer,Book,wares,olds,slots,SPOTS,Things,BOARD,cords,three,BONUS,LEAST}=await import('data:text/javascript;base64,'+Buffer.from(code+'\n//# sourceURL=shop-simulation.js').toString('base64'));
+const {outing,seeded,Timer,Book,wares,olds,slots,clash,SPOTS,Things,BOARD,cords,three,BONUS,LEAST}=await import('data:text/javascript;base64,'+Buffer.from(code+'\n//# sourceURL=shop-simulation.js').toString('base64'));
 const MIN=60000,noon=new Date(2026,11,15,12,0).getTime();
 /** n 코인이 든 장부 */
 const rich=n=>{const b=new Book();b.add(1,(n-BONUS)*MIN,n-BONUS,noon);assert.equal(b.coins,n);return b};
@@ -85,15 +85,15 @@ test('놓을 자리는 서로, 방석, 호두가 드나드는 길과 겹치지 �
  const on=Object.entries(SPOTS).filter(([,s])=>!s.wall&&!s.hang),room=k=>slots.find(s=>s.id===k).room;
  assert.deepEqual(Object.keys(SPOTS).filter(k=>SPOTS[k].hang),slots.filter(s=>s.hang).map(s=>s.id));
  for(const [a,p] of on){
-  for(const [b,q] of on)if(a<b)assert.ok(Math.hypot(p.at[0]-q.at[0],p.at[2]-q.at[2])>=room(a)+room(b)-1e-9,a+' '+b);
+  for(const [b,q] of on)if(a<b&&!clash(a,b))assert.ok(Math.hypot(p.at[0]-q.at[0],p.at[2]-q.at[2])>=room(a)+room(b)-1e-9,a+' '+b);
   const [x,,z]=p.at;
   for(const [x0,x1] of [[-.49,.23],[.24,.78]])assert.ok(Math.hypot(Math.max(x0-x,0,x-x1),Math.max(-.28-z,0,z-.27))>=room(a)-.003,a);
  }
 });
 test('돌아다니다가 나가고 들어오는 호두가 놓인 물건을 밟지 않고, 덮은 노트는 방석에 걸치지 않는다',()=>{
- const T=three,trace=[1,3,4,12,14,19,22,29,43].flatMap(seed=>outing(seed,4)),path=['tea','specs','note','leaf','left','mid'],least=(list,f)=>list.reduce((n,t)=>Math.min(n,f(t)),9);
+ const T=three,trace=[1,3,4,12,14,19,22,29,43].flatMap(seed=>outing(seed,4)),path=slots.filter(s=>s.cover&&!['right','vase','bloom'].includes(s.id)).map(s=>s.id),least=(list,f)=>list.reduce((n,t)=>Math.min(n,f(t)),9);
  // 덮은 노트는 책 옆에는 놓을 수 없다. 책과 벽, 꽃병 자리 사이가 노트보다 좁다
- assert.deepEqual(slots.filter(s=>new Book().fits('note',s.id)).map(s=>s.id),['tea','specs','note']);
+ assert.deepEqual(slots.filter(s=>new Book().fits('note',s.id)).map(s=>s.id),slots.filter(s=>s.cover?.length>3).map(s=>s.id));
  // 방석 뒤 오른쪽 자리에는 이음매에서 제자리로 돌 때 드물게 엉덩이가 스친다. 물건을 옮길 수 있기 전부터 있던 걸음이라 여기서 따지지 않는다
  for(const k of path){const {at}=SPOTS[k];const r=slots.find(s=>s.id===k).room,near=least(trace,([x,z,q])=>Math.hypot(x-at[0],z-at[2])-q);assert.ok(near>r,k+' '+near)}
  const flat=()=>[0,1,2,3,4,5].map(()=>new T.Vector3(1,1,1)),scene=new T.Scene(),past=globalThis.document;globalThis.document={createElement:()=>({getContext:()=>new Proxy({},{get:(_,k)=>/^create\w+Gradient$/.test(k)?()=>({addColorStop(){}}):()=>{},set:()=>true})})};

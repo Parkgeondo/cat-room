@@ -499,7 +499,8 @@ export function refresh(room:T.Object3D,env:T.Texture,cushions=makeCushions()){
  const home=(kind:string)=>room.getObjectByName(kind)??parts.find(p=>p.kind===kind)!.mesh.parent!;
  // 옮길 수 있는 물건은 저마다 한 묶음으로 모은다. home 은 things.ts의 SPOTS 이름
  const olds:Record<string,Old>={};
- for(const [id,at] of [['cup','tea'],['glasses','specs'],['note','note'],['vase','bloom'],['pilea','pot'],['fern','hang']]){const group=new T.Group();group.name='thing:'+id;room.add(group);olds[id]={group,home:at,shade:SHADE[id]}}
+ // 격자에 맞추어 자리를 옮긴 것은 모형에서 놓여 있는 곳(from)을 따로 적는다
+ for(const [id,at,from] of [['cup','tea',[-.598,0,.138]],['glasses','specs',[-.365,0,.430]],['note','note',[.045,0,.475]],['vase','bloom',[.335,0,-.40]],['pilea','pot'],['fern','hang']] as [string,string,[number,number,number]?][]){const group=new T.Group();group.name='thing:'+id;room.add(group);olds[id]={group,home:at,from,shade:SHADE[id]}}
  const under=(id:string,kind:string)=>{const {group}=olds[id];let o=group.children.find(c=>c.name===kind);if(!o){o=new T.Group();o.name=kind;group.add(o)}return o};
  const place=(kind:string,g:T.BufferGeometry,short:string,color:T.Color,map?:T.Texture|null,id?:string)=>{const m=new T.MeshStandardMaterial({color,map:map??null});m.name='Atelier_'+short;const o=new T.Mesh(g,m);(id?under(id,kind):home(kind)).add(o);return o};
  /** 방에 붙어 있던 조각을 물건의 묶음으로 옮긴다 */
