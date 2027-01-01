@@ -8,9 +8,9 @@ export {RATE,loop,unpack} from './clips';
 type Dice=()=>number;
 const {min,max,floor}=Math;
 
-export type Sound='meow'|'trill'|'yawn'|'lick'|'smack'|'wipe'|'grab'|'kick'|'flop'|'settle'|'slide'|'shut'|'wood'|'cloth';
+export type Sound='meow'|'trill'|'yawn'|'lick'|'smack'|'wipe'|'grab'|'kick'|'flop'|'settle'|'slide'|'shut'|'wood'|'cloth'|'bell';
 /** 소리마다의 크기. 창가 소리에 얹히되 집중을 깨지 않을 만큼 */
-export const LOUD:Record<Sound|'purr',number>={purr:.80,meow:.30,trill:.24,yawn:.26,lick:.17,smack:.22,wipe:.24,grab:.44,kick:.42,flop:.40,settle:.22,slide:.26,shut:.30,wood:.10,cloth:.085};
+export const LOUD:Record<Sound|'purr',number>={purr:.80,meow:.30,trill:.24,yawn:.26,lick:.17,smack:.22,wipe:.24,grab:.44,kick:.42,flop:.40,settle:.22,slide:.26,shut:.30,wood:.10,cloth:.085,bell:.24};
 
 /** 호두의 소리를 튼다. 소리를 처음 켤 때 만든다 */
 export class Voice{

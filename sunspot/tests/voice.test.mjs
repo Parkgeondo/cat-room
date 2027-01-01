@@ -19,7 +19,7 @@ test('골골송은 되풀이해도 이은 자리가 튀거나 꺼지지 않는�
 test('고양이 소리 파일이 이름마다 다 있고, 군더더기 없이 작다',()=>{
  const files=Object.entries(JSON.parse(readFileSync('studio/miniature/cat.json','utf8'))).flatMap(([n,l])=>l.map((t,i)=>[n,i,Buffer.from(t,'base64')])),count={};let size=0;
  for(const [n,i,b] of files){size+=b.length;assert.ok(b[0]===0xff&&(b[1]&0xe0)===0xe0,n+i+'에 소리 말고 다른 것이 붙어 있다');count[n]=(count[n]??0)+1}
- assert.deepEqual(count,{lick:4,meow:3,purr:1,trill:2,yawn:2,cloth:4,settle:2,flop:2,grab:2,kick:4,smack:2,wipe:2,slide:1,shut:1,박새:2,참새:2,오목눈이:2,wind:1,rain:1,fire:1,wood:4,focus:1,break:1});assert.ok(size<610*1024,size);
+ assert.deepEqual(count,{lick:4,meow:3,purr:1,trill:2,yawn:2,cloth:4,settle:2,flop:2,grab:2,kick:4,smack:2,wipe:2,slide:1,shut:1,박새:2,참새:2,오목눈이:2,wind:1,rain:1,fire:1,wood:4,focus:1,break:1,bell:4});assert.ok(size<650*1024,size);
  for(const n of Object.keys(count))assert.ok(app.LOUD[n]>0||['박새','참새','오목눈이','wind','rain','fire','focus','break'].includes(n),n)
 });
 const names=r=>r.out.map(o=>o.name);
