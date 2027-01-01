@@ -18,23 +18,25 @@ import {dial} from './dial';
 import {BUILDS,COATS,lookKey,parse,write,type Look} from './cat/looks';
 const q=(sel:string)=>document.querySelector<HTMLElement>(sel)!;
 const paths:Record<string,string>={
- camera:'M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11H2V8Q2 7 3 7M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+ camera:'M14.5 4h-5l-2 3H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2.5zM15 13a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
  close:'M6 6l12 12M18 6 6 18',expand:'M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6',
  mute:'M10 4 5 9H2v6h3l5 5zM16 9l6 6M16 15l6-6',
  music:'M10 4 5 9H2v6h3l5 5zM15 8q4 4 0 8M18 4q8 8 0 16',
- down:'M5 9l7 7 7-7',plus:'M12 5v14M5 12h14',swap:'M4 8h15l-4-4M20 16H5l4 4',check:'M5 12.5l4.5 4.5L19 7.5',
+ down:'M6 9l6 6 6-6',plus:'M12 5v14M5 12h14',swap:'M4 8h15l-4-4M20 16H5l4 4',check:'M5 12.5l4.5 4.5L19 7.5',
  cat:'M3 11 3 4l5 3q4-1 8 0l5-3v7q3 10-9 10T3 11M8 12v1M16 12v1M11 16h2',
  near:'M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M7 12V8l3 2h4l3-2v4q0 5-5 5t-5-5',
- dress:'M12 20.5q-4.6 0-4.6-3 0-2 2-3.6 1.3-1.4 2.6-1.4t2.6 1.4q2 1.6 2 3.6 0 3-4.6 3M4.2 11.4a1.7 2.2 0 1 0 3.4 0 1.7 2.2 0 1 0-3.4 0M8.1 6.6a1.7 2.3 0 1 0 3.4 0 1.7 2.3 0 1 0-3.4 0M12.8 6.6a1.7 2.3 0 1 0 3.4 0 1.7 2.3 0 1 0-3.4 0M16.6 11.4a1.7 2.2 0 1 0 3.4 0 1.7 2.2 0 1 0-3.4 0',
+ dress:'M12 11.5c-2.6 0-5 3.2-5 5.7C7 19.1 8.4 20 9.9 20c.9 0 1.3-.3 2.1-.3s1.2.3 2.1.3c1.5 0 2.9-.9 2.9-2.8 0-2.5-2.4-5.7-5-5.7z',
  play:'M6 4v16l13-8z',pause:'M6 5h3v14H6zM15 5h3v14h-3z',
  spark:'M10 4q0 9-8 9 8 0 8 9 0-9 8-9-8 0-8-9M18 2v6M15 5h6',
  home:'M3 11l9-8 9 8M5 10v11h14V10',
- coin:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8.5 14.5v-5l2 1.4h3l2-1.4v5q-3.5 2.6-7 0',
- chart:'M5 20v-7M12 20V5M19 20v-10',prev:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',
+ coin:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8.5 9v4a3.5 3.5 0 0 0 7 0V9l-2.2 1.6h-2.6z',
+ chart:'M5 20v-6M12 20V4M19 20V10',prev:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',
  back:'M3 11a9 9 0 1 1 1 6M3 4v7h7',
  cloud:'M7 19a5 5 0 0 1-.6-10 6 6 0 0 1 11.5 1.3A4.4 4.4 0 0 1 17.5 19z'
 };
-function icon(id:string){return '<svg viewBox="0 0 24 24" fill="'+(['play','pause'].includes(id)?'currentColor':'none')+'" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><path d="'+paths[id]+'"/></svg>'}
+/** 작아서 속을 비우면 뭉치는 곳은 선 대신 채운다 */
+const solid:Record<string,string>={dress:[[4,11],[9,5.2],[15,5.2],[20,11]].map(([x,y])=>`M${x-1.75} ${y}a1.75 2.2 0 1 0 3.5 0 1.75 2.2 0 1 0-3.5 0`).join('')};
+function icon(id:string){return '<svg viewBox="0 0 24 24" fill="'+(['play','pause'].includes(id)?'currentColor':'none')+'" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true"><path d="'+paths[id]+'"/>'+(solid[id]?'<path fill="currentColor" stroke="none" d="'+solid[id]+'"/>':'')+'</svg>'}
 document.querySelectorAll<HTMLElement>('[data-i]').forEach(i=>i.innerHTML=icon(i.dataset.i!));
 const timer=new Timer(),modes=['둘이서만','친구 맞이','놀러 보내기'];
 /** 친구 맞이와 놀러 보내기, 20초 체험을 화면에 내놓을지. 지금은 숨겨 두고, 예전에 골라 둔 방문도 그동안은 보이지 않는다 */
@@ -317,7 +319,7 @@ function diary(){
  add(o,'p',all.full+'번 마침 · 모두 '+spell(all.min),'all');
  const chart=add(o,'div','','chart');chart.setAttribute('role','group');chart.setAttribute('aria-label','요일마다 함께한 시간');
  for(const d of days){
-  const b=add(chart,'button','','day'),t=add(b,'span','','tube');b.dataset.key=String(d.at);
+  const b=add(chart,'button','','day'),t=add(b,'span','','tube');b.dataset.key=String(d.at);if(d.at===dawn(now))b.classList.add('now');
   add(t,'em',spell(d.min));add(t,'i').style.height=d.min?Math.max(4,d.min/most*100)+'%':'0';add(b,'small',d.at===dawn(now)?'오늘':short(d.at));
   b.setAttribute('aria-pressed',String(d.at===chosen));if(d.at===chosen)b.dataset.safe='';b.setAttribute('aria-label',date(d.at)+' '+short(d.at)+'요일, '+(d.min?spell(d.min):'기록 없음'));
   b.onclick=()=>{hold(o,()=>{chosen=d.at;diary()})};
@@ -505,7 +507,7 @@ function tell(id:string){
 /** 창가 소리와 호두의 소리. on 은 단추로 켠 뒤, muted 는 단추로 끈 뒤다. 둘 다 아니면 쓰다듬을 때 나는 소리만 난다 */
 const quiet=new Flag('sunspot:quiet:v1',()=>localStorage),loudKey='sunspot:loud:v1';
 let audio:AudioContext|undefined,master:GainNode|undefined,yard:Outside|undefined,voice:Voice|undefined,on=false,muted=quiet.on,level=60;
-/** 고를 수 있는 배경음. 단추에 쓰는 이름과 으뜸 단추에 쓰는 이름 */
+/** 고를 수 있는 배경음. 단추에 쓰는 이름과 가장 중요한 단추에 쓰는 이름 */
 const BEDS:[Bed,string,string][]=[['wind','바람과 새','바람과 새 소리'],['rain','빗소리','빗소리'],['fire','난로 소리','난로 소리']],bedKey='sunspot:bed:v1';
 let bed:Bed='wind';
 /** 저장해 둔 배경음을 따른다 */

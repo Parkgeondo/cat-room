@@ -1,5 +1,5 @@
 // 일레븐랩스에서 받은 효과음 후보를 재고, 지금 쓰는 소리와 나란히 들어 볼 수 있는 페이지를 만든다. 앱은 고치지 않는다.
-// sunspot 폴더에서: node ../.claude/skills/hodu-make/listen.mjs <후보 폴더> <결과 폴더> <넘지 않을 길이(초)> <넘지 않을 크기>
+// sunspot 폴더에서: node ../.claude/skills/ui-make/listen.mjs <후보 폴더> <결과 폴더> <넘지 않을 길이(초)> <넘지 않을 크기>
 // 후보의 앞뒤 빈 곳은 잘라 내고, 가장 큰 곳을 <크기>에 맞춘다. ffmpeg 가 있어야 한다.
 import {mkdirSync,readdirSync,writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
