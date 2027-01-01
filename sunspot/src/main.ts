@@ -32,6 +32,7 @@ const paths:Record<string,string>={
  coin:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8.5 9v4a3.5 3.5 0 0 0 7 0V9l-2.2 1.6h-2.6z',
  chart:'M5 20v-6M12 20V4M19 20V10',prev:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',
  back:'M3 11a9 9 0 1 1 1 6M3 4v7h7',
+ help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9.3 9a2.7 2.7 0 1 1 3.8 2.47Q12 11.9 12 13M12 17.1h.01',
  cloud:'M7 19a5 5 0 0 1-.6-10 6 6 0 0 1 11.5 1.3A4.4 4.4 0 0 1 17.5 19z'
 };
 /** 작아서 속을 비우면 뭉치는 곳은 선 대신 채운다 */
@@ -307,18 +308,15 @@ function diary(){
  if(!days.some(d=>d.at===chosen))chosen=(days.filter(d=>d.min).pop()??days[6]).at;
  q('h2').textContent='함께한 기록';o.replaceChildren();
  const keep=()=>{if(!server)return;const b=add(o,'button','','me'),d=add(b,'span',me?me.name:'기록을 계정에 보관하기');b.dataset.key='me';b.prepend(Object.assign(document.createElement('i'),{innerHTML:icon('cloud')}));add(d,'small',me?mood():'카카오로 로그인하면 기기를 바꿔도 이어 써요');b.onclick=()=>{account();o.scrollTop=0}};
- // 안내는 방을 움직여 보이므로 집중하거나 쉬는 동안에는 다시 열지 않는다
- const again=()=>{if(timer.phase!=='ready')return;const b=add(o,'button','이용 안내 다시 보기','plain');b.dataset.key='guide';b.onclick=()=>{if(timer.phase==='ready')guide()}};
  // 기록이 없으면 빈 그래프 대신 할 일 하나만 보인다
  if(!all.min){
   const d=add(o,'div','','none');add(d,'b','아직 기록이 없어요');add(d,'p','첫 집중을 마치면 여기에 쌓여요');
   if(timer.phase==='ready'){const was=store.look,b=add(o,'button','집중 시작하기','main');b.dataset.key='start';b.onclick=()=>{panel.close();turn(now=>{if(timer.phase==='ready')timer.start('focus',now)},was)}}
-  keep();again();if(!panel.open){panel.showModal();o.scrollTop=0}return
+  keep();if(!panel.open){panel.showModal();o.scrollTop=0}return
  }
  const nav=add(o,'div','','weeks'),flick=(key:string,label:string,by:number,off:boolean)=>{const b=add(nav,'button');b.innerHTML=icon(key);b.dataset.key=key;b.setAttribute('aria-label',label);b.disabled=off;b.onclick=()=>{hold(o,()=>{back+=by;chosen=0;diary()},()=>o.querySelector<HTMLButtonElement>('.weeks>button:not(:disabled)'))};return b};
  flick('prev','앞의 7일',1,first(log,now)>=days[0].at);
  const mid=add(nav,'div');add(mid,'span',back?date(days[0].at)+' ~ '+date(days[6].at):'최근 7일');add(mid,'b',spell(total));nav.append(flick('next','다음 7일',-1,!back));
- add(o,'p',all.full+'번 마침 · 모두 '+spell(all.min),'all');
  const chart=add(o,'div','','chart');chart.setAttribute('role','group');chart.setAttribute('aria-label','요일마다 함께한 시간');
  for(const d of days){
   const b=add(chart,'button','','day'),t=add(b,'span','','tube');b.dataset.key=String(d.at);if(d.at===dawn(now))b.classList.add('now');
@@ -335,7 +333,7 @@ function diary(){
    add(r,'span',old?'예전 판에서 이어받은 기록':new Date(f.end).toLocaleTimeString('ko',{hour:'numeric',minute:'2-digit'})+'에 '+(f.min<f.goal?'멈춤':'마침'));add(r,'em','코인 '+f.coins+'개');
   }
  }
- keep();again();
+ keep();
  if(!panel.open){panel.showModal();o.scrollTop=0}
 }
 /** 이 물건을 놓을 수 있고 지금 화면에서 보이는 자리. 지금 놓인 자리와 원래 자리는 보이지 않아도 넣는다 */
@@ -741,9 +739,13 @@ function guide(n=0){
  if(what==='shop')view?.drawer?.show(outside()).catch(e=>console.error(e))
 }
 panel.addEventListener('close',()=>{
- if(!document.body.dataset.guide)return;clearInterval(strokes);strokes=0;delete document.body.dataset.guide;panel.classList.remove('guide');panel.removeAttribute('aria-describedby');view?.drawer?.shut();guided.set(true);q('#go').focus({preventScroll:true})
+ if(!document.body.dataset.guide)return;clearInterval(strokes);strokes=0;delete document.body.dataset.guide;panel.classList.remove('guide');panel.removeAttribute('aria-describedby');view?.drawer?.shut();guided.set(true);q(reopened?'#info':'#go').focus({preventScroll:true});reopened=false
 });
-/** 기록이 없는 사람이 처음 열었을 때만 안내한다 */
+/** 오른쪽 위 단추로 다시 연 안내인지. 닫으면 그 단추로 돌아간다 */
+let reopened=false;
+// 안내는 방을 움직여 보이므로 집중하거나 쉬는 동안에는 열지 않는다
+q('#info').onclick=()=>{if(panel.open||drawn||placing||dressing)return;if(timer.phase!=='ready'){toast('집중을 마친 뒤에 볼 수 있어요');return}reopened=true;guide()};
+/** 기록이 없는 사람이 처음 열었을 때만 저절로 안내한다 */
 async function welcome(){
  const busy=()=>guided.heed()||!!me||store.book.log.length>0||timer.phase!=='ready'||panel.open||drawn||!!placing||dressing;if(busy())return;
  while(getComputedStyle(q('#loading')).visibility!=='hidden')await new Promise(r=>setTimeout(r,100));

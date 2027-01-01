@@ -24,7 +24,7 @@ const SCREENS={
  '안내 1':{seed:()=>({'sunspot:guide:v1':'0'}),go:[()=>new Promise(r=>setTimeout(r,2600))],at:'body[data-guide=pet] .line'},
  '안내 2':{seed:()=>({'sunspot:guide:v1':'0'}),go:[['#options .main',900]],at:'body[data-guide=focus] .line'},
  '안내 3':{seed:()=>({'sunspot:guide:v1':'0'}),go:[['#options .main',900],['#options .main',4000]],at:'body[data-guide=shop] .line',back:[['#options .main',3000]]},
- '안내 다시 보기':{seed:()=>({}),go:[['#today',500],['#options [data-key=guide]',2600]],at:'body[data-guide=pet] .line',back:[['#options .skip',900]]},
+ '안내 다시 보기':{seed:()=>({}),go:[['#info',2600]],at:'body[data-guide=pet] .line',back:[['#options .skip',900]]},
  꾸미기:{go:[['#dress',2500]],at:'#dressing',back:[['#dressed',2200]]},
  // 알림은 기기의 허락이 있어야 뜨므로 글만 넣어 띄운다
  '알림 창':{go:[['#choose',500],()=>{const n=document.querySelector('#notice');n.querySelector('h2').textContent='알림을 켰어요';n.querySelector('p').textContent='방금 시험 삼아 하나 띄웠어요. 보이지 않으면 기기의 알림 설정이나 방해 금지를 살펴봐 주세요';n.showModal()}],at:'#notice',back:[['#noticed',400],['#close',500]]},
@@ -123,11 +123,12 @@ function measure(){
   if(!back||e.closest(':disabled')||!e.closest('dialog,button'))continue;const c=getComputedStyle(e),f=rgb(c.color);if(f.length===4&&f[3]<1)continue;
   const [a,b]=[lum(f),lum(back)].sort((x,y)=>y-x),k=(a+.05)/(b+.05),big=parseFloat(c.fontSize)>=24||parseFloat(c.fontSize)>=18.66&&+c.fontWeight>=700;if(k<(big?3:4.5))add('중간','글자가 흐림 '+k.toFixed(1)+':1',name(e))
  }
- // 한 판 안에서 글이 시작하는 곳이 조금씩(2~20px) 다르면 어긋나 보인다. 가운데로 맞춘 글과 옆으로 늘어놓은 것은 뺀다
+ // 칸 밖의 글이 시작하는 곳이 조금씩(2~20px) 다르면 어긋나 보인다. 가운데로 맞춘 글과 옆으로 늘어놓은 것은 뺀다. 칸의 끝은 글보다 2px 밖이어야 한다
  if(top){
-  const starts=words.flatMap(e=>{const n=[...e.childNodes].find(n=>n.nodeType===3&&n.data.trim()),t=document.createRange(),c=getComputedStyle(e);if(/center|right|end/.test(c.textAlign)&&!/flex/.test(c.display)||/flex/.test(c.display)&&(c.flexDirection.startsWith('column')?c.alignItems:c.justifyContent)==='center')return [];t.selectNodeContents(n);return [{e,x:t.getBoundingClientRect().left}]});
+  const starts=words.filter(e=>!e.closest('button,.who')).flatMap(e=>{const n=[...e.childNodes].find(n=>n.nodeType===3&&n.data.trim()),t=document.createRange(),c=getComputedStyle(e);if(/center|right|end/.test(c.textAlign)&&!/flex/.test(c.display)||/flex/.test(c.display)&&(c.flexDirection.startsWith('column')?c.alignItems:c.justifyContent)==='center')return [];t.selectNodeContents(n);return [{e,x:t.getBoundingClientRect().left}]});
   const first=Math.min(...starts.map(s=>s.x)),off=starts.filter(s=>s.x-first>=2&&s.x-first<=20).sort((a,b)=>b.x-a.x)[0];
   if(off)add('낮음','글 시작선이 어긋남 '+Math.round(off.x-first)+'px',name(starts.find(s=>s.x===first).e)+' ↔ '+name(off.e));
+  const edge=touch.find(e=>e.tagName==='BUTTON'&&e.parentElement?.id==='options'),gap=edge&&first-edge.getBoundingClientRect().left;if(edge&&isFinite(first)&&Math.abs(gap-2)>1&&Math.abs(gap)<=20)add('낮음','글이 칸 끝에서 2px 안이 아님 '+Math.round(gap)+'px',name(edge));
  }
  const o=document.querySelector('#options');return {found,scroll:top&&o?.closest('dialog')===top&&o.scrollHeight>o.clientHeight+1?o.scrollHeight-o.clientHeight:0}
 }
