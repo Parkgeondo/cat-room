@@ -107,7 +107,7 @@ close-up, natural real recording, dry quiet room, no music, no background noise
 
 | 이름 | 소리 | 길이 | 벌 | 앞부분 |
 |---|---|---|---|---|
-| `bell` | 고양이가 들어올 때의 문 종 | 2초 | 4 | 가(놋쇠 종): A small brass shop door bell jingling once as a door gently opens, two or three light bright dings, soft and warm, natural fade<br>나(작은 방울 여러 개): A cluster of small round jingle bells hanging on a wooden door handle, shaken once as the door opens, one short light jingle, soft and delicate, natural fade<br>다(유리 풍경): A small thin glass wind chime hanging by a door, touched lightly once, two or three clear delicate tinkles, airy and soft, natural fade |
+| `bell` | 고양이가 들어올 때의 문 종 | 2초 | 4 | 가(놋쇠 종): A small brass shop door bell jingling once as a door gently opens, two or three light bright dings, soft and warm, natural fade<br>나(작은 방울 여러 개): A cluster of small round jingle bells hanging on a wooden door handle, shaken once as the door opens, one short light jingle, soft and delicate, natural fade<br>다(유리 풍경): A small thin glass wind chime hanging by a door, touched lightly once, two or three clear delicate tinkles, airy and soft, natural fade<br>라(카페 문 종): A cozy cafe door opening gently, the little bell hanging on it swings and rings twice, ding-a-ling, ding-a-ling, cheerful but quiet, natural fade<br>마(낮고 둥근 놋쇠 종): A single old brass hand bell on a wooden door, low mellow round tone, rung softly two times, warm and gentle, not sharp, not shrill, natural fade<br>바(고양이 목 방울): A tiny round bell on a cat's collar jingling as the cat trots in, three or four small light jingles, cute and soft, no meowing, natural fade |
 
 2027-01-01에 배경음 둘을 같은 설정으로 만들었다. 한 번에 200크레딧이 들었다. 후보가 넷씩 나왔고, 하나씩 골랐다. 귀에 들리는 크기를 `wind`에 맞춰 담는다. 배경음을 바꿔도 크기가 달라지지 않게 하려는 것이다.
 
@@ -144,7 +144,8 @@ close-up, natural real recording, dry quiet room, no music, no background noise
 | 2026-12-31 | 나무 딛기 `wood` | 가 1·3·4번, 나 3번 | 가 2번, 나 1·2·4번 |
 | 2026-12-31 | 집중 끝 알림 `focus` | 가(칼림바) 1번, 세 음으로 이음 | 가 2·3·4번, 나 모두 |
 | 2026-12-31 | 쉬는 시간 끝 알림 `break` | 나(마림바) 4번, 두 음으로 이음 | 가 모두, 나 1·2·3번 |
-| 2027-01-01 | 고양이가 들어올 때의 문 종 `bell` | 가(놋쇠 종) 1·2·3·4번. 번호는 따로 고르지 않아 네 개를 번갈아 낸다 | 나·다 모두 |
+| 2027-01-01 | 고양이가 들어올 때의 문 종 `bell` | 처음에는 가(놋쇠 종) 1·2·3·4번 | 나·다 모두. 가도 써 본 뒤 다시 고르기로 했다 |
+| 2027-01-01 | 고양이가 들어올 때의 문 종 `bell` | 라(카페 문 종) 1·2·3·4번. 번호는 따로 고르지 않아 네 개를 번갈아 낸다 | 가·마·바 모두 |
 | 2027-01-01 | 빗소리 `rain` | 1번 | 2·3·4번 |
 | 2027-01-01 | 난로 소리 `fire` | 1번 | 2·3·4번 |
 
