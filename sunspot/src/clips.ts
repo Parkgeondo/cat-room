@@ -4,7 +4,7 @@
 /** 셈하는 촘촘함(Hz). 파일도 이 촘촘함으로 푼다 */
 export const RATE=32000;
 /** 이어서 되풀이하는 소리 */
-const LOOPED=['purr','wind'];
+const LOOPED=['purr','wind','rain','fire'];
 const kept=new Map<string,AudioBuffer[]>();
 /** 그 이름으로 담아 둔 소리들. 없거나 아직 풀지 못했으면 빈 목록 */
 export const clips=(name:string):AudioBuffer[]=>kept.get(name)??[];

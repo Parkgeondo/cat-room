@@ -19,8 +19,8 @@ test('골골송은 되풀이해도 이은 자리가 튀거나 꺼지지 않는�
 test('고양이 소리 파일이 이름마다 다 있고, 군더더기 없이 작다',()=>{
  const files=Object.entries(JSON.parse(readFileSync('studio/miniature/cat.json','utf8'))).flatMap(([n,l])=>l.map((t,i)=>[n,i,Buffer.from(t,'base64')])),count={};let size=0;
  for(const [n,i,b] of files){size+=b.length;assert.ok(b[0]===0xff&&(b[1]&0xe0)===0xe0,n+i+'에 소리 말고 다른 것이 붙어 있다');count[n]=(count[n]??0)+1}
- assert.deepEqual(count,{lick:4,meow:3,purr:1,trill:2,yawn:2,cloth:4,settle:2,flop:2,grab:2,kick:4,smack:2,wipe:2,slide:1,shut:1,박새:2,참새:2,오목눈이:2,wind:1,wood:4,focus:1,break:1,bell:4});assert.ok(size<500*1024,size);
- for(const n of Object.keys(count))assert.ok(app.LOUD[n]>0||['박새','참새','오목눈이','wind','focus','break'].includes(n),n)
+ assert.deepEqual(count,{lick:4,meow:3,purr:1,trill:2,yawn:2,cloth:4,settle:2,flop:2,grab:2,kick:4,smack:2,wipe:2,slide:1,shut:1,박새:2,참새:2,오목눈이:2,wind:1,rain:1,fire:1,wood:4,focus:1,break:1,bell:4});assert.ok(size<650*1024,size);
+ for(const n of Object.keys(count))assert.ok(app.LOUD[n]>0||['박새','참새','오목눈이','wind','rain','fire','focus','break'].includes(n),n)
 });
 const names=r=>r.out.map(o=>o.name);
 test('하품, 핥기, 드러눕기, 발차기의 소리가 움직임과 같은 때에 한 번씩 난다',()=>{
@@ -110,6 +110,17 @@ test('창가 소리는 파일이 풀리는 대로 켠 동안에만 이어지고,
  const to=node({}),heard=()=>{const seen=new Set(),go=n=>{if(!seen.has(n)){seen.add(n);n.to.forEach(go)}};go(made[0]);return seen.has(to)},o=new app.Outside(ctx,to);
  o.tick();assert.equal(made.length,0);await pack({wind:1});o.tick();o.tick();assert.equal(made.length,1);assert.ok(made[0].loop&&!heard());ctx.state='running';assert.ok(!heard());o.open();o.open();assert.ok(heard());o.shut();assert.ok(!heard());o.shut();o.open();assert.ok(heard());assert.equal(made.length,1)
 });
+test('배경음은 고른 것 하나만 들리고, 바꾸면 앞의 것이 잦아들며, 새는 바람을 골랐을 때만 운다',async()=>{
+ const param=v=>({value:v,goal:null,setTargetAtTime(g){this.goal=g}}),node=o=>Object.assign(o,{to:new Set(),connect(n){this.to.add(n);return n},disconnect(){this.to.clear()}}),made=[];
+ const ctx={state:'running',sampleRate:800,currentTime:0,createBiquadFilter:()=>node({frequency:param(0),Q:param(0)}),createGain:()=>node({gain:param(1)}),createConvolver:()=>node({}),createBuffer:(_,n)=>{const d=new Float32Array(n);return {getChannelData:()=>d}},createBufferSource(){const s=node({loop:false,playbackRate:param(1),start(){},stop(){}});made.push(s);return s}};
+ await pack({wind:1,rain:1,fire:1,박새:1,참새:1,오목눈이:1});
+ const o=new app.Outside(ctx,node({}),'rain'),loops=()=>made.filter(s=>s.loop),door=s=>[...[...s.to][0].to][0].gain,birds=()=>made.filter(s=>!s.loop).length;
+ assert.equal(loops().length,1);assert.equal(door(loops()[0]).value,1);for(let t=0;t<40;t++){ctx.currentTime=t;o.tick()}assert.equal(birds(),0);
+ o.choose('fire');assert.equal(loops().length,2);assert.deepEqual(loops().map(s=>door(s).goal),[0,1]);o.choose('fire');assert.equal(loops().length,2);
+ // 쓰던 것으로 돌아가면 새로 틀지 않고 다시 커진다
+ o.choose('rain');assert.equal(loops().length,2);assert.deepEqual(loops().map(s=>door(s).goal),[1,0]);
+ o.choose('wind');for(let t=40;t<80;t++){ctx.currentTime=t;o.tick()}assert.equal(loops().length,3);assert.ok(birds()>0)
+});
 test('소리를 좌우로 나누지 못하는 브라우저에서도 새소리와 호두의 소리가 난다',()=>{
  const {ctx,going}=deck();delete ctx.createStereoPanner;const v=new app.Voice(ctx,ctx.destination,dice(5));v.place(.5,1);v.play('kick');assert.equal(going().length,1);
  const param=()=>({value:0,setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}}),node=o=>Object.assign(o,{to:new Set(),connect(n){this.to.add(n);return n},disconnect(){this.to.clear()}}),tones=[];
@@ -143,7 +154,7 @@ test('재생이 막힌 동안 쓰다듬은 기분으로, 손을 뗀 뒤에 골�
 });
 test('소리를 켜고 끄기를 빠르게 되풀이해도 마지막에 누른 대로 남는다',async()=>{
  const main=source(),from=main.indexOf('let calls=0;'),to=main.indexOf('\n}\n',from)+2;assert.ok(from>0&&to>from);
- const make=new Function('w',`let {on,muted,level,yard}=w;const {wake,view,audio,master,Outside,still,toast,q,icon,volume,quiet,peal,setInterval}=w;${stripTypeScriptTypes(main.slice(from,to))};return {listen,state:()=>({on,muted})}`);
+ const make=new Function('w',`let {on,muted,level,yard}=w;const {wake,view,audio,master,Outside,still,toast,q,icon,volume,quiet,peal,setInterval,bed}=w;${stripTypeScriptTypes(main.slice(from,to))};return {listen,state:()=>({on,muted})}`);
  const world=()=>{
   const asks=[],said=[],open=[],b={setAttribute(){}},audio={state:'suspended',resume:()=>new Promise((yes,no)=>asks.push({yes,no})),suspend:async()=>{}};
   const w={on:false,muted:false,level:60,yard:undefined,wake:()=>audio,view:{hush(){}},audio,master:{},Outside:class{open(){open.push(1)}shut(){open.push(0)}tick(){}},still(){},toast:s=>said.push(s),q:()=>b,icon:()=>'',volume(){},quiet:{set(){}},peal:undefined,setInterval(){}};

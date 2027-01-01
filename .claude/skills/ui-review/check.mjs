@@ -12,13 +12,18 @@ const out=resolve(args[0]);mkdirSync(out,{recursive:true});
 const SIZES=(opt('size')??'390x844,360x640,320x568,844x390,768x1024,1440x900').split(',').map(s=>s.split('x').map(Number));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const CUP='#tags [data-id=cup]:not([hidden])',YARN='#tags [data-id=yarn]:not([hidden])';
-/** 대기 화면에서 go 를 차례로 누르면 나오는 화면. [누를 곳, 기다릴 시간, 이미 보이면 건너뛸 것]이고, at 이 보여야 도착한 것이다. back 으로 돌아온다. 화면을 새로 만들면 여기에 더한다 */
+/** 대기 화면에서 go 를 차례로 누르면 나오는 화면. [누를 곳, 기다릴 시간, 이미 보이면 건너뛸 것]이고, at 이 보여야 도착한 것이다. back 으로 돌아온다. seed 는 저장해 둔 것을 비우고 그것만 넣은 채로 새로 연다. 화면을 새로 만들면 여기에 더한다 */
 const SCREENS={
  대기:{at:'#go'},
  '집중 시간':{go:[['#choose',500]],at:'.dial',back:[['#close',500]]},
  '소리 막대':{go:[['#sound',500]],at:'#volume',back:[['#hush',500]]},
  '고양이 곁':{go:[['#near',2200]],at:'#near[aria-pressed=true]',back:[['#near',2000]]},
- '함께한 기록':{go:[['#today',500]],at:'#options .weeks',back:[['#close',500]]},
+ '배경음':{go:[['#sound',500],['#which',500]],at:'#options .beds',back:[['#close',500],['#sound',400],['#hush',400]]},
+ '함께한 기록':{seed:()=>{const now=Date.now(),log=[...Array(28)].map((_,i)=>{const end=now-i*.55*864e5-6e5,min=i%3?25:50;return {id:i+1,end:Math.round(end),min,goal:min,coins:min+5}});return {'sunspot:book:v1':JSON.stringify({log})}},go:[['#today',500]],at:'#options .weeks',back:[['#close',500]]},
+ '함께한 기록 처음':{seed:()=>({}),go:[['#today',500]],at:'#options .none',back:[['#close',500]]},
+ '안내 1':{seed:()=>({'sunspot:guide:v1':'0'}),go:[()=>new Promise(r=>setTimeout(r,2600))],at:'body[data-guide=pet] .line'},
+ '안내 2':{seed:()=>({'sunspot:guide:v1':'0'}),go:[['#options .main',900]],at:'body[data-guide=focus] .line'},
+ '안내 3':{seed:()=>({'sunspot:guide:v1':'0'}),go:[['#options .main',900],['#options .main',4000]],at:'body[data-guide=shop] .line',back:[['#options .main',3000]]},
  꾸미기:{go:[['#dress',2500]],at:'#dressing',back:[['#dressed',2200]]},
  // 알림은 기기의 허락이 있어야 뜨므로 글만 넣어 띄운다
  '알림 창':{go:[['#choose',500],()=>{const n=document.querySelector('#notice');n.querySelector('h2').textContent='알림을 켰어요';n.querySelector('p').textContent='방금 시험 삼아 하나 띄웠어요. 보이지 않으면 기기의 알림 설정이나 방해 금지를 살펴봐 주세요';n.showModal()}],at:'#notice',back:[['#noticed',400],['#close',500]]},
@@ -139,7 +144,7 @@ try{
  const send=(method,params={},sessionId)=>new Promise((yes,no)=>{wait.set(++id,[yes,no]);ws.send(JSON.stringify({id,method,params,sessionId}))});
  async function page(to,width,height,scale){
   const {browserContextId}=await send('Target.createBrowserContext'),{targetId}=await send('Target.createTarget',{url:'about:blank',browserContextId}),{sessionId}=await send('Target.attachToTarget',{targetId,flatten:true}),S=(m,p)=>send(m,p,sessionId);
-  await S('Page.enable');await S('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:scale,mobile:false});await S('Page.navigate',{url:to});
+  await S('Page.enable');await S('Page.addScriptToEvaluateOnNewDocument',{source:`try{const k='sunspot:guide:v1';if(!localStorage.getItem(k))localStorage.setItem(k,'1')}catch{}`});await S('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:scale,mobile:false});await S('Page.navigate',{url:to});
   /** 사람처럼 마우스로 누른다. 가려졌거나 화면 밖이면 누르지 못한다 */
   const press=async sel=>{const at=await run(`(()=>{const e=[...document.querySelectorAll(${JSON.stringify(sel)})].find(e=>e.checkVisibility({visibilityProperty:true}));if(!e)return '보이지 않음';const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,h=document.elementFromPoint(x,y);return h&&(e.contains(h)||h.contains(e))?[x,y]:'가려졌거나 화면 밖'})()`);if(typeof at==='string')throw Error(sel+' 를 누를 수 없음: '+at);
    const m=(type,x,y,more)=>S('Input.dispatchMouseEvent',{type,x,y,...more});await m('mouseMoved',at[0],at[1]);await m('mousePressed',at[0],at[1],{button:'left',buttons:1,clickCount:1});await m('mouseReleased',at[0],at[1],{button:'left',clickCount:1});await m('mouseMoved',width/2,1)};
@@ -153,10 +158,11 @@ try{
  await Promise.all([0,1,2].map(async()=>{for(let s;s=jobs.shift();){const [w,h]=s,size=w+'x'+h,p=await page(url,w,h,1);
   const home=()=>p.run(`(()=>{const g=document.querySelector('#go'),r=g.getBoundingClientRect(),h=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return g.contains(h)&&document.querySelector('#track').hidden&&!document.querySelector('.near,#volume:not([hidden])')})()`).catch(()=>false);
   await opened(p);
-  for(const n of names){const {go=[],at,back=[]}=SCREENS[n];
+  for(const n of names){const {go=[],at,back=[],seed}=SCREENS[n];
    try{
     // 앞 화면에서 돌아오지 못했으면 새로 연다
-    if(!await home()){await p.run('localStorage.clear();0');await p.reload();await sleep(400);await opened(p)}
+    if(seed){await p.run(`{localStorage.clear();const o=(${seed})();for(const k in o)localStorage.setItem(k,o[k])}0`);await p.reload();await sleep(400);await opened(p)}
+    else if(!await home()){await p.run('localStorage.clear();0');await p.reload();await sleep(400);await opened(p)}
     for(const step of go)if(typeof step==='function'){await p.run(`(${step})()`);await sleep(400)}else if(!step[2]||!await p.sees(step[2])){await p.press(step[0]);await sleep(step[1])}
     if(!await p.sees(at))throw Error('화면이 나오지 않음: '+at);
     const file=size+' '+n+'.jpg',pic=await p.shot();writeFileSync(join(out,file),pic);(pics[size]??=[]).push([n,pic.toString('base64')]);

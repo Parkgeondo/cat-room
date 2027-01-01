@@ -1,4 +1,4 @@
-// 창밖의 바람과 겨울 새소리. 일레븐랩스로 만들어 담은 것(clips.ts)을 튼다.
+// 방에 깔리는 배경음. 창밖의 바람과 겨울 새소리, 빗소리, 난로 소리 가운데 하나다. 일레븐랩스로 만들어 담은 것(clips.ts)을 튼다.
 
 import {clips} from './clips';
 
@@ -56,21 +56,34 @@ export class Birds{
  }
 }
 
-/** 창가 소리. 옅은 바람에 새소리가 얹힌다. 문(gate)을 연 동안에만 들리므로, 장치가 다른 소리 때문에 깨어나도 혼자 새어 나오지 않는다 */
-/** 파일로 담은 바람의 크기 */
-const WIND=.19;
+/** 고를 수 있는 배경음과 그 크기. 파일마다 귀에 들리는 크기를 바람에 맞춰 담는다 */
+const BEDS={wind:.19,rain:.19,fire:.19};
+export type Bed=keyof typeof BEDS;
+export const isBed=(s:unknown):s is Bed=>typeof s==='string'&&Object.hasOwn(BEDS,s);
+/** 다른 배경음으로 바뀌는 빠르기 (초) */
+const TURN=.3;
+
+/** 배경음. 바람에는 새소리가 얹힌다. 문(gate)을 연 동안에만 들리므로, 장치가 다른 소리 때문에 깨어나도 혼자 새어 나오지 않는다 */
 export class Outside{
- private gate:GainNode;private birds:Birds;private wind=false;
- constructor(private ctx:BaseAudioContext,private to:AudioNode){
-  this.gate=ctx.createGain();this.birds=new Birds(ctx,this.gate);
-  this.blow();
+ private gate:GainNode;private birds:Birds;
+ /** 배경음마다의 문. 고른 것만 열려 있다 */
+ private doors={} as Record<Bed,GainNode>;private going=new Set<Bed>();
+ constructor(private ctx:BaseAudioContext,private to:AudioNode,private bed:Bed='wind'){
+  this.gate=ctx.createGain();
+  for(const k of Object.keys(BEDS) as Bed[]){const g=this.doors[k]=ctx.createGain();g.gain.value=k===bed?1:0;g.connect(this.gate)}
+  this.birds=new Birds(ctx,this.doors.wind);this.blow();
  }
- /** 담아 둔 바람을 튼다. 처음 켤 때 아직 풀리지 않았으면 풀리는 대로 튼다 */
+ /** 고른 배경음을 튼다. 처음 켤 때 아직 풀리지 않았으면 풀리는 대로 튼다 */
  private blow(){
-  const b=clips('wind')[0];if(this.wind||!b)return;
-  const {ctx}=this,s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=b;s.loop=true;g.gain.value=WIND;s.connect(g).connect(this.gate);s.start();this.wind=true;
+  const {bed,ctx}=this,b=clips(bed)[0];if(this.going.has(bed)||!b)return;
+  const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=b;s.loop=true;g.gain.value=BEDS[bed];s.connect(g).connect(this.doors[bed]);s.start();this.going.add(bed);
+ }
+ /** 배경음을 바꾼다. 앞의 것은 잦아들고 새것이 커진다 */
+ choose(bed:Bed){
+  if(bed===this.bed)return;this.bed=bed;this.blow();
+  for(const k of Object.keys(BEDS) as Bed[])this.doors[k].gain.setTargetAtTime(k===bed?1:0,this.ctx.currentTime,TURN)
  }
  open(){this.gate.connect(this.to)}
  shut(){this.gate.disconnect();this.birds.stop()}
- tick(){this.blow();this.birds.tick()}
+ tick(){this.blow();if(this.bed==='wind')this.birds.tick()}
 }

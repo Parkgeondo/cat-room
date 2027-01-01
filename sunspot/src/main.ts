@@ -1,7 +1,7 @@
 import {take} from './pack';
 import {createDesk} from './scene';
 import {SETS} from './world/drawer';
-import {Outside} from './birds';
+import {isBed,Outside,type Bed} from './birds';
 import {Voice} from './voice';
 import {unpack} from './clips';
 import type {Ears} from './cat/noises';
@@ -304,10 +304,17 @@ function diary(){
  const now=Date.now(),{log}=store.book,days=week(log,dawn(now,-6-7*back)),most=Math.max(30,...days.map(d=>d.min)),total=days.reduce((n,d)=>n+d.min,0),all=sums(log),o=q('#options'),short=(t:number)=>new Date(t).toLocaleDateString('ko',{weekday:'short'});
  if(!days.some(d=>d.at===chosen))chosen=(days.filter(d=>d.min).pop()??days[6]).at;
  q('h2').textContent='함께한 기록';o.replaceChildren();
- if(server){const b=add(o,'button','','me'),d=add(b,'span',me?me.name:'기록을 계정에 보관하기');b.dataset.key='me';b.prepend(Object.assign(document.createElement('i'),{innerHTML:icon('cloud')}));add(d,'small',me?mood():'카카오로 로그인하면 기기를 바꿔도 이어 써요');b.onclick=()=>{account();o.scrollTop=0}}
- const nav=add(o,'div','','weeks'),turn=(key:string,label:string,by:number,off:boolean)=>{const b=add(nav,'button');b.innerHTML=icon(key);b.dataset.key=key;b.setAttribute('aria-label',label);b.disabled=off;b.onclick=()=>{hold(o,()=>{back+=by;chosen=0;diary()},()=>o.querySelector<HTMLButtonElement>('.weeks>button:not(:disabled)'))};return b};
- turn('prev','앞의 7일',1,first(log,now)>=days[0].at);
- const mid=add(nav,'div');add(mid,'span',back?date(days[0].at)+' ~ '+date(days[6].at):'최근 7일');add(mid,'b',spell(total));nav.append(turn('next','다음 7일',-1,!back));
+ const keep=()=>{if(!server)return;const b=add(o,'button','','me'),d=add(b,'span',me?me.name:'기록을 계정에 보관하기');b.dataset.key='me';b.prepend(Object.assign(document.createElement('i'),{innerHTML:icon('cloud')}));add(d,'small',me?mood():'카카오로 로그인하면 기기를 바꿔도 이어 써요');b.onclick=()=>{account();o.scrollTop=0}};
+ // 기록이 없으면 빈 그래프 대신 할 일 하나만 보인다
+ if(!all.min){
+  const d=add(o,'div','','none');add(d,'b','아직 기록이 없어요');add(d,'p','첫 집중을 마치면 여기에 쌓여요');
+  if(timer.phase==='ready'){const was=store.look,b=add(o,'button','집중 시작하기','main');b.dataset.key='start';b.onclick=()=>{panel.close();turn(now=>{if(timer.phase==='ready')timer.start('focus',now)},was)}}
+  keep();if(!panel.open){panel.showModal();o.scrollTop=0}return
+ }
+ const nav=add(o,'div','','weeks'),flick=(key:string,label:string,by:number,off:boolean)=>{const b=add(nav,'button');b.innerHTML=icon(key);b.dataset.key=key;b.setAttribute('aria-label',label);b.disabled=off;b.onclick=()=>{hold(o,()=>{back+=by;chosen=0;diary()},()=>o.querySelector<HTMLButtonElement>('.weeks>button:not(:disabled)'))};return b};
+ flick('prev','앞의 7일',1,first(log,now)>=days[0].at);
+ const mid=add(nav,'div');add(mid,'span',back?date(days[0].at)+' ~ '+date(days[6].at):'최근 7일');add(mid,'b',spell(total));nav.append(flick('next','다음 7일',-1,!back));
+ add(o,'p',all.full+'번 마침 · 모두 '+spell(all.min),'all');
  const chart=add(o,'div','','chart');chart.setAttribute('role','group');chart.setAttribute('aria-label','요일마다 함께한 시간');
  for(const d of days){
   const b=add(chart,'button','','day'),t=add(b,'span','','tube');b.dataset.key=String(d.at);
@@ -315,17 +322,16 @@ function diary(){
   b.setAttribute('aria-pressed',String(d.at===chosen));if(d.at===chosen)b.dataset.safe='';b.setAttribute('aria-label',date(d.at)+' '+short(d.at)+'요일, '+(d.min?spell(d.min):'기록 없음'));
   b.onclick=()=>{hold(o,()=>{chosen=d.at;diary()})};
  }
- const day=days.find(d=>d.at===chosen)!;add(o,'h3',day.at===dawn(now)?'오늘':date(day.at)+' '+short(day.at)+'요일');
- if(!day.list.length)add(o,'p',log.length||day.at!==dawn(now)?'이날은 함께한 기록이 없어요':'아직 기록이 없어요. 고양이와 첫 집중을 시작해 보세요');
+ const day=days.find(d=>d.at===chosen)!,which=day.at===dawn(now)?'오늘':date(day.at)+' '+short(day.at)+'요일';
+ if(!day.list.length)add(o,'p',day.at===dawn(now)?'오늘은 아직 기록이 없어요':which+'에는 기록이 없어요');
  else{
-  const l=add(o,'ul','','times');
+  const l=add(o,'ul','','times');l.setAttribute('aria-label',which+'의 기록');
   for(const f of day.list){
    const r=add(l,'li'),old=carried(f);add(r,'b',spell(f.min));
    add(r,'span',old?'예전 판에서 이어받은 기록':new Date(f.end).toLocaleTimeString('ko',{hour:'numeric',minute:'2-digit'})+'에 '+(f.min<f.goal?'멈춤':'마침'));add(r,'em','코인 '+f.coins+'개');
   }
  }
- const s=add(o,'dl','','sums');for(const [k,v] of [['끝까지 마친 집중',all.full+'번'],['모두 함께한 시간',spell(all.min)]]){const d=add(s,'div');add(d,'dt',k);add(d,'dd',v)}
- add(o,'p',LEAST+'분 이상 함께한 집중만 적어요. '+(me?'기록은 계정에도 보관해요':'기록은 이 브라우저에만 남아요'));
+ keep();
  if(!panel.open){panel.showModal();o.scrollTop=0}
 }
 /** 이 물건을 놓을 수 있고 지금 화면에서 보이는 자리. 지금 놓인 자리와 원래 자리는 보이지 않아도 넣는다 */
@@ -402,7 +408,7 @@ function rack(){
 const shade=()=>{if(dressing)view?.cover(1-q('#dressing').getBoundingClientRect().top/innerHeight)};
 /** 세로 휴대폰에서 종이 판이 올라오면, 가리는 만큼 방을 위로 올려 고양이가 보이게 한다 */
 const upright=matchMedia('(max-width:700px) and (max-aspect-ratio:999/1000)');
-const lift=()=>{const d=document.querySelector('dialog[open]');view?.veil(d&&upright.matches?1-d.getBoundingClientRect().top/innerHeight:0)};
+const lift=()=>{const d=document.querySelector('dialog[open]');view?.veil(d&&(upright.matches||d.classList.contains('guide'))?1-d.getBoundingClientRect().top/innerHeight:0)};
 {const o=new ResizeObserver(lift);for(const d of document.querySelectorAll('dialog'))o.observe(d);upright.addEventListener('change',lift)}
 /** 꾸미기를 열고 닫는다. 여는 동안에는 고양이 곁으로 다가가고, 닫으면 있던 자리로 돌아온다 */
 function dress(open:boolean){
@@ -499,6 +505,12 @@ function tell(id:string){
 /** 창가 소리와 호두의 소리. on 은 단추로 켠 뒤, muted 는 단추로 끈 뒤다. 둘 다 아니면 쓰다듬을 때 나는 소리만 난다 */
 const quiet=new Flag('sunspot:quiet:v1',()=>localStorage),loudKey='sunspot:loud:v1';
 let audio:AudioContext|undefined,master:GainNode|undefined,yard:Outside|undefined,voice:Voice|undefined,on=false,muted=quiet.on,level=60;
+/** 고를 수 있는 배경음. 단추에 쓰는 이름과 으뜸 단추에 쓰는 이름 */
+const BEDS:[Bed,string,string][]=[['wind','바람과 새','바람과 새 소리'],['rain','빗소리','빗소리'],['fire','난로 소리','난로 소리']],bedKey='sunspot:bed:v1';
+let bed:Bed='wind';
+/** 저장해 둔 배경음을 따른다 */
+function bedding(){try{const v=localStorage.getItem(bedKey);if(isBed(v))bed=v}catch{}const name=BEDS.find(b=>b[0]===bed)![1];q('#which span').textContent=name;q('#which').setAttribute('aria-label','배경음 고르기, 지금은 '+name)}
+bedding();
 /** 저장해 둔 크기를 따른다 */
 function gauge(){try{const v=Number(localStorage.getItem(loudKey)??60);if(Number.isInteger(v)&&v>0&&v<=100)level=v}catch{}}
 gauge();
@@ -561,7 +573,7 @@ async function toll(kind:'focus'|'break',id:number){
 }
 /** 다른 창에서 소리를 껐으면 이 창도 끄고, 켰으면 이 창에서도 종과 호두의 소리를 다시 낸다. 창가 소리는 켠 창에서만 난다 */
 function heed(){const was=quiet.on;if(quiet.heed()===was)return;if(quiet.on)void listen(false,false);else{muted=false;measure(level)}}
-window.addEventListener('storage',({key})=>{heed();if(key===loudKey){gauge();measure(level)}if(notify.on!==notify.heed())switches()});
+window.addEventListener('storage',({key})=>{heed();if(key===loudKey){gauge();measure(level)}if(key===bedKey&&!picking){bedding();yard?.choose(bed)}if(notify.on!==notify.heed())switches()});
 /** 켜고 끈 횟수. 브라우저의 답이 늦게 와도 마지막에 누른 것만 따른다 */
 let calls=0;
 /** 창가 소리와 호두의 소리를 켜거나 끈다. keep 이면 기억해서 다른 창도 따르게 한다 */
@@ -576,7 +588,7 @@ async function listen(want:boolean,keep=true){
  try{
  if(!want){still();peal?.();yard?.shut();await audio?.suspend();return}
  const a=wake();
- if(!yard){yard=new Outside(a,master!);setInterval(()=>{if(on&&a.state==='running')yard!.tick()},250)}
+ if(!yard){yard=new Outside(a,master!,bed);setInterval(()=>{if(on&&a.state==='running')yard!.tick()},250)}
  await a.resume();if(call===calls)yard.open();
  // 켜지 못했으면 단추와 저장한 것도 누르기 전으로 되돌려, 다시 눌러 볼 수 있게 한다. 그사이 껐으면 그대로 둔다
  }catch{if(want&&call===calls){yard?.shut();set(...was);toast('소리를 재생할 수 없어요',false,()=>call===calls)}}
@@ -590,6 +602,17 @@ slide.oninput=()=>measure(Number(slide.value));
 slide.onchange=()=>{const v=Number(slide.value);if(!v){void listen(false);q('#sound').focus();return}level=v;try{localStorage.setItem(loudKey,String(v))}catch{}};
 q('#sound').onclick=()=>{if(on)volume(!!q('#volume').hidden);else void listen(true)};
 q('#hush').onclick=()=>{void listen(false);q('#sound').focus()};
+/** 배경음을 고르는 중인지. 고르는 동안에는 누른 것을 바로 들려주고, 정하지 않고 닫으면 쓰던 것으로 돌아간다 */
+let picking=false;
+q('#which').onclick=()=>{
+ page='';picking=true;const o=q('#options');let now=bed;q('h2').textContent='배경음';o.replaceChildren();
+ const quick=add(o,'div','','quick beds'),picks=BEDS.map(([id,name])=>{const b=add(quick,'button',name);b.onclick=()=>show(id);return [id,b] as const});
+ add(o,'p','고르면 바로 들려 드려요');const main=add(o,'button','','main');
+ main.onclick=()=>{bed=now;try{localStorage.setItem(bedKey,bed)}catch{}panel.close()};
+ function show(v:Bed){now=v;yard?.choose(v);for(const [id,b] of picks)b.setAttribute('aria-pressed',String(id===v));main.textContent=BEDS.find(b=>b[0]===v)![2]+'로 정하기'}
+ show(now);panel.showModal();o.scrollTop=0
+};
+panel.addEventListener('close',()=>{if(!picking)return;picking=false;bedding();yard?.choose(bed);q('#sound').focus({preventScroll:true})});
 // 막대를 닫으면 가운데 단추가 올라간다. 누르는 순간에 닫으면 손을 뗄 때 단추가 그 자리에 없어 눌리지 않으므로, 단추는 다 누른 뒤에 닫는다
 for(const e of ['pointerdown','click'])document.addEventListener(e,({target})=>{if(!(target as Element).closest?.(e==='click'?'#volume,#sound':'#volume,#sound,main'))volume(false)},true);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!q('#volume').hidden){volume(false);q('#sound').focus()}});
@@ -696,6 +719,33 @@ function swapped(){
  me=now;if(me)store.move(shelf(BOOK,me));link();refresh()
 }
 
+// ---- 이용 안내 ----
+/** 처음 연 사람에게 한 장에 한 문장씩 알린다. 글과 함께 방에서 그 모습을 보인다 */
+const GUIDE:[string,'pet'|'focus'|'shop'][]=[['고양이를 누른 채 문지르면\n쓰다듬을 수 있어요','pet'],['5분 이상 집중하면\n코인을 받아요','focus'],['코인으로 물건을 데려와\n책상에 놓아요','shop']],guided=new Flag('sunspot:guide:v1',box);
+/** 고양이를 쓰다듬는 손을 되풀이해 보이는 때 */
+let strokes=0;
+function guide(n=0){
+ const [line,what]=GUIDE[n],o=q('#options'),last=n===GUIDE.length-1,body=document.body;page='';q('h2').textContent='이용 안내';o.replaceChildren();
+ const top=add(o,'div','','step');add(top,'span',(n+1)+' / '+GUIDE.length);if(!last)add(top,'button','건너뛰기','skip').onclick=()=>panel.close();
+ const p=add(o,'p',line,'line');p.id='guided';p.tabIndex=-1;
+ const b=add(o,'button',last?'시작하기':'다음','main');b.onclick=()=>{if(last)panel.close();else guide(n+1)};
+ body.dataset.guide=what;panel.classList.add('guide');panel.setAttribute('aria-describedby','guided');if(!panel.open)panel.showModal();
+ // 글에 머물러 읽어 주기가 문장부터 읽게 한다
+ p.focus({preventScroll:true});clearInterval(strokes);strokes=0;
+ // 판이 올라오고 방이 자리를 잡은 뒤에 손이 나온다
+ if(what==='pet'){let t=0;strokes=window.setInterval(()=>{if(t++%6===1)view?.stroke(2)},1000)}
+ if(what==='shop')view?.drawer?.show(outside()).catch(e=>console.error(e))
+}
+panel.addEventListener('close',()=>{
+ if(!document.body.dataset.guide)return;clearInterval(strokes);strokes=0;delete document.body.dataset.guide;panel.classList.remove('guide');panel.removeAttribute('aria-describedby');view?.drawer?.shut();guided.set(true);q('#go').focus({preventScroll:true})
+});
+/** 기록이 없는 사람이 처음 열었을 때만 안내한다 */
+async function welcome(){
+ const busy=()=>guided.heed()||!!me||store.book.log.length>0||timer.phase!=='ready'||panel.open||drawn||!!placing||dressing;if(busy())return;
+ while(getComputedStyle(q('#loading')).visibility!=='hidden')await new Promise(r=>setTimeout(r,100));
+ if(!busy())guide()
+}
+
 /** 여는 화면의 막대와 글을 바꾸고, 바뀐 것이 그려질 틈을 준다. index.html 에 있는 ready 는 파일을 받는 동안에도 쓴다 */
 declare function ready(done:number,say?:string,slow?:number):void;declare namespace ready{let begun:boolean}
 declare function failed(why:string):void;
@@ -724,7 +774,7 @@ async function init(){
  room.addEventListener('webglcontextlost',lost);if(room.getContext('webgl2')?.isContextLost())lost();
  window.addEventListener('pagehide',()=>store.leave(Date.now()));
  // 로그인은 방이 열린 뒤에 마친다. 서버가 느려도 방을 여는 일을 붙잡지 않는다
- link();void landing();window.addEventListener('online',()=>void cloud?.sync());setInterval(()=>{if(cloud?.mood==='away')void cloud.sync()},60000);
+ link();void landing().then(welcome);window.addEventListener('online',()=>void cloud?.sync());setInterval(()=>{if(cloud?.mood==='away')void cloud.sync()},60000);
  setInterval(update,250);tock();document.addEventListener('visibilitychange',()=>{if(!document.hidden)void cloud?.sync();if(document.hidden){still();view?.away();store.leave(Date.now())}else awake.retry();update()});
  // 처음 열자마자 이어지는 집중은 손짓 없이 부탁해서 거절될 수 있으므로, 화면을 만지면 다시 부탁한다
  document.addEventListener('pointerup',()=>awake.retry());
