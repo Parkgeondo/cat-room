@@ -21,12 +21,24 @@ export function dial(first:number,change:(m:number)=>void){
  el.className='dial';el.tabIndex=0;
  for(const [k,v] of Object.entries({role:'slider','aria-label':'집중 시간','aria-valuemin':LEFTMOST,'aria-valuemax':RIGHTMOST}))el.setAttribute(k,String(v));
  const ticks=Array.from({length:RIGHTMOST/NOTCH},(_,i)=>`<path class="${i%6?'':'long'}" d="M0-${i%6?68:66}V-${i%6?64:59}" transform="rotate(${i*360*NOTCH/RIGHTMOST})"/>`).join('');
- el.innerHTML=`<svg viewBox="-108 -108 216 216" aria-hidden="true"><circle class="rail" r="${R}"/><circle class="arc" r="${R}" transform="rotate(-90)"/><g class="ticks">${ticks}</g><circle class="knob" r="14"/></svg><p aria-hidden="true"><b></b>분</p>`;
+ el.innerHTML=`<svg viewBox="0 0 216 216" aria-hidden="true"><g transform="translate(108 108)"><circle class="rail" r="${R}"/><circle class="arc" r="${R}" transform="rotate(-90)"/><g class="ticks">${ticks}</g></g><circle class="knob" cx="108" cy="${108-R}" r="14"/></svg><p aria-hidden="true"><b></b>분</p>`;
  const arc=el.querySelector<SVGElement>('.arc')!,knob=el.querySelector<SVGElement>('.knob')!,text=el.querySelector('b')!;
+ // Georgia는 45처럼 아래로 내려오는 숫자가 있다. 글자 상자와 실제 숫자 중심의 차이만큼 보정한다.
+ const metrics=document.createElement('canvas').getContext('2d');
+ if(metrics){
+  const css=getComputedStyle(document.documentElement);
+  metrics.font=css.getPropertyValue('--font-size-dial')+' '+css.getPropertyValue('--font-clock')
+ }
+ // 손잡이와 색칠한 호가 같은 각도로 움직이게 한다. 좌표를 보간하면 손잡이가 원 안을 가로지른다.
  function set(m:number){
-  now=m;const a=m/RIGHTMOST*2*Math.PI;
+  now=m;
   arc.setAttribute('stroke-dasharray',`${m/RIGHTMOST*ROUND} ${ROUND}`);
-  knob.setAttribute('cx',String(Math.sin(a)*R));knob.setAttribute('cy',String(-Math.cos(a)*R));
+  knob.style.rotate=(m/RIGHTMOST*360)+'deg';
+  if(metrics){
+   const box=metrics.measureText(String(m));
+   const dy=(box.actualBoundingBoxAscent-box.actualBoundingBoxDescent-box.fontBoundingBoxAscent+box.fontBoundingBoxDescent)/2;
+   if(Number.isFinite(dy))text.style.translate='0 '+dy+'px'
+  }
   text.textContent=String(m);el.setAttribute('aria-valuenow',String(m));el.setAttribute('aria-valuetext',m+'분')
  }
  const pick=(m:number)=>{if(m!==now){set(m);change(m)}};
@@ -35,10 +47,10 @@ export function dial(first:number,change:(m:number)=>void){
   const [x,y,half]=from(e);
   // 가운데의 숫자는 어느 쪽을 가리키는지 알 수 없으므로 듣지 않는다
   if(held>=0||Math.hypot(x,y)<half*.42)return;
-  held=e.pointerId;el.setPointerCapture(held);raw=grabbed(minuteAt(x,y),now);pick(snap(raw))
+  held=e.pointerId;el.classList.add('dragging');el.setPointerCapture(held);raw=grabbed(minuteAt(x,y),now);pick(snap(raw))
  };
  el.onpointermove=e=>{if(e.pointerId!==held)return;const [x,y,half]=from(e);if(Math.hypot(x,y)<half*.15)return;raw=follow(raw,minuteAt(x,y));pick(snap(raw))};
- el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>{if(e.pointerId===held)held=-1};
+ el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>{if(e.pointerId===held){held=-1;el.classList.remove('dragging')}};
  el.onkeydown=e=>{const m=keyed(e.key,now);if(m===undefined)return;e.preventDefault();pick(m)};
  set(first);return {el,set}
 }

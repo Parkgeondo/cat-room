@@ -44,7 +44,7 @@ export interface Owned{
  out?:number;
 }
 export interface Ware{
- id:string;name:string;price:number;about:string;
+ id:string;name:string;price:number;
  /** 바닥을 차지하는 반지름(m). 없으면 SMALL */
  size?:number;
  /** 벽에도 걸 수 있다 */
@@ -65,22 +65,22 @@ export interface Slot{id:string;name:string;room:number;wall?:boolean;hang?:bool
 export const BONUS=5,LEAST=5;
 const SMALL=.06;
 export const wares:Ware[]=[
- {id:'walnut',name:'호두 한 알',price:25,about:'껍데기가 반들반들해요'},
- {id:'yarn',name:'털실 뭉치',price:60,about:'고양이가 자꾸 쳐다봐요'},
- {id:'jar',name:'낙엽 유리병',price:150,about:'지난가을을 담아 두었어요'},
- {id:'frame',name:'사진 액자',price:300,about:'찍은 사진이 들어가요',wall:true},
- {id:'clock',name:'탁상시계',price:500,about:'지금 시각을 가리켜요'},
- {id:'sprout',name:'새싹 화분',price:800,about:'함께 집중한 만큼 자라요'},
- {id:'globe',name:'유리 구슬',price:1500,about:'작은 겨울이 들어 있어요'},
+ {id:'walnut',name:'호두 한 알',price:25},
+ {id:'yarn',name:'털실 뭉치',price:60},
+ {id:'jar',name:'낙엽 유리병',price:150},
+ {id:'frame',name:'사진 액자',price:300,wall:true},
+ {id:'clock',name:'탁상시계',price:500},
+ {id:'sprout',name:'새싹 화분',price:800},
+ {id:'globe',name:'유리 구슬',price:1500},
 ];
 /** 처음부터 방에 있던 물건. 사지 않아도 가지고 있고, 옮기거나 넣어 둘 수 있다 */
 export const olds:Ware[]=[
- {id:'cup',name:'커피',price:0,about:'아직 김이 나요',size:.11,home:'tea'},
- {id:'glasses',name:'안경',price:0,about:'읽다가 벗어 두었어요',size:.11,home:'specs'},
- {id:'note',name:'노트',price:0,about:'옮기면 덮어 두어요',size:.11,long:true,home:'note'},
- {id:'vase',name:'꽃병',price:0,about:'데이지를 꽂아 두었어요',size:.075,home:'bloom'},
- {id:'pilea',name:'동글잎 화분',price:0,about:'볕을 좋아해요',leafy:true,home:'pot'},
- {id:'fern',name:'고사리',price:0,about:'창가 고리에 걸어요',hang:true,home:'hang'},
+ {id:'cup',name:'커피',price:0,size:.11,home:'tea'},
+ {id:'glasses',name:'안경',price:0,size:.11,home:'specs'},
+ {id:'note',name:'노트',price:0,size:.11,long:true,home:'note'},
+ {id:'vase',name:'꽃병',price:0,size:.075,home:'bloom'},
+ {id:'pilea',name:'동글잎 화분',price:0,leafy:true,home:'pot'},
+ {id:'fern',name:'고사리',price:0,hang:true,home:'hang'},
 ];
 export const slots:Slot[]=[
  {id:'leaf',name:'창가 아래',room:.065,under:true},{id:'left',name:'커튼 왼쪽',room:.065,under:true},{id:'mid',name:'커튼 가운데',room:.065,under:true},{id:'right',name:'커튼 오른쪽',room:.065},{id:'vase',name:'벽 앞',room:.065},

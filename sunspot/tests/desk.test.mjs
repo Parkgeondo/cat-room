@@ -583,8 +583,10 @@ test('저장이 한 번 되고 나서 다시 밀린 것은 앞의 밀림과 구�
  const d=drawer(),a=opened(d);a.do(t=>t.start('focus',now,1));d.full=true;a.do(t=>t.quit(now+M),now+M);assert.ok(a.s.owing);const {spell}=a.s;a.wait(3000);a.tick(now+2*M);assert.equal(a.s.spell,spell);
  d.full=false;a.wait(3000);a.tick(now+3*M);assert.ok(!a.s.owing);d.full=true;a.s.note(b=>b.put('glasses',null),now+3*M+50);assert.ok(a.s.owing);assert.notEqual(a.s.spell,spell)
 });
-test('코인을 주는 때를 알리는 글이 실제로 주는 것과 같다',()=>{
- const code=source();assert.ok(!/1분 집중하면/.test(code));assert.ok(code.match(/LEAST\+'분 이상/g).length>=3)
+test('집중 종료 안내는 실제 지급 기준을 쓰고, 시간 선택과 가게에는 지급 안내를 반복하지 않는다',()=>{
+ const code=source();
+ assert.match(code,/dialog\('집중을 마칠까요\?',LEAST\+'분 이상/);
+ assert.doesNotMatch(code,/1분 집중하면|분 이상 집중하면 1분에|끝까지 함께하면 /)
 });
 /** main.ts 의 글. 내려받을 때 줄바꿈이 CRLF 로 바뀌었어도 똑같이 찾게 한다 */
 const source=()=>readFileSync('src/main.ts','utf8').replaceAll('\r\n','\n');
