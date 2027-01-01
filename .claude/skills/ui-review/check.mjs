@@ -24,6 +24,7 @@ const SCREENS={
  '안내 1':{seed:()=>({'sunspot:guide:v1':'0'}),go:[()=>new Promise(r=>setTimeout(r,2600))],at:'body[data-guide=pet] .line'},
  '안내 2':{seed:()=>({'sunspot:guide:v1':'0'}),go:[['#options .main',900]],at:'body[data-guide=focus] .line'},
  '안내 3':{seed:()=>({'sunspot:guide:v1':'0'}),go:[['#options .main',900],['#options .main',4000]],at:'body[data-guide=shop] .line',back:[['#options .main',3000]]},
+ '안내 다시 보기':{seed:()=>({}),go:[['#today',500],['#options [data-key=guide]',2600]],at:'body[data-guide=pet] .line',back:[['#options .skip',900]]},
  꾸미기:{go:[['#dress',2500]],at:'#dressing',back:[['#dressed',2200]]},
  // 알림은 기기의 허락이 있어야 뜨므로 글만 넣어 띄운다
  '알림 창':{go:[['#choose',500],()=>{const n=document.querySelector('#notice');n.querySelector('h2').textContent='알림을 켰어요';n.querySelector('p').textContent='방금 시험 삼아 하나 띄웠어요. 보이지 않으면 기기의 알림 설정이나 방해 금지를 살펴봐 주세요';n.showModal()}],at:'#notice',back:[['#noticed',400],['#close',500]]},

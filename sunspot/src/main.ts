@@ -307,11 +307,13 @@ function diary(){
  if(!days.some(d=>d.at===chosen))chosen=(days.filter(d=>d.min).pop()??days[6]).at;
  q('h2').textContent='함께한 기록';o.replaceChildren();
  const keep=()=>{if(!server)return;const b=add(o,'button','','me'),d=add(b,'span',me?me.name:'기록을 계정에 보관하기');b.dataset.key='me';b.prepend(Object.assign(document.createElement('i'),{innerHTML:icon('cloud')}));add(d,'small',me?mood():'카카오로 로그인하면 기기를 바꿔도 이어 써요');b.onclick=()=>{account();o.scrollTop=0}};
+ // 안내는 방을 움직여 보이므로 집중하거나 쉬는 동안에는 다시 열지 않는다
+ const again=()=>{if(timer.phase!=='ready')return;const b=add(o,'button','이용 안내 다시 보기','plain');b.dataset.key='guide';b.onclick=()=>{if(timer.phase==='ready')guide()}};
  // 기록이 없으면 빈 그래프 대신 할 일 하나만 보인다
  if(!all.min){
   const d=add(o,'div','','none');add(d,'b','아직 기록이 없어요');add(d,'p','첫 집중을 마치면 여기에 쌓여요');
   if(timer.phase==='ready'){const was=store.look,b=add(o,'button','집중 시작하기','main');b.dataset.key='start';b.onclick=()=>{panel.close();turn(now=>{if(timer.phase==='ready')timer.start('focus',now)},was)}}
-  keep();if(!panel.open){panel.showModal();o.scrollTop=0}return
+  keep();again();if(!panel.open){panel.showModal();o.scrollTop=0}return
  }
  const nav=add(o,'div','','weeks'),flick=(key:string,label:string,by:number,off:boolean)=>{const b=add(nav,'button');b.innerHTML=icon(key);b.dataset.key=key;b.setAttribute('aria-label',label);b.disabled=off;b.onclick=()=>{hold(o,()=>{back+=by;chosen=0;diary()},()=>o.querySelector<HTMLButtonElement>('.weeks>button:not(:disabled)'))};return b};
  flick('prev','앞의 7일',1,first(log,now)>=days[0].at);
@@ -333,7 +335,7 @@ function diary(){
    add(r,'span',old?'예전 판에서 이어받은 기록':new Date(f.end).toLocaleTimeString('ko',{hour:'numeric',minute:'2-digit'})+'에 '+(f.min<f.goal?'멈춤':'마침'));add(r,'em','코인 '+f.coins+'개');
   }
  }
- keep();
+ keep();again();
  if(!panel.open){panel.showModal();o.scrollTop=0}
 }
 /** 이 물건을 놓을 수 있고 지금 화면에서 보이는 자리. 지금 놓인 자리와 원래 자리는 보이지 않아도 넣는다 */
