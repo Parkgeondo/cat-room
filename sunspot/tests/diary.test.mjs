@@ -96,6 +96,7 @@ test('다른 창을 보고 있을 때만 창 밖에 알리고, 늦게 알았거�
 });
 test('켬과 끔은 다른 창에서 바꾼 것을 따르고, 저장하지 못하면 이 창에서 고른 것이 남는다',()=>{
  const {saved,box}=shared(),a=new Flag('k',box),b=new Flag('k',box);assert.equal(a.on,false);b.set(true);assert.equal(a.heed(),true);a.set(false);assert.equal(b.heed(),false);assert.equal(saved.k,'0');
+ const open=new Flag('z',box,true);assert.equal(open.on,true);open.set(false);assert.equal(new Flag('z',box,true).on,false);assert.equal(new Flag('z',()=>{throw Error('막힘')},true).on,true);
  const full=new Flag('k',()=>({getItem:()=>'0',setItem(){throw Error('가득 참')}}));full.set(true);assert.equal(full.heed(),true);
  const shut=new Flag('k',()=>{throw Error('막힘')});shut.set(true);assert.equal(shut.heed(),true)
 });

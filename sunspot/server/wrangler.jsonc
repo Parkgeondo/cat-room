@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cat-room",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-17",
+  // 잘못된 것만 남긴다. 부른 사람의 접속 주소가 남는 호출 기록과 추적은 끈다 (docs/privacy.html 에 그렇게 적었다)
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false }, "traces": { "enabled": false } },
+  "vars": {
+    // 로그인한 뒤 돌아갈 수 있는 앱의 주소. 쉼표로 여럿을 적는다
+    "APPS": "https://parkgeondo.github.io/cat-room/",
+    "KAKAO_AUTH": "https://kauth.kakao.com",
+    "KAKAO_API": "https://kapi.kakao.com",
+    // 1이면 이 컴퓨터에서만 카카오 없이 시험 로그인을 연다 (.dev.vars). 공개한 서버에서는 비워 둔다
+    "DEV_LOGIN": ""
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "cat-room", "database_id": "8bbfa25e-17d3-4c48-a920-343be4286c13", "migrations_dir": "migrations" }
+  ],
+  "durable_objects": { "bindings": [{ "name": "HALL", "class_name": "Hall" }] },
+  "exports": { "Hall": { "type": "durable-object", "storage": "sqlite" } },
+  "ratelimits": [
+    { "name": "DOOR", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } },
+    { "name": "DESK", "namespace_id": "1002", "simple": { "limit": 60, "period": 60 } }
+  ]
+}

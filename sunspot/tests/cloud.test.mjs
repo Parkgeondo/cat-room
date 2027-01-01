@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {rolldown} from 'rolldown';
 const build=await rolldown({input:'virtual',plugins:[{name:'entry',resolveId:id=>id==='virtual'?id:null,load:id=>id==='virtual'?"export * from './src/cloud.ts';export * from './src/crowd.ts';export * from './src/book.ts';export * from './src/store.ts';export * from './src/timer.ts'":null}],resolve:{},cwd:process.cwd()});
 const code=(await build.generate({format:'esm'})).output[0].code;await build.close();
-const {Cloud,Crowd,Book,BOOK,Store,Timer,WHO,address,arrive,depart,shelf,who,BONUS}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+const {amid,Cloud,Crowd,Book,BOOK,Store,Timer,WHO,address,arrive,depart,shelf,who,BONUS}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 const MIN=60000,T0=new Date(2026,11,20,12).getTime();
 const drawer=()=>{const m=new Map();return {m,getItem:k=>m.get(k)??null,setItem:(k,v)=>void m.set(k,String(v)),removeItem:k=>void m.delete(k)}};
 /** 서버와 같은 규칙으로 맡는 가짜 서버. log 에 부른 것을 적는다 */
@@ -88,14 +88,21 @@ test('카카오에서 돌아온 것만, 떠난 그 브라우저에서만 로그�
  assert.equal(address({protocol:'http:',hostname:'127.0.0.1'}),'http://127.0.0.1:8787');assert.equal(address({protocol:'file:',hostname:''}),'')
 });
 test('함께 집중하기는 집중하는 동안에만 잇고, 끊기면 점점 뜸하게 다시 잇는다',()=>{
- const made=[];class Fake{constructor(url,p){Object.assign(this,{url,p,readyState:1,sent:[]});made.push(this)}send(m){this.sent.push(m)}close(){this.shut=true}}
- const c=new Crowd('https://s',()=>'key',()=>{},Fake,()=>1),near=[{id:'1',name:'a',look:'cheese,plain'}];
- c.tick(false,0);assert.equal(made.length,0);c.tick(true,0);c.tick(true,250);assert.equal(made.length,1);assert.equal(made[0].url,'wss://s/live');assert.deepEqual(made[0].p,['sunspot','key']);
- made[0].onmessage({data:JSON.stringify({total:1,near})});assert.equal(c.total,1);made[0].onmessage({data:'{"total":"x"}'});made[0].onmessage({data:'?'});assert.equal(c.total,1);
+ let who='abc123',look='cheese,plain';const made=[];class Fake{constructor(url,p){Object.assign(this,{url,p,readyState:1,sent:[]});made.push(this)}send(m){this.sent.push(m)}close(){this.shut=true}}
+ const c=new Crowd('https://s',()=>({who,look}),()=>{},Fake,()=>1),near=[{id:'1',look:'silver,plain'}];
+ c.tick(false,0);assert.equal(made.length,0);c.tick(true,0);c.tick(true,250);assert.equal(made.length,1);assert.equal(made[0].url,'wss://s/live?who=abc123&look=cheese%2Cplain');assert.deepEqual(made[0].p,['sunspot']);
+ made[0].onmessage({data:JSON.stringify({total:1,near})});assert.equal(c.total,1);assert.equal(c.near[0].name,'실버');made[0].onmessage({data:'{"total":"x"}'});made[0].onmessage({data:'?'});assert.equal(c.total,1);
  c.tick(true,40000);assert.deepEqual(made[0].sent,['ping']);made[0].onmessage({data:'pong'});c.tick(true,139000);assert.ok(!made[0].shut);
  // 답이 끊기면 버리고 쉬었다가 다시 잇는다
  c.tick(true,141000);assert.ok(made[0].shut);assert.equal(c.total,0);c.tick(true,144000);assert.equal(made.length,1);c.tick(true,145000);assert.equal(made.length,2);
  made[1].onclose();c.tick(true,152000);assert.equal(made.length,2);c.tick(true,153000);assert.equal(made.length,3);
  // 앞서 버린 연결의 소식은 듣지 않는다
- made[0].onmessage({data:JSON.stringify({total:9,near})});assert.equal(c.total,0);c.tick(false,154000);assert.ok(made[2].shut)
+ made[0].onmessage({data:JSON.stringify({total:9,near})});assert.equal(c.total,0);
+ // 모습을 바꾸거나 새 집중을 시작하면 바로 새로 앉는다
+ look='tuxedo,plump';c.tick(true,153500);assert.ok(made[2].shut);assert.equal(made.length,4);assert.match(made[3].url,/tuxedo/);who='def456';c.tick(true,153600);assert.match(made[4].url,/def456/);
+ c.tick(false,154000);assert.ok(made[4].shut);
+ const none=new Crowd('',()=>({who,look}),()=>{},Fake);none.tick(true,0);assert.equal(made.length,5)
+});
+test('정말 집중하는 사람의 고양이는 놀러 온 고양이와 다르게 부른다',()=>{
+ assert.equal(amid('실버',1),'누군가의 실버와 함께');assert.equal(amid('샴',1),'누군가의 샴과 함께');assert.equal(amid('실버',3),'누군가의 실버 외 2마리와 함께')
 });

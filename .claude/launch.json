@@ -12,6 +12,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "sunspot", "run", "acts"],
       "port": 5174
+    },
+    {
+      "name": "cat-server",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "sunspot/server", "run", "dev"],
+      "port": 8787
     }
   ]
 }

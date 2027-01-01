@@ -17,12 +17,12 @@ export class Watch{
   if(ended)return {kind,id,late:this.old||now-end>LATE};
  }
 }
-/** 여러 창이 함께 쓰는 켬과 끔. 저장된 것이 바뀌었을 때만 따르므로, 저장하지 못하는 브라우저에서는 이 창에서 고른 것이 그대로 남는다 */
+/** 여러 창이 함께 쓰는 켬과 끔. 저장된 것이 바뀌었을 때만 따르므로, 저장하지 못하는 브라우저에서는 이 창에서 고른 것이 그대로 남는다. first 는 아직 고르지 않았을 때의 값이다 */
 export class Flag{
  on=false;private seen:string|null=null;
- constructor(private key:string,private box:()=>Storage){this.heed()}
+ constructor(private key:string,private box:()=>Storage,private first=false){this.on=first;this.heed()}
  /** 그사이 다른 창에서 바꾼 것을 따르고, 지금 켜져 있는지를 돌려준다 */
- heed(){try{const v=this.box().getItem(this.key);if(v!==this.seen){this.seen=v;this.on=v==='1'}}catch{}return this.on}
+ heed(){try{const v=this.box().getItem(this.key);if(v!==this.seen){this.seen=v;this.on=v===null?this.first:v==='1'}}catch{}return this.on}
  set(on:boolean){this.on=on;try{const v=on?'1':'0';this.box().setItem(this.key,v);this.seen=v}catch{}}
 }
 /** 여러 창이 함께 알아챈 일(id)을 한 창만 맡게 한다. 저장한 것은 다른 창에 조금 늦게 보일 수 있으므로 자물쇠로 가리고, 다른 창이 늦게라도 알아챌 수 있는 동안(LATE) 쥐고 있는다 */

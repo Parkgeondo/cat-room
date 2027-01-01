@@ -1,10 +1,10 @@
 // 카카오로 로그인해 기록을 계정에 맡기는 곳. 서버는 server/ 에 있다. 서버에 닿지 못해도 앱은 이 브라우저의 기록으로 그대로 돈다
 import {hash} from './book';
 
-/** 공개한 서버의 주소. 비어 있으면 로그인과 함께 집중하기가 화면에 나오지 않는다 */
+/** 공개한 서버의 주소. 비어 있으면 로그인이 화면에 나오지 않는다 */
 const SERVER='';
 /** 쓸 서버. 이 컴퓨터에서 연 앱은 이 컴퓨터의 서버(npm --prefix server run dev)를 쓴다. 내려받아 연 파일에서는 로그인할 수 없다 */
-export const address=({protocol,hostname}:Pick<Location,'protocol'|'hostname'>)=>['localhost','127.0.0.1'].includes(hostname)?'http://'+hostname+':8787':protocol==='https:'?SERVER:'';
+export const address=({protocol,hostname}:Pick<Location,'protocol'|'hostname'>,open=SERVER)=>['localhost','127.0.0.1'].includes(hostname)?'http://'+hostname+':8787':protocol==='https:'?open:'';
 
 /** 로그인한 계정. tag 는 계정을 가리는 이름표, name 은 서버가 지어 준 별명이다. token 이 없으면 다시 로그인해야 한다 */
 export interface Who{tag:string;name:string;token?:string}

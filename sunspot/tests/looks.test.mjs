@@ -28,7 +28,7 @@ test('셰이더의 털 번호는 고르는 차례와 같다',()=>{
 });
 test('여러 창에서 고르면 저장소의 마지막 모습을 따르고, 저장하지 못하면 이 창에서 고른 것이 남는다',()=>{
  const main=readFileSync('src/main.ts','utf8').replaceAll('\r\n','\n'),i=main.indexOf('let wrote:'),code=stripTypeScriptTypes(main.slice(i,main.indexOf('/** 고를 것을 늘어놓는다',i)));
- const open=(box,said=[])=>({said,...new Function('localStorage','parse','write','lookKey','view','rack','toast','dressed',code+';return {fresh,wear}')(box,parse,write,'k',{wear(){}},()=>{},s=>said.push(s),()=>{})});
+ const open=(box,said=[])=>({said,...new Function('localStorage','parse','write','lookKey','view','rack','toast','save',code+';return {fresh,wear}')(box,parse,write,'k',{wear(){}},()=>{},s=>said.push(s),()=>{})});
  const saved={},box={getItem:k=>saved[k]??null,setItem(k,v){saved[k]=v}},a=open(box),b=open(box);
  a.wear({...a.fresh(),coat:'tuxedo'});b.wear({...b.fresh(),build:'plump'});assert.equal(saved.k,'tuxedo,plump');
  // 늦게 온 알림이 가리키는 값이 아니라 지금 저장된 값을 입는다
