@@ -29,12 +29,13 @@
 |---|---|---|
 | 집중이 끝남 | 칼림바 세 음 한 번, 이어서 야옹 한 번 | `src/bell.ts` |
 | 쉬는 시간이 끝남 | 마림바 두 음 한 번 | `src/bell.ts` |
+| 놀러 온 고양이가 들어옴 | 문에 단 작은 종이 딸랑딸랑 한 번 (`bell`) | `src/voice.ts` |
 | 서랍을 열고 닫음 | 나무가 미끄러지고 톡 닿는 소리 | `src/voice.ts` |
 | 고양이가 걷고, 앉고, 눕고, 핥고, 하품함 | 발, 천, 털, 혀 | `src/voice.ts` |
 | 쓰다듬음 | 골골송. 천천히 커지고 천천히 잦아든다 | `src/voice.ts` |
 | 소리를 켜 둠 | 창밖의 바람과 겨울새 | `src/birds.ts` |
 
-소리는 모두 일레븐랩스로 만들어 `studio/miniature/cat.json`에 담고 `src/clips.ts`가 푼다. 2026-12-31에 21가지를 모두 담았다. 앱을 연 직후 파일이 다 풀리기 전에는 소리가 나지 않는다. 일레븐랩스 소리는 이 앱에서만 쓰고 따로 나누지 않는다.
+소리는 모두 일레븐랩스로 만들어 `studio/miniature/cat.json`에 담고 `src/clips.ts`가 푼다. 2026-12-31에 21가지를 모두 담았고, 2027-01-01에 종소리를 보탰다. 앱을 연 직후 파일이 다 풀리기 전에는 소리가 나지 않는다. 일레븐랩스 소리는 이 앱에서만 쓰고 따로 나누지 않는다.
 
 ## 3. 크기와 길이
 
@@ -102,6 +103,12 @@ close-up, natural real recording, dry quiet room, no music, no background noise
 | `오목눈이` | 오목눈이 | 1초 | 2 | A single long-tailed tit giving one very soft high thin trill |
 | `wind` | 창밖 바람 | 15초, 반복 | 1 | Very soft steady winter wind heard through a closed window, low and airy, no whistling, no gusts, no birds, no voices, no music, natural real recording |
 
+2027-01-01에 같은 설정(v3, 프롬프트 영향 30%, 자동 개선 끔)으로 만들었다.
+
+| 이름 | 소리 | 길이 | 벌 | 앞부분 |
+|---|---|---|---|---|
+| `bell` | 고양이가 들어올 때의 문 종 | 2초 | 4 | 가(놋쇠 종): A small brass shop door bell jingling once as a door gently opens, two or three light bright dings, soft and warm, natural fade<br>나(작은 방울 여러 개): A cluster of small round jingle bells hanging on a wooden door handle, shaken once as the door opens, one short light jingle, soft and delicate, natural fade<br>다(유리 풍경): A small thin glass wind chime hanging by a door, touched lightly once, two or three clear delicate tinkles, airy and soft, natural fade |
+
 - 새는 `close-up`으로 또렷하게 만든다. 멀리서 들리는 느낌과 유리창 너머의 울림은 앱이 입힌다.
 - 바람은 그 자체가 주변 소리여서 `close-up`, `dry quiet room`, `no background noise`를 붙이지 않는다.
 - `focus`는 세 음을 한 번만 낸다(원칙 2). `focus`와 `break`에는 `no music` 대신 `no background music`을 붙인다. 가락 자체를 빼지 않게 하려는 것이다.
@@ -130,6 +137,7 @@ close-up, natural real recording, dry quiet room, no music, no background noise
 | 2026-12-31 | 나무 딛기 `wood` | 가 1·3·4번, 나 3번 | 가 2번, 나 1·2·4번 |
 | 2026-12-31 | 집중 끝 알림 `focus` | 가(칼림바) 1번, 세 음으로 이음 | 가 2·3·4번, 나 모두 |
 | 2026-12-31 | 쉬는 시간 끝 알림 `break` | 나(마림바) 4번, 두 음으로 이음 | 가 모두, 나 1·2·3번 |
+| 2027-01-01 | 고양이가 들어올 때의 문 종 `bell` | 가(놋쇠 종) 1·2·3·4번. 번호는 따로 고르지 않아 네 개를 번갈아 낸다 | 나·다 모두 |
 
 고르지 않은 까닭은 따로 적어 둔 것이 없다. 번호는 한 프롬프트에서 나온 네 후보의 차례다.
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {rolldown} from 'rolldown';
 const build=await rolldown({input:'virtual',plugins:[{name:'entry',resolveId:id=>id==='virtual'?id:null,load:id=>id==='virtual'?"export * from './src/cloud.ts';export * from './src/crowd.ts';export * from './src/book.ts';export * from './src/store.ts';export * from './src/timer.ts'":null}],resolve:{},cwd:process.cwd()});
 const code=(await build.generate({format:'esm'})).output[0].code;await build.close();
-const {amid,Cloud,Crowd,Book,BOOK,Store,Timer,WHO,address,arrive,depart,shelf,who,BONUS}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+const {comer,Cloud,Crowd,Book,BOOK,Store,Timer,WHO,address,arrive,depart,shelf,who,BONUS}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 const MIN=60000,T0=new Date(2026,11,20,12).getTime();
 const drawer=()=>{const m=new Map();return {m,getItem:k=>m.get(k)??null,setItem:(k,v)=>void m.set(k,String(v)),removeItem:k=>void m.delete(k)}};
 /** 서버와 같은 규칙으로 맡는 가짜 서버. log 에 부른 것을 적는다 */
@@ -103,6 +103,6 @@ test('함께 집중하기는 집중하는 동안에만 잇고, 끊기면 점점 
  c.tick(false,154000);assert.ok(made[4].shut);
  const none=new Crowd('',()=>({who,look}),()=>{},Fake);none.tick(true,0);assert.equal(made.length,5)
 });
-test('정말 집중하는 사람의 고양이는 놀러 온 고양이와 다르게 부른다',()=>{
- assert.equal(amid('실버',1),'누군가의 실버와 함께');assert.equal(amid('샴',1),'누군가의 샴과 함께');assert.equal(amid('실버',3),'누군가의 실버 외 2마리와 함께')
+test('들어온 고양이를 털 이름과 알맞은 조사로 부른다',()=>{
+ assert.equal(comer('칡'),'칡고양이가');assert.equal(comer('샴'),'샴고양이가');assert.equal(comer('생닭'),'생닭이');assert.equal(comer('실버'),'실버가')
 });

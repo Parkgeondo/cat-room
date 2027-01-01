@@ -108,6 +108,7 @@
 | 동그란 도구 | `.tools button` | tool / tool-small | - | - | 0 | pill | glass-chip | text-on-dark |
 | 고르는 칸, 무늬 | `.coats button` | coat | label | medium | 0 | lg | fill-cell | text-on-dark |
 | 고르는 칸, 몸집 | `.rack button` | button | label | medium | 0 | lg | fill-cell | text-on-dark |
+| 고양이 말풍선 | `#bubble span` | - | label | bold | 6 | lg | fill-main | text-on-light |
 | 서랍 이름표 | `#tags button` | 30px | label | - | 5 | xs | - | - |
 | 책상 위 자리 | `#spots button` | spot | - | - | 0 | 50% | - | - |
 

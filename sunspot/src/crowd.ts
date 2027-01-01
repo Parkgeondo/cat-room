@@ -36,7 +36,5 @@ export class Crowd{
   ws.onclose=()=>{if(ws!==this.ws)return;this.ws=undefined;this.wait();this.clear()}
  }
 }
-/** 받침이 있으면 '과', 없으면 '와' */
-export const along=(name:string)=>name+((name.charCodeAt(name.length-1)-0xac00)%28?'과':'와')+' 함께';
-/** 정말로 지금 집중하고 있는 사람의 고양이와 함께라는 말. total 은 나 말고 집중하는 사람 수 */
-export const amid=(name:string,total:number)=>'누군가의 '+along(total>1?name+' 외 '+(total-1)+'마리':name);
+/** 들어온 고양이를 알리는 말의 앞부분. '칡'처럼 한 글자인 털은 고양이를 붙여 부르고, 받침에 맞춰 '이'나 '가'를 붙인다 */
+export const comer=(name:string)=>{const n=name.length<2?name+'고양이':name;return n+((n.charCodeAt(n.length-1)-0xac00)%28?'이':'가')};

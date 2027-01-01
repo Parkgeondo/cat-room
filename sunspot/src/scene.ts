@@ -377,6 +377,11 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  }
  /** 다른 사람의 고양이를 들일 수 있는지. 앞의 고양이가 다 나간 뒤에야 모습을 바꿀 수 있다 */
  const vacant=()=>!friend.cat.object.visible;
+ /** 놀러 온 고양이의 머리 바로 위가 화면 어디인지(점). 아직 화면에 들어오지 않았거나 나갔으면 null */
+ const overhead=()=>{
+  if(vacant())return null;const p=friend.cat.skel.bone('head').getWorldPosition(new V());p.y+=.15;p.project(cam);
+  return Math.abs(p.x)<.97?{x:(p.x+1)/2*size.x,y:(1-p.y)/2*size.y}:null
+ };
  /** 들어올 고양이의 모습을 갈아입힌다. 들이는 것은 setState 가 한다 */
  const invite=(l:Look)=>friend.wear(l);
  let last=performance.now(),acc=0,since=0,skip=0;
@@ -449,7 +454,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  // 그래픽 장치를 잃으면 오류 없이 빈 화면만 그려진다. 여는 중이면 까닭과 다시 여는 단추를 보인다
  if(renderer.getContext().isContextLost())throw new Error('그래픽 장치와 연결이 끊겼어요.');
  requestAnimationFrame(frame);
- return {setState,vacant,invite,resetCamera,
+ return {setState,vacant,invite,overhead,resetCamera,
   /** 소리를 끌 때 부른다 */
   hush(){own.noises?.hush()},
   /** 화면을 떠날 때 부른다. 누르고 있던 손가락을 모두 뗀 것으로 친다. 뗀 것을 듣지 못하면 다음 손가락이 둘째 손가락이 된다 */

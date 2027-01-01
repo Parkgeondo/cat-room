@@ -1,6 +1,6 @@
 // 집중하는 동안 이 기기 안에서 놀러 오는 고양이. 다른 사람과 이어진 것이 아니므로 사람의 별명을 붙이지 않고 털의 이름으로 부른다
 import {BUILDS,COATS,write} from './cat/looks';
-import {along,type Near} from './crowd';
+import type {Near} from './crowd';
 const MIN=60000;
 /** 집중을 시작하고 처음 올 때까지, 머무는 동안, 다음 고양이가 올 때까지(ms). 그 사이에서 무작위로 고른다 */
 const FIRST=[20000,90000],STAY=[4*MIN,9*MIN],GAP=[MIN,4*MIN];
@@ -23,5 +23,3 @@ export class Stray{
   this.told()
  }
 }
-/** 놀러 온 고양이와 함께라는 말 */
-export const beside=(name:string)=>'놀러 온 '+along(name);

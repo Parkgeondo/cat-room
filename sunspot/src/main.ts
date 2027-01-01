@@ -9,8 +9,8 @@ import {Timer} from './timer';
 import {BONUS,Book,LEAST,olds,slots,thing,wares} from './book';
 import {BOOK,Store} from './store';
 import {address,arrive,Cloud,depart,shelf,WHO,who} from './cloud';
-import {amid,Crowd,HALL,type Near} from './crowd';
-import {beside,Stray} from './stray';
+import {comer,Crowd,HALL,type Near} from './crowd';
+import {Stray} from './stray';
 import {Awake} from './awake';
 import {carried,dawn,first,spell,sums,week} from './diary';
 import {chime,claim,Flag,shown,Watch} from './bell';
@@ -119,7 +119,7 @@ function update(){
  if(drawn)counter();
  q('#track').hidden=!t.working;
  (q('#choose') as HTMLButtonElement).disabled=!ready||!view;
- q('#label').textContent=ready?'집중 시간':done?(demo?'체험 완료':rest?'휴식 완료':'집중 완료'):paused?'잠시 멈춤':rest?'쉬는 시간':demo?'방문 체험':company()||'집중하는 중';
+ q('#label').textContent=ready?'집중 시간':done?(demo?'체험 완료':rest?'휴식 완료':'집중 완료'):paused?'잠시 멈춤':rest?'쉬는 시간':demo?'방문 체험':'집중하는 중';
  q('#mode').hidden=!VISITS||!ready&&visit!==2;
  q('#mode i:last-child').toggleAttribute('hidden',!ready);
  q('#short').hidden=ready?!VISITS:done&&(rest||demo);
@@ -618,10 +618,25 @@ let guest:Near|null=null;
 function greet(){
  const near=stray.cat?[stray.cat]:crowd.near;
  if(guest&&!near.some(n=>n.id===guest!.id))guest=null;
- if(!guest&&view?.vacant()){const [n]=near;if(n){guest=n;view.invite(parse(n.look))}}
+ if(!guest&&view?.vacant()){const [n]=near;if(n){guest=n;view.invite(parse(n.look));ears.sound('bell',true);greeting(n,n.id===stray.cat?.id?comer(n.name)+' 놀러 왔어요':'누군가의 '+comer(n.name)+' 왔어요')}}
 }
-/** 함께하는 사람이 있으면 그 말 */
-const company=()=>{if(guest&&guest.id===stray.cat?.id)return beside(guest.name);const n=guest??crowd.near[0];return n?amid(n.name,crowd.total):''};
+/** 말풍선이 떠 있는 시간과, 고양이가 화면에 들어오기를 기다리는 시간(ms) */
+const SAY=4500,COMING=15000;
+/** 막 들어온 고양이 머리 위에 누가 왔는지 잠깐 띄운다. 고양이를 따라 움직이고, 고양이가 바뀌면 바로 거둔다 */
+function greeting(who:Near,text:string){
+ const b=q('#bubble'),from=performance.now();let since=0;b.classList.remove('shown');
+ const follow=()=>{
+  const now=performance.now(),at=guest===who?view?.overhead():null;
+  if(guest!==who||!since&&now-from>COMING||since&&(!at||now-since>SAY)){if(guest===who||!guest)b.classList.remove('shown');return}
+  if(at){
+   if(!since){since=now;b.querySelector('span')!.textContent=text;b.classList.add('shown')}
+   // 화면 끝에서는 풍선만 안쪽에 두고 꼬리는 고양이를 가리킨다
+   const half=(b.firstElementChild as HTMLElement).offsetWidth/2,x=Math.max(half+10,Math.min(innerWidth-half-10,at.x));
+   b.style.translate=x+'px '+at.y+'px';b.style.setProperty('--tail',Math.max(18-half,Math.min(half-18,at.x-x))+'px')
+  }
+  requestAnimationFrame(follow)
+ };follow()
+}
 /** 카카오로 떠난다. 서버가 꺼져 있으면 빈 화면으로 가게 되므로 먼저 두드려 본다 */
 async function login(b:HTMLButtonElement){
  b.disabled=true;

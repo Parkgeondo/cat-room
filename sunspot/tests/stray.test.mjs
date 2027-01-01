@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {rolldown} from 'rolldown';
 const build=await rolldown({input:'src/stray.ts'}),code=(await build.generate({format:'esm'})).output[0].code;await build.close();
-const {Stray,beside}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+const {Stray}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 const S=1000,MIN=60*S;
 /** 늘 같은 차례로 나오는 무작위 */
 const dice=seed=>()=>(seed=(seed*16807)%2147483647)/2147483647;
@@ -23,7 +23,4 @@ test('집중이 끝나면 바로 돌아가고, 다시 시작하면 처음부터 
  let told=0;const s=new Stray(()=>'cheese',()=>told++,()=>.999);
  s.tick(true,1);s.tick(true,1+90*S);assert.ok(s.cat);s.tick(false,2+90*S);assert.equal(s.cat,null);assert.equal(told,2);s.tick(false,3+90*S);assert.equal(told,2);
  s.tick(true,200*S);s.tick(true,215*S);assert.equal(s.cat,null)
-});
-test('사람으로 보이지 않게 고양이의 털 이름으로 부른다',()=>{
- assert.equal(beside('삼색이'),'놀러 온 삼색이와 함께');assert.equal(beside('샴'),'놀러 온 샴과 함께');assert.equal(beside('생닭'),'놀러 온 생닭과 함께')
 });
