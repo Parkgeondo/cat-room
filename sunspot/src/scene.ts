@@ -8,7 +8,7 @@ import {tailContact} from './cat/contact';
 import {ModelCat,bonesFromJson} from './cat/modelCat';
 import {PupilDriver} from './cat/pupil';
 import {Roam,homeSpot,leaving} from './cat/roam';
-import {DOOR,clearAisle} from './world/things';
+import {DOOR,SPOTS,clearAisle} from './world/things';
 import {Drawer,SETS,type Tag} from './world/drawer';
 import {Closeup,BESIDE} from './closeup';
 import {Acts} from './cat/acts';
@@ -502,6 +502,8 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
    // 누르고 있던 손가락은 앞의 화면에서 누른 것이므로, 떼어도 새로 고르는 물건을 옮기거나 호두를 만지지 않는다. 같은 물건의 목록만 다시 그린 것이면(same) 누른 것을 잊지 않는다
    if(!same){down=null;fingers.clear();spread=0}
    if(slots&&(close.on||!offering))resetCamera();offering=!!slots;if(slots)spots=slots;things?.offer(slots,chosen)},
+  /** 이 화면에서 고르게 할 자리. 세로로 긴 화면에서는 칸이 손가락보다 작아지지 않게, 평소에 거의 보이지 않는 양쪽 끝을 뺀다 */
+  reach(){return Object.keys(SPOTS).filter(id=>size.x>=size.y||SPOTS[id].at[0]>-.66&&SPOTS[id].at[0]<.37)},
   /** 방 전체를 보는 처음 자리에서 보이는, 물건 놓을 자리 */
   seen(){
    // 화면을 막 돌린 참이어도 카메라가 다 옮겨 간 자리에서 본다

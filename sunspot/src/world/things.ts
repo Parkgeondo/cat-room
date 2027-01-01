@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {CELLS,OLD,PITCH,PLACES} from './grid';
 
 // 정해진 자리에 놓는 물건: 코인으로 사는 일곱 가지와, 처음부터 방에 있던 여섯 가지. 바닥은 y 0, 앞은 +z 다. 길이는 m.
 
@@ -21,22 +22,24 @@ function noise(x:number,y:number,z:number){
 /** 놓을 자리: 바닥의 자리와 앞을 보는 방향(rad). 벽이면 걸 곳 */
 export const SPOTS:Record<string,{at:Rgb,face:number,wall?:boolean,hang?:boolean}>={
  leaf:{at:[-.41,0,-.395],face:-.10},left:{at:[-.27,0,-.385],face:-.06},mid:{at:[-.13,0,-.380],face:.04},right:{at:[.01,0,-.41],face:-.04},vase:{at:[.15,0,-.395],face:.08},
- bloom:{at:[.335,0,-.40],face:-.08},lamp:{at:[.90,0,-.40],face:-.35},
+ bloom:{at:[.36,0,-.395],face:-.08},lamp:{at:[.90,0,-.40],face:-.35},
  sill:{at:[-.82,.1106,-.515],face:.25},ledge:{at:[-.642,.1106,-.535],face:.12},pot:{at:[-.483,.1106,-.525],face:.05},
  hang:{at:[-.76,.34,-.355],face:.2,hang:true},hook:{at:[-.50,.34,-.355],face:.05,hang:true},
- tea:{at:[-.598,0,.138],face:.35},specs:{at:[-.365,0,.430],face:.15},note:{at:[.045,0,.475],face:-.05},
+ tea:{at:[-.62,0,.21],face:.35},specs:{at:[-.34,0,.49],face:.15},note:{at:[.01,0,.49],face:-.05},
  // 벽의 세로 나무살(x .114~.126, 벽보다 9.5mm 앞) 왼쪽의 빈 벽
  wall:{at:[.035,.335,-.6415],face:0,wall:true},
+ // 격자와 함께 생긴 자리. 자로 잰 듯 보이지 않게 칸마다 조금씩 다른 쪽을 본다
+ ...Object.fromEntries(PLACES.map(({id,x,z,big},i)=>[id,{at:[x,0,z] as Rgb,face:big?.05:((i*5)%7-3)*.045}])),
 };
-/** 덮은 노트는 네모나고 길다. 방석과 이웃한 자리에 걸치지 않고 발에도 밟히지 않게, 놓는 방향과 앞뒤(z), 옆(x)으로 비키는 거리 */
-const LAID:Record<string,[number,number,number]>={tea:[.03,.036,-.040],specs:[.10,.012,0]};
-/** 호두가 드나드는 줄(z)과, 방석 왼쪽 자리에서 가슴이 떨어져 지나갈 거리 */
-export const DOOR=-.14,BERTH=.32;
-/** 앞쪽 두 자리에서 가슴이 떨어져 지나갈 거리 */
+/** 덮은 노트는 네모나고 길어서, 네 칸을 벗어나지 않게 거의 똑바로 놓는다 */
+const LAID=.04;
+/** 호두가 드나드는 줄(z)과, 방석 왼쪽의 비켜 갈 곳(x, z)에서 가슴이 떨어져 지나갈 거리 */
+export const DOOR=-.14,BERTH=.32,ASIDE:[number,number]=[-.598,.138];
+/** 방석 앞의 비켜 갈 두 곳에서 가슴이 떨어져 지나갈 거리 */
 const APRON=.27;
-/** 방석 왼쪽과 앞쪽에 놓은 물건을 밟지 않게 길 찾기에서 그 둘레를 비운다 */
+/** 방석 왼쪽과 앞쪽에 놓은 물건을 밟지 않게 길 찾기에서 그 둘레를 비운다. 책상의 칸은 이렇게 다니는 길을 재어 깔았으므로, 여기를 고치면 grid.ts 도 다시 본다 */
 export function clearAisle(nav:{nx:number,nz:number,ok:Uint8Array,center(x:number,z:number):[number,number]}){
- for(let j=0;j<nav.nz;j++)for(let i=0;i<nav.nx;i++){const [x,z]=nav.center(i,j);if([['tea',BERTH],['specs',APRON],['note',APRON]].some(([id,far])=>{const {at}=SPOTS[id];return Math.hypot(x-at[0],z-at[2])<+far}))nav.ok[j*nav.nx+i]=0}
+ for(let j=0;j<nav.nz;j++)for(let i=0;i<nav.nx;i++){const [x,z]=nav.center(i,j);if([[...ASIDE,BERTH],[-.365,.430,APRON],[.045,.475,APRON]].some(([u,v,far])=>Math.hypot(x-u,z-v)<far))nav.ok[j*nav.nx+i]=0}
 }
 /** 창턱의 뒤쪽과 앞쪽 끝(z). 그늘이 허공에 걸리지 않게 여기서 자른다 */
 const LEDGE=[-.60,-.452];
@@ -44,11 +47,20 @@ const LEDGE=[-.60,-.452];
 export const BOARD={r:.064,top:.36,turn:.13,ring:.235};
 /** 받침이 face 만큼 돌아가 있을 때 끈 세 가닥이 지나는 곳. 나무 테까지 곧게 올라가 올려 둔 물건을 비키고, 그 위에서 모인다 */
 export const cords=(face=0):[Rgb,Rgb][]=>[0,1,2].flatMap((k):[Rgb,Rgb][]=>{const q=k*TAU/3+BOARD.turn-face,x=Math.cos(q)*BOARD.r,z=Math.sin(q)*BOARD.r;return [[[x,-.012,z],[x,BOARD.ring,z]],[[x,BOARD.ring,z],[0,BOARD.top,0]]]});
-/** 처음부터 방에 있던 물건. home 은 원래 자리, shade 는 구워 둔 그늘 그림에서 몇째 칸인지와 가운데(x, z), 반너비, 반깊이 */
-export interface Old{group:T.Group;home:string;shade?:[number,number,number,number,number]}
+/** 처음부터 방에 있던 물건. home 은 원래 자리, from 은 방 모형에서 놓여 있는 곳(없으면 home 의 자리), shade 는 구워 둔 그늘 그림에서 몇째 칸인지와 가운데(x, z), 반너비, 반깊이 */
+export interface Old{group:T.Group;home:string;from?:Rgb;shade?:[number,number,number,number,number]}
 
 /** 자리를 고를 때 표시를 붙일 곳. 고리는 위에서 보아도 창턱의 표시와 겹치지 않게 물건이 매달리는 높이에 둔다 */
 const mark=(id:string)=>{const {at,hang}=SPOTS[id],p=v3(...at);if(hang)p.y+=BOARD.ring;return p};
+/** 창턱의 칸. 창턱에는 화분의 잎이 서로 닿지 않게 책상보다 조금 넓게 놓는다 */
+const SILL:Record<string,Rgb>={sill:[-.82,.1106,-.525],ledge:[-.6515,.1106,-.525],pot:[-.483,.1106,-.525]};
+/** 책상에 까는 칸 하나: 옅게 채운 면과 그 둘레의 선. 물건과 호두에 가려진다 */
+function tile(){
+ const h=PITCH/2-.004,r=.018,line=(s:T.Shape|T.Path,q:number)=>{const c=Math.max(.001,r-(h-q));return s.moveTo(c-q,-q).lineTo(q-c,-q).quadraticCurveTo(q,-q,q,c-q).lineTo(q,q-c).quadraticCurveTo(q,q,q-c,q).lineTo(c-q,q).quadraticCurveTo(-q,q,-q,q-c).lineTo(-q,c-q).quadraticCurveTo(-q,-q,c-q,-q)};
+ const edge=line(new T.Shape(),h) as T.Shape;edge.holes.push(line(new T.Path(),h-.0028) as T.Path);
+ const g=new T.Group();for(const shape of [line(new T.Shape(),h-.0028) as T.Shape,edge]){const m=new T.Mesh(new T.ShapeGeometry(shape,6),new T.MeshBasicMaterial({transparent:true,depthWrite:false,fog:false,toneMapped:false}));m.renderOrder=3;g.add(m)}
+ g.rotation.x=-Math.PI/2;return g
+}
 /** 색을 가진 점을 모아 면을 만드는 그릇 */
 class Form{
  P:number[]=[];C:number[]=[];I:number[]=[];
@@ -126,6 +138,9 @@ export class Things{
  private around:T.IUniform<V[]>;
  private photo:T.Texture;
  private rings=new Map<string,T.Mesh>();
+ /** 책상과 창턱에 까는 칸. 놓을 자리를 고르는 동안만 보인다 */
+ private tiles=new Map<string,T.Group>();
+ private offered:string[]=[];
  private clock=0;
  private made='';
  /** 가게 그림은 바탕이 밝아 유리의 비침을 줄인다 */
@@ -369,7 +384,7 @@ export class Things{
  /** 서랍에 둘 모형. 원래 있던 물건은 방의 모양을 베끼고, 구워 둔 빛은 결만 남긴다 */
  model(id:string,around:T.IUniform<V[]>,shine=1):Thing{
   const old=this.olds[id];if(!old||id==='note')return this.make(id,id==='frame',around,shine);
-  const out=new T.Group(),at=v3(...SPOTS[old.home].at),back=new T.Matrix4(),p=v3();old.group.updateWorldMatrix(true,true);back.copy(old.group.matrixWorld).invert();
+  const out=new T.Group(),at=v3(...old.from??SPOTS[old.home].at),back=new T.Matrix4(),p=v3();old.group.updateWorldMatrix(true,true);back.copy(old.group.matrixWorld).invert();
   const copy=(o:T.Object3D)=>{
    // 옮길 때 다는 나무 받침은 뺀다
    if(o.name==='board')return;o.children.forEach(copy);if(!(o instanceof T.Mesh))return;
@@ -392,8 +407,7 @@ export class Things{
  }
  /** 물건이 이 자리에 놓였을 때의 자리와 방향. 고리에 거는 자리는 null */
  rest(id:string,slot:string){
-  const s=SPOTS[slot];if(!s||s.hang)return null;const at=v3(...s.at),laid=id==='note'?LAID[slot]:undefined;
-  if(laid){at.z+=laid[1];at.x+=laid[2]}return {at,face:laid?.[0]??(this.olds[id]&&id!=='note'?0:s.face)};
+  const s=SPOTS[slot];if(!s||s.hang)return null;return {at:v3(...s.at),face:id==='note'?slot==='note'?s.face:LAID:this.olds[id]?0:s.face};
  }
  /** 다 쓴 모양과 재질을 치운다. 사진은 다시 쓴다 */
  toss(o:T.Mesh|T.Points){const m=o.material as T.MeshStandardMaterial;o.geometry.dispose();if(m.map&&m.map!==this.photo&&m.map!==this.foot&&!m.userData.shared)m.map.dispose();m.dispose()}
@@ -417,20 +431,19 @@ export class Things{
   const kept=new Set([...this.put.values()].map(o=>o.old));for(const o of Object.values(this.olds))if(!kept.has(o))o.group.visible=false;
   for(const {id,slot} of list){
    if(!slot||this.put.has(slot)||!SPOTS[slot])continue;
-   const {at,face,wall,hang}=SPOTS[slot],p=v3(...at),old=this.olds[id],laid=id==='note'?LAID[slot]:undefined;
+   const {at,face,wall,hang}=SPOTS[slot],p=v3(...at),old=this.olds[id];
    if(old&&(id!=='note'||slot===old.home)){this.move(id,old,slot,p);continue}
-   if(laid){p.z+=laid[1];p.x+=laid[2]}
    this.around.value=this.light.around(p.clone().add(v3(0,wall?0:.05,wall?.02:0)));
    const thing=this.make(id,wall),wide=id==='walnut'?.085:id==='frame'?.18:.135,shade=wall?null:id==='note'?this.shadow(.27,.36,.70):this.shadow(wide,wide*(id==='frame'?.72:.9),.62);
    if(hang)thing.group.add(this.make('board').group);
-   thing.group.position.copy(p);thing.group.rotation.y=laid?.[0]??face;thing.group.name='thing:'+id;this.scene.add(thing.group);
+   thing.group.position.copy(p);thing.group.rotation.y=id==='note'?LAID:face;thing.group.name='thing:'+id;this.scene.add(thing.group);
    if(shade){shade.position.copy(p).add(v3(.004,.0016,.004));this.scene.add(shade)}
    this.put.set(slot,{id,thing,shade});
   }
  }
  /** 원래 있던 물건을 자리로 옮긴다. 구워 둔 빛은 두 자리의 밝기를 견주어 고친다 */
  private move(id:string,old:Old,slot:string,p:V){
-  const {group,home,shade}=old,from=v3(...SPOTS[home].at),by=p.clone().sub(from);
+  const {group,home,shade}=old,from=v3(...old.from??SPOTS[home].at),by=p.clone().sub(from);
   group.position.copy(by);group.visible=true;
   const high=id==='fern'?.2:.05,sum=(q:V,lit:boolean)=>{
    const out=this.light.around(q.clone().add(v3(0,high,0)));
@@ -495,7 +508,7 @@ export class Things{
  marks(cam:T.Camera){return Object.keys(SPOTS).map(id=>{const {x,y}=mark(id).project(cam);return {id,x,y}})}
  /** 자리마다 놓인 물건까지 담기는 둘레(m)와 높이가 화면의 어디에 오는지. 화면을 자리에 맞출 때 쓴다 */
  reaches(cam:T.Camera,ids:string[]){
-  const wide:Record<string,number>={tea:.13,specs:.16,note:.19,hang:.22,hook:.22},p=v3();
+  const wide:Record<string,number>={note:.21,hang:.22,hook:.22,...Object.fromEntries([...PLACES.filter(p=>p.big).map(p=>p.id),'tea','specs','bloom'].map(id=>[id,PITCH]))},p=v3();
   return ids.flatMap(id=>{const {at:[x,y,z],wall,hang}=SPOTS[id],r=wide[id]??.075;return [-1,1].flatMap(i=>[-1,1].flatMap(k=>[0,hang?.36:id==='bloom'?.26:.10].map(h=>{p.set(x+i*r,wall?y+k*r:y+h,wall?z:z+k*r).project(cam);return {x:p.x,y:p.y}})))})
  }
  /** 모두 창문 고리인지 */
@@ -503,16 +516,22 @@ export class Things{
  /** 광선에서 가장 가까운 자리. 멀리서 볼 때도 손가락으로 누를 수 있게, 거리 1에 finger 만큼은 받아 준다 */
  pick(ray:T.Raycaster,finger=0){
   let best='',near=1;
-  for(const [slot,r] of this.rings)if(r.visible){const d=ray.ray.distanceToPoint(r.position)/Math.max(.075,finger*ray.ray.origin.distanceTo(r.position));if(d<near){near=d;best=slot}}
+  for(const slot of this.offered){const at=mark(slot),d=ray.ray.distanceToPoint(at)/Math.max(.075,finger*ray.ray.origin.distanceTo(at));if(d<near){near=d;best=slot}}
   return best||null;
  }
- /** 놓을 수 있는 자리를 둥근 테로 보여 준다. null 이면 거둔다 */
+ /** 놓을 수 있는 자리를 보여 준다. 책상과 창턱에는 칸을 깔고, 벽과 고리에는 둥근 테를 두른다. null 이면 거둔다 */
  offer(slots:string[]|null,chosen=''){
-  for(const slot in SPOTS){
-   let r=this.rings.get(slot);const on=!!slots?.includes(slot);
+  this.offered=slots??[];
+  const flat=(id:string)=>OLD[id]??PLACES.find(p=>p.id===id)?.cover??(SILL[id]?[id]:null),want=new Set(this.offered.flatMap(id=>flat(id)??[])),mine=new Set(chosen&&slots?flat(chosen):null);
+  for(const id of new Set([...this.tiles.keys(),...want])){
+   let t=this.tiles.get(id);const on=want.has(id);
+   if(!t){const c=CELLS.find(c=>c.id===id),[x,y,z]=c?[c.x,0,c.z]:SILL[id];t=tile();t.position.set(x,y+.0032,z);this.scene.add(t);this.tiles.set(id,t)}
+   t.visible=on;const hot=mine.has(id);for(const [k,m] of (t.children as T.Mesh[]).entries()){const s=m.material as T.MeshBasicMaterial;s.color.set(hot?0xffb258:0xfff1cf);s.opacity=(k?[.62,1]:[.13,.42])[+hot]}
+  }
+  for(const slot of new Set([...this.rings.keys(),...this.offered])){
+   if(flat(slot))continue;let r=this.rings.get(slot);const on=this.offered.includes(slot),{wall}=SPOTS[slot];
    if(!r){
-    if(!on)continue;
-    const {wall}=SPOTS[slot];r=new T.Mesh(new T.RingGeometry(.044,.0505,56),new T.MeshBasicMaterial({color:0xfff1cf,transparent:true,depthTest:false,depthWrite:false,fog:false,toneMapped:false,side:T.DoubleSide}));
+    r=new T.Mesh(new T.RingGeometry(.044,.0505,56),new T.MeshBasicMaterial({color:0xfff1cf,transparent:true,depthTest:false,depthWrite:false,fog:false,toneMapped:false,side:T.DoubleSide}));
     r.position.copy(mark(slot));if(wall)r.position.z+=.012;else{r.position.y+=.004;r.rotation.x=-Math.PI/2}r.renderOrder=60;this.scene.add(r);this.rings.set(slot,r);
    }
    r.visible=on;r.scale.setScalar(slot===chosen?1.18:1);(r.material as T.MeshBasicMaterial).color.set(slot===chosen?0xffb258:0xfff1cf);
