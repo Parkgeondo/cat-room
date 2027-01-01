@@ -32,7 +32,7 @@
 | 서랍을 열고 닫음 | 나무가 미끄러지고 톡 닿는 소리 | `src/voice.ts` |
 | 고양이가 걷고, 앉고, 눕고, 핥고, 하품함 | 발, 천, 털, 혀 | `src/voice.ts` |
 | 쓰다듬음 | 골골송. 천천히 커지고 천천히 잦아든다 | `src/voice.ts` |
-| 소리를 켜 둠 | 창밖의 바람과 겨울새 | `src/birds.ts` |
+| 소리를 켜 둠 | 고른 배경음 하나: 창밖의 바람과 겨울새, 빗소리, 난로 소리 | `src/birds.ts` |
 
 소리는 모두 일레븐랩스로 만들어 `studio/miniature/cat.json`에 담고 `src/clips.ts`가 푼다. 2026-12-31에 21가지를 모두 담았다. 앱을 연 직후 파일이 다 풀리기 전에는 소리가 나지 않는다. 일레븐랩스 소리는 이 앱에서만 쓰고 따로 나누지 않는다.
 
@@ -102,8 +102,15 @@ close-up, natural real recording, dry quiet room, no music, no background noise
 | `오목눈이` | 오목눈이 | 1초 | 2 | A single long-tailed tit giving one very soft high thin trill |
 | `wind` | 창밖 바람 | 15초, 반복 | 1 | Very soft steady winter wind heard through a closed window, low and airy, no whistling, no gusts, no birds, no voices, no music, natural real recording |
 
+2027-01-01에 배경음 둘을 같은 설정으로 만들었다. 한 번에 200크레딧이 들었다. 후보가 넷씩 나왔고, 하나씩 골랐다. 귀에 들리는 크기를 `wind`에 맞춰 담는다. 배경음을 바꿔도 크기가 달라지지 않게 하려는 것이다.
+
+| 이름 | 소리 | 길이 | 벌 | 앞부분 |
+|---|---|---|---|---|
+| `rain` | 빗소리 | 15초, 반복 | 1 | Soft steady light rain heard from inside a quiet room through a closed window, small drops pattering on a wooden window sill, even and calm, no thunder, no wind gusts, no dripping tap, no birds, no voices, no music, natural real recording |
+| `fire` | 난로 소리 | 15초, 반복 | 1 | Small wood stove fire burning quietly across a calm room, soft low flames with occasional gentle wood crackles, even and steady, no loud pops, no hissing, no wind, no footsteps, no voices, no music, natural real recording |
+
 - 새는 `close-up`으로 또렷하게 만든다. 멀리서 들리는 느낌과 유리창 너머의 울림은 앱이 입힌다.
-- 바람은 그 자체가 주변 소리여서 `close-up`, `dry quiet room`, `no background noise`를 붙이지 않는다.
+- 바람, 빗소리, 난로 소리는 그 자체가 주변 소리여서 `close-up`, `dry quiet room`, `no background noise`를 붙이지 않는다.
 - `focus`는 세 음을 한 번만 낸다(원칙 2). `focus`와 `break`에는 `no music` 대신 `no background music`을 붙인다. 가락 자체를 빼지 않게 하려는 것이다.
 - 일레븐랩스는 "세 음"이라고 적어도 한 음만 울리게 만들었다(후보 16개를 잰 결과). 그래서 녹음된 한 음의 높이만 바꿔 0.3초 간격으로 잇는다. `focus`는 도·미·솔처럼 세 음, `break`는 도·솔처럼 두 음이다.
 - 담을 때는 앞뒤 빈 곳을 자르고, 전에 코드로 내던 소리보다 크게 들리지 않게 낮춘다. 드러눕기와 앞발로 잡기는 닿는 순간이 움직임보다 늦지 않게 앞을 더 자르고, 서랍 닫기는 톡 소리가 0.7초에 나게 앞을 비운다.
@@ -130,6 +137,8 @@ close-up, natural real recording, dry quiet room, no music, no background noise
 | 2026-12-31 | 나무 딛기 `wood` | 가 1·3·4번, 나 3번 | 가 2번, 나 1·2·4번 |
 | 2026-12-31 | 집중 끝 알림 `focus` | 가(칼림바) 1번, 세 음으로 이음 | 가 2·3·4번, 나 모두 |
 | 2026-12-31 | 쉬는 시간 끝 알림 `break` | 나(마림바) 4번, 두 음으로 이음 | 가 모두, 나 1·2·3번 |
+| 2027-01-01 | 빗소리 `rain` | 1번 | 2·3·4번 |
+| 2027-01-01 | 난로 소리 `fire` | 1번 | 2·3·4번 |
 
 고르지 않은 까닭은 따로 적어 둔 것이 없다. 번호는 한 프롬프트에서 나온 네 후보의 차례다.
 

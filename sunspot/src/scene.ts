@@ -454,6 +454,8 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   hush(){own.noises?.hush()},
   /** 화면을 떠날 때 부른다. 누르고 있던 손가락을 모두 뗀 것으로 친다. 뗀 것을 듣지 못하면 다음 손가락이 둘째 손가락이 된다 */
   away(){fingers.clear();down=null;grip=null;own.pet.stop();own.noises?.hush()},
+  /** 손이 나와 머리를 몇 번 쓰다듬는 것을 보여 준다. 고양이가 놀러 나가 있으면 하지 않는다 */
+  stroke(times:number){if(mode!==2&&!petting())own.pet.pat(times)},
   /** 꾸미기를 열고 닫는다. 여는 동안에는 고양이가 제자리에 머문다. 얼마나 다가가 있었든 온몸이 보이는 거리와 처음 방향으로 가고, 닫으면 열기 전에 보던 배율과 방향으로 돌아온다 */
   pose(on:boolean){
    if(on===posing)return;posing=on;own.pet.stop();down=null;fingers.clear();spread=0;

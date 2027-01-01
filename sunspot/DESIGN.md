@@ -60,6 +60,9 @@
 | 한 일의 결과 | 잠깐 뜨는 안내 | `toast()` | 한 문장. 누를 것을 넣지 않는다 |
 | 켜고 끄기 | 스위치 | `.switch` | 바로 적용된다. 이름은 켰을 때 일어나는 일로 쓴다 |
 | 시간 고르기 | 다이얼 | `.dial` | 자주 쓰는 값은 아래에 단추로 함께 둔다 |
+| 셋 가운데 하나 고르기 | 나란한 칸 | `.quick` | 누르면 바로 보이거나 들린다. 으뜸 단추에 고른 이름을 담고, 정하지 않고 닫으면 쓰던 것으로 돌아간다 |
+| 처음 쓰는 사람에게 알리기 | 이용 안내 | `#panel.guide` | 한 장에 한 문장, 세 장까지. 글이 말하는 모습을 방에서 실제로 보인다. 기록이 없는 사람이 처음 열 때 한 번만 나온다 |
+| 아직 비어 있을 때 | 빈 화면 | `#options .none` | 비어 있는 까닭 한 줄, 채우는 법 한 줄, 으뜸 단추 하나. 빈 그래프를 그리지 않는다 |
 | 물건 고르기 | 이름표와 가게 안내판 | `#tags`, `#card` | 물건은 목록이 아니라 서랍 속에 실제로 놓아 보인다 |
 
 모든 컴포넌트는 보통, 고름, 누를 수 없음, 키보드로 짚음의 모양이 서로 다르다. 누르는 자리는 44px, 좁은 곳에서도 40px보다 작지 않게 한다. 보이는 크기가 더 작으면 누르는 자리만 넓힌다.
@@ -105,6 +108,7 @@
 | 왼쪽 위 알약 | `#today, #shop` | chip / chip-small | label / small | medium | 3 6 / 2 4 | pill | glass-chip | text-on-dark |
 | 꾸미기 알약 | `#dress` | chip / chip-small | label | medium | - / 0 | pill | glass-chip | text-on-dark |
 | 시계 위 알약 | `#choose` | 28px | label | medium | 6 | pill | glass-timer | text-on-dark |
+| 배경음 이름 | `#which` | chip | label | medium | 5 3 | pill | fill-cell | text-on-dark |
 | 동그란 도구 | `.tools button` | tool / tool-small | - | - | 0 | pill | glass-chip | text-on-dark |
 | 고르는 칸, 무늬 | `.coats button` | coat | label | medium | 0 | lg | fill-cell | text-on-dark |
 | 고르는 칸, 몸집 | `.rack button` | button | label | medium | 0 | lg | fill-cell | text-on-dark |
@@ -123,6 +127,8 @@
 | 기록의 하루 막대 | `.chart .day` | - | - | - | 0 | sm | - | text-on-light |
 | 닫기 | `#close` | chip | - | - | 0 | 50% | paper-sand | text-on-light |
 | 덜 중요한 할 일 | `#options .plain` | 49px | lead | medium | 6 | md | - | text-on-light |
+| 건너뛰기 | `#options .skip` | button | body | regular | 4 | md | - | text-on-light-soft |
+| 계정에 보관하기 | `#options .me` | - | lead | bold | 6 | md | - | text-on-light |
 | 둘 중 고르기 | `#options > button` | 49px | lead | bold | 6 | md | - | text-on-light |
 
 **판**
@@ -132,7 +138,7 @@
 | 종이 판 | `#panel` | 385px / - | 9 | panel | paper-base | text-on-light |
 | 알림 모달 | `#notice` | 320px | 9 | panel | paper-base | text-on-light |
 | 가게 안내판 | `#card` | 460px / 94vw | 7 / 5 | panel | glass-panel | text-on-dark |
-| 소리 막대 | `#volume` | - | 7 3 | pill | glass-panel | text-on-dark |
+| 소리 막대 | `#volume` | - | 3 | pill | glass-panel | text-on-dark |
 
 판을 어디에 띄우는지는 5번에 있다. 꾸미기 알약은 글이 보이면 왼쪽 위 알약과 여백이 같고, 폭 880px까지는 아이콘만 남아 여백도 달라진다.
 
@@ -142,6 +148,10 @@
 |---|---|---|---|---|---|
 | 종이 판 제목 | `#panel h2` | heading | bold | - | text-on-light |
 | 종이 판 작은 제목 | `#options h3` | body | bold | - | text-on-light |
+| 이용 안내의 문장 | `#options .line` | heading | bold | 1.4 | text-on-light |
+| 가장 큰 숫자 | `.weeks b` | number / - | bold | 1.2 | text-on-light |
+| 빈 화면의 까닭 | `#options .none b` | lead | bold | - | text-on-light |
+| 빈 화면의 설명 | `#options .none p` | body | regular | 1.6 | text-on-light-soft |
 | 종이 판 설명 | `#options > p` | label | regular | 1.6 | text-on-light-soft |
 | 알림 모달 제목 | `#notice h2` | title | bold | - | text-on-light |
 | 알림 모달 글 | `#notice p` | body | regular | 1.6 | text-on-light-soft |
@@ -201,7 +211,7 @@
 - 높이는 화면의 62%까지다. 낮은 화면에서는 으뜸 단추가 보이도록 460px까지 쓴다.
 - 판이 올라온 만큼 방을 위로 올린다(원칙 7).
 - 넓은 화면과 눕힌 화면에서는 가운데에 뜬다. 이때는 아직 고양이를 가린다.
-- 안에서는 제목, 내용, 으뜸 단추 차례로 쌓고, 글 시작선은 하나로 맞춘다(원칙 4).
+- 안에서는 제목, 내용, 으뜸 단추 차례로 쌓고, 글 시작선은 하나로 맞춘다(원칙 4). 글은 모두 24px에서 시작하고, 왼쪽에서 글이 시작하는 칸은 안쪽 여백만큼 바깥으로 내민다.
 
 **간격**: 판과 단추 안에서는 `space-1`(4px)부터 `space-9`(24px)까지만 쓴다.
 
@@ -244,8 +254,6 @@
 
 | 원칙 | 어디 | 무엇이 |
 |---|---|---|
-| 3 | 함께한 기록 | 끝까지 마친 집중과 함께한 시간이 같은 크기 칸에 있다 |
-| 4 | 집중 시간과 다른 종이 판 | 설명은 판 끝에서 24px, 칸 안의 글은 39px에서 시작한다. 그만할까요도 15px, 함께한 기록은 10px 어긋난다 |
 | 컴포넌트 | 종이 판의 닫기 | 휴대폰에서 누르는 자리가 36px이다 |
 | 8 | 꾸미기, 사진 아이콘 | 꾸미기는 발가락 선이 겹치고, 사진은 렌즈와 몸통 사이가 0.2px이다 |
 | 8 | 모든 아이콘 | 24px 칸에 2px이 아니라 1.7px로 그린다. 크기에 따라 줄어들어 보이는 굵기가 펼치기 1.1px, 재생 1.3px, 오늘과 코인 1.4px, 닫기 1.6px로 다르다 |
