@@ -1,0 +1,24 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="strict-origin-when-cross-origin"><link rel="canonical" href="https://nearthecat.com/"><title>내 곁의 고양이</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:20px;padding:24px;box-sizing:border-box;background:#f7e2c0;color:#48311d;font:16px/1.5 Pretendard,sans-serif;text-align:center}p{margin:0}a{padding:12px 24px;border-radius:24px;background:#b4572b;color:#fff8e9;text-decoration:none}</style></head>
+<body><p>새 주소로 이사했어요.<br>쓰던 기록을 가지고 갈게요.</p><a href="https://nearthecat.com/">새 주소로 가기</a>
+<script>
+// 예전 주소(parkgeondo.github.io/cat-room)에 남겨 두는 화면. 이 브라우저의 기록을 담아 새 주소로 보낸다. 받는 곳은 src/move.ts
+// 여기 있던 기록은 지우지 않는다. 옮기다 잘못되어도 다시 열면 된다
+(async function(){
+ var to='https://nearthecat.com/',a=document.querySelector('a'),o={},n=0;
+ try{
+  ['book','desk','look','loud','quiet','bed','meet','guide','photo'].forEach(function(k){
+   k='sunspot:'+k+':v1';var v=localStorage.getItem(k);
+   // 사진은 커서, 주소가 너무 길어질 것 같으면 두고 간다
+   if(v!==null&&!(k==='sunspot:photo:v1'&&v.length>300000)){o[k]=v;n++}
+  });
+  if(n){
+   var raw=new TextEncoder().encode(JSON.stringify(o)),kind='p';
+   if(window.CompressionStream){raw=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());kind='g'}
+   for(var s='',i=0;i<raw.length;i+=8192)s+=String.fromCharCode.apply(null,raw.subarray(i,i+8192));
+   to+='#move='+kind+btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'')
+  }
+ }catch(e){console.error(e)}
+ a.href=to;location.replace(to)
+})()
+</script></body></html>
