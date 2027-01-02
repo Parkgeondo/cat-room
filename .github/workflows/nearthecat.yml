@@ -1,0 +1,38 @@
+# hodu-study 에 새 앱(docs)이 올라오면 https://nearthecat.com/ 에도 똑같이 올린다
+name: nearthecat.com에 올리기
+on:
+  push:
+    branches: [hodu-study]
+    paths: [docs/**, .github/workflows/nearthecat.yml]
+permissions: {}
+concurrency:
+  group: nearthecat
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 새 앱을 옮긴다
+        env:
+          # nearthecat 저장소에만 올릴 수 있는 열쇠
+          KEY: ${{ secrets.NEARTHECAT_KEY }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          (umask 077; printf '%s\n' "$KEY" > ~/.ssh/id_ed25519)
+          curl -fsS https://api.github.com/meta | jq -r '.ssh_keys[]|"github.com "+.' > ~/.ssh/known_hosts
+          # 연달아 올라와도 뒤처진 판이 덮지 않게, 늘 지금의 hodu-study 를 옮긴다
+          git clone -q --depth 1 --branch hodu-study "https://github.com/$GITHUB_REPOSITORY.git" app
+          git clone -q --depth 1 git@github.com:Parkgeondo/nearthecat.git site
+          made=$(git -C app rev-parse --short HEAD)
+          test "$(stat -c %s app/docs/index.html)" -gt 5000000
+          grep -q '<title>내 곁의 고양이' app/docs/index.html
+          cp app/docs/index.html app/docs/THREE-LICENSE.txt site/
+          cd site
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add index.html THREE-LICENSE.txt
+          if git diff --cached --quiet; then echo "이미 최신이에요 ($made)"; exit; fi
+          git commit -q -m "cat-room $made 을 공개하기"
+          git push -q origin HEAD:main
+          echo "올렸어요 ($made)"

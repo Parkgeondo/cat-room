@@ -26,6 +26,6 @@ npm test
 npm run dev
 ```
 
-Node.js 22.14에서 확인했습니다. `npm run build`는 모델과 서재를 포함하는 단일 파일 `docs/index.html`을 생성합니다. 공개할 때는 빌드한 것을 커밋해 `hodu-study`에 올린 다음 `npm run release`를 실행합니다. `hodu-study`의 `docs`를 [nearthecat](https://github.com/Parkgeondo/nearthecat) 저장소로 옮겨 https://nearthecat.com/ 에 공개합니다. `hodu-study`에 올리는 것만으로는 공개되지 않습니다. 예전 주소(parkgeondo.github.io/cat-room)는 `moved` 브랜치의 이사 안내 화면이고, 쓰던 기록을 새 주소로 보냅니다. 오프라인에서는 이 HTML을 내려받아 직접 열 수 있습니다.
+Node.js 22.14에서 확인했습니다. `npm run build`는 모델과 서재를 포함하는 단일 파일 `docs/index.html`을 생성합니다. 빌드한 것을 커밋해 `hodu-study`에 올리면 GitHub Pages의 예전 주소(https://parkgeondo.github.io/cat-room/)에 공개되고, `.github/workflows/nearthecat.yml`이 [nearthecat](https://github.com/Parkgeondo/nearthecat) 저장소로 옮겨 https://nearthecat.com/ 에도 공개합니다. 기록은 주소마다 따로 저장됩니다. 나중에 예전 주소를 닫을 때 쓸, 기록을 새 주소로 보내는 이사 안내 화면은 `moved` 브랜치에 있습니다. 오프라인에서는 이 HTML을 내려받아 직접 열 수 있습니다.
 
 [Three.js 사용 고지](docs/THREE-LICENSE.txt)
