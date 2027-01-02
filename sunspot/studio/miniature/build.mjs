@@ -9,7 +9,8 @@ const b64=p=>readFileSync(p).toString('base64');
 const PELTS=['mackerel','tuxedo','sphynx','calico','tortie','siamese','silver'];
 const ASSETS=['light','drape','shade','wood','linen','plaster','view','env'];
 
-const bundle=await rolldown({input:'src/main.ts',platform:'browser',plugins:[{
+const toss=process.argv[3]==='--toss'?await import('../../toss/plugin.mjs'):null;
+const bundle=await rolldown({input:'src/main.ts',platform:'browser',plugins:[...(toss?[toss.plugin]:[]),{
  name:'miniature',transform(code,id){
   const cat=tune(code,id);if(cat)return cat;
   if(id.replaceAll('\\','/').endsWith('/src/scene.ts')){
@@ -55,6 +56,6 @@ const step=n=>{got+=n;return `<script>ready(${(.04+.66*got/packed.length).toFixe
 const pieces=packed.replace(/(<script id="([\w-]+)"[^>]*>)([^<]*)<\/script>/g,(all,open,id,text)=>{
  let out='';for(let i=0;i<text.length;i+=PIECE){const part=text.slice(i,i+PIECE);out+=(i?`<script type="application/octet-stream" data-more="${id}">`:open)+part+'</script>'+step(part.length)}return out});
 page=edit(page,'<script id="model" type="application/octet-stream">_BASE64_</script>',pieces,'html: assets');
-page=edit(page,'/*SCRIPT*/',bare(output[0].code).replaceAll('</script','<\\/script'),'html: script');
+page=edit(page,'/*SCRIPT*/',(toss?await toss.wrap(bare(output[0].code)):bare(output[0].code)).replaceAll('</script','<\\/script'),'html: script');
 
 writeFileSync(process.argv[2]||'../docs/index.html',page);

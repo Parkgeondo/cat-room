@@ -9,10 +9,13 @@ concurrency:
   group: nearthecat
 jobs:
   copy:
+    outputs:
+      revision: ${{ steps.publish.outputs.revision }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: 새 앱을 옮긴다
+        id: publish
         env:
           # nearthecat 저장소에만 올릴 수 있는 열쇠
           KEY: ${{ secrets.NEARTHECAT_KEY }}
@@ -24,6 +27,7 @@ jobs:
           # 연달아 올라와도 뒤처진 판이 덮지 않게, 늘 지금의 hodu-study 를 옮긴다
           git clone -q --depth 1 --branch hodu-study "https://github.com/$GITHUB_REPOSITORY.git" app
           git clone -q --depth 1 git@github.com:Parkgeondo/nearthecat.git site
+          echo "revision=$(git -C app rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           made=$(git -C app rev-parse --short HEAD)
           test "$(stat -c %s app/docs/index.html)" -gt 5000000
           grep -q '<title>내 곁의 고양이' app/docs/index.html
@@ -36,3 +40,46 @@ jobs:
           git commit -q -m "cat-room $made 을 공개하기"
           git push -q origin HEAD:main
           echo "올렸어요 ($made)"
+
+  toss:
+    name: 앱인토스 테스트 번들 업로드
+    needs: copy
+    if: github.ref == 'refs/heads/hodu-study'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: sunspot/toss
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.copy.outputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: 앱과 토스 빌드 도구 설치
+        run: |
+          npm ci --prefix .. --no-audit --no-fund
+          npm ci --no-audit --no-fund
+      - name: 토스 번들 빌드
+        run: |
+          npm run build
+          test -s nearthecat.ait
+      - name: 테스트 버전만 업로드
+        env:
+          AIT_API_KEY: ${{ secrets.AIT_API_KEY }}
+          REVISION: ${{ needs.copy.outputs.revision }}
+        run: |
+          if [[ -z "$AIT_API_KEY" ]]; then
+            echo "::error::GitHub Actions에 AIT_API_KEY를 등록한 뒤 실패한 작업을 다시 실행하세요."
+            exit 1
+          fi
+          # 공개 로그에 테스트 전용 링크를 남기지 않는다.
+          if ! ./node_modules/.bin/ait deploy --location ./nearthecat.ait --memo "Web ${REVISION:0:12}" > /dev/null 2>&1; then
+            echo "::error::토스 업로드에 실패했습니다. 키 권한과 앱 ID를 확인하세요."
+            exit 1
+          fi
+          echo "토스 테스트 버전 업로드 완료 ($REVISION)"
