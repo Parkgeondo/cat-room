@@ -105,13 +105,19 @@ function update(){
  crowd.tick(meet.on&&t.kind==='focus'&&t.phase==='active',performance.now());
  // 지금 집중하는 사람이 있으면 그 사람의 고양이를 들이고, 아무도 없을 때만 혼자 놀러 온다. 잠시 멈춘 동안에는 놀러 온 고양이가 기다려 준다
  stray.tick(!crowd.near.length&&t.kind==='focus'&&(t.phase==='active'||t.phase==='paused'),performance.now());greet();entrust();
- const sec=Math.ceil(t.left/1000),text=[Math.floor(sec/60),sec%60].map(n=>String(n).padStart(2,'0')).join(':');
+ // 안내는 화면에서만 시간을 센다. 실제 시계와 기록, 방문 연결은 그대로 둔다.
+ const demoStep=document.body.dataset.guide;
+ if(demoStep&&t.phase!=='ready'&&panel.open)panel.close();
+ const preview=t.phase==='ready'&&panel.open?demoStep:undefined;
+ const showing=preview==='focus'||preview==='friend';
+ const left=showing?Math.max(0,t.duration-(performance.now()-guideStart)):t.left;
+ const sec=Math.ceil(left/1000),text=[Math.floor(sec/60),sec%60].map(n=>String(n).padStart(2,'0')).join(':');
  if(q('#clock').textContent!==text)q('#clock').textContent=text;
- q('#bar').style.width=(100-t.left*100/t.duration)+'%';
- const visit=visiting(),state=[t.mode,t.kind,t.phase,visit,dawn(Date.now()),store.book.today(Date.now()),store.book.coins,store.book.debt,store.owing,JSON.stringify(store.book.seats)].join('/');
+ q('#bar').style.width=(100-left*100/t.duration)+'%';
+ const visit=visiting(),state=[preview,t.mode,t.kind,t.phase,visit,dawn(Date.now()),store.book.today(Date.now()),store.book.coins,store.book.debt,store.owing,JSON.stringify(store.book.seats)].join('/');
  if(lastView===state)return;lastView=state;
  const done=t.phase==='done',ready=t.phase==='ready',paused=t.phase==='paused',demo=t.kind==='demo',rest=t.kind==='break';
- view?.setState(t.working&&!rest,visit);
+ view?.setState(showing||t.working&&!rest,preview==='friend'?1:visit,preview==='friend');
  q('#today span').textContent='오늘 '+store.book.today(Date.now())+'분';
  document.title=done&&!demo?(rest?'쉬는 시간이 끝났어요':'집중이 끝났어요')+' | '+title:title;
  q('#coins').textContent=String(store.book.coins);q('#shop').setAttribute('aria-label','코인 '+store.book.coins+'개, '+(drawn?'서랍 닫기':'가게 열기'));
@@ -121,9 +127,9 @@ function update(){
  // 친구가 오가면 화면에 보이는 자리가 달라진다
  if(placing)again();
  if(drawn)counter();
- q('#track').hidden=!t.working;
+ q('#track').hidden=!t.working&&!showing;
  (q('#choose') as HTMLButtonElement).disabled=!ready||!view;
- q('#label').textContent=ready?'집중 시간':done?(demo?'체험 완료':rest?'휴식 완료':'집중 완료'):paused?'잠시 멈춤':rest?'쉬는 시간':demo?'방문 체험':'집중하는 중';
+ q('#label').textContent=showing?'집중하는 중':ready?'집중 시간':done?(demo?'체험 완료':rest?'휴식 완료':'집중 완료'):paused?'잠시 멈춤':rest?'쉬는 시간':demo?'방문 체험':'집중하는 중';
  // 옆 단추가 나타나거나 사라질 때만 실제 이동 거리를 잰다. 매초 숫자가 바뀔 때는 재지 않는다.
  const go=q('#go'),short=q('#short'),hideShort=ready?!VISITS:done&&(rest||demo);
  const move=short.hidden!==hideShort&&!q('footer').hidden&&matchMedia('(prefers-reduced-motion:no-preference)').matches;
@@ -740,23 +746,33 @@ function swapped(){
 
 // ---- 이용 안내 ----
 /** 처음 연 사람에게 한 장에 한 문장씩 알린다. 글과 함께 방에서 그 모습을 보인다 */
-const GUIDE:[string,'pet'|'focus'|'shop'][]=[['고양이를 누른 채 문지르면\n쓰다듬을 수 있어요','pet'],['5분 이상 집중하면\n코인을 받아요','focus'],['코인으로 물건을 데려와\n책상에 놓아요','shop']],guided=new Flag('sunspot:guide:v1',box);
-/** 고양이를 쓰다듬는 손을 되풀이해 보이는 때 */
-let strokes=0;
+const GUIDE=[
+ ['집중을 시작하면\n고양이가 곁에서 잠들어요','focus'],
+ ['집중하는 동안 다른 고양이가\n놀러 오기도 해요','friend'],
+ ['함께 집중하며 모은 코인으로\n책상을 꾸며 보세요','shop'],
+] as const;
+const guided=new Flag('sunspot:guide:v1',box);
+let guideStart=0;
 function guide(n=0){
  const [line,what]=GUIDE[n],o=q('#options'),last=n===GUIDE.length-1,body=document.body;page='';q('h2').textContent='이용 안내';o.replaceChildren();
  const top=add(o,'div','','step');add(top,'span',(n+1)+' / '+GUIDE.length);if(!last)add(top,'button','건너뛰기','skip').onclick=()=>panel.close();
  const p=add(o,'p',line,'line');p.id='guided';p.tabIndex=-1;
- const b=add(o,'button',last?'시작하기':'다음','main');b.onclick=()=>{if(last)panel.close();else guide(n+1)};
+ const b=add(o,'button',last?'함께 시작하기':'다음','main');b.onclick=()=>{if(last)panel.close();else guide(n+1)};
  body.dataset.guide=what;panel.classList.add('guide');panel.setAttribute('aria-describedby','guided');if(!panel.open)panel.showModal();
  // 글에 머물러 읽어 주기가 문장부터 읽게 한다
- p.focus({preventScroll:true});clearInterval(strokes);strokes=0;
- // 판이 올라오고 방이 자리를 잡은 뒤에 손이 나온다
- if(what==='pet'){let t=0;strokes=window.setInterval(()=>{if(t++%6===1)view?.stroke(2)},1000)}
+ p.focus({preventScroll:true});
+ if(!n)guideStart=performance.now();
+ update();
  if(what==='shop')view?.drawer?.show(outside()).catch(e=>console.error(e))
 }
 panel.addEventListener('close',()=>{
- if(!document.body.dataset.guide)return;clearInterval(strokes);strokes=0;delete document.body.dataset.guide;panel.classList.remove('guide');panel.removeAttribute('aria-describedby');view?.drawer?.shut();guided.set(true);q(reopened?'#info':'#go').focus({preventScroll:true});reopened=false
+ if(!document.body.dataset.guide)return;
+ const finished=document.body.dataset.guide==='shop'&&!reopened;
+ delete document.body.dataset.guide;panel.classList.remove('guide');panel.removeAttribute('aria-describedby');view?.drawer?.shut();guided.set(true);update();
+ if(finished&&!matchMedia('(prefers-reduced-motion: reduce)').matches)window.setTimeout(()=>{
+  if(!covered()&&!document.hidden&&!drawn&&!placing&&!dressing&&timer.phase==='ready')view?.stroke(2)
+ },1800);
+ q(reopened?'#info':'#go').focus({preventScroll:true});reopened=false
 });
 /** 오른쪽 위 단추로 다시 연 안내인지. 닫으면 그 단추로 돌아간다 */
 let reopened=false;

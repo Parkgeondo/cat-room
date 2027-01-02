@@ -230,7 +230,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
    pet.before();acts.before();cat.update(dt*pace);acts.after(dt);pet.after(dt);mouth?.set(acts.open,acts.tongue,acts.curl);
    // 손을 붙잡고 차는 동안에는 눈동자가 커진다
    pupil.update(dt,cat);wild=T.MathUtils.damp(wild,acts.hold?.85:0,12,dt);const iris=Math.max(pupil.value,wild);model.setPupil(Math.max(.25,iris));
-   noises?.update(dt,true);
+   noises?.update(dt,!guest||!originals.size);
    cat.tailWag=nap?.35:1;
    smile=T.MathUtils.damp(smile,clock<petEnd?1:nap?.35:0,5,dt);
    expression(cat.eyeClose,iris,clock,smile,cat.sit&&lying,acts.open);
@@ -257,7 +257,10 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   function press(){if(visible)sole?.each(.145,(x,y,z,light)=>{for(const c of cushions)c.touch(x,y,z,light)})}
   /** 첫 장면 전에 자세만 나아가게 한다. 표정이 살갗의 모양을 바꾸므로, 천을 누르기 전에 함께 입힌다 */
   function settle(dt:number){cat.update(dt);expression(cat.eyeClose,pupil.value,0,0,cat.sit&&lying)}
-  return {cat,acts,pet,noises,pile:(n:number)=>body?.pile(n),wear:(l:Look)=>void body?.wear(l).catch(console.error),praise(){petEnd=clock+1.1},model,root,walk,home,update,settle,shadow,toggle,press,calm}
+  function clearDemo(){
+   wanted=false;later=null;show(false);cat.placeAt(1.16,-.108,-1.32);linger=0
+  }
+  return {cat,acts,pet,noises,clearDemo,pile:(n:number)=>body?.pile(n),wear:(l:Look)=>void body?.wear(l).catch(console.error),praise(){petEnd=clock+1.1},model,root,walk,home,update,settle,shadow,toggle,press,calm}
  }
  await stage(.89,undefined,2);
  const [own,friend]=await Promise.all([actor(false),actor(true)]);
@@ -375,7 +378,53 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   if(!close.on&&mode!==2&&far<Infinity){if(far<(things?.reach(ray)??Infinity))close.set(true)}
   else resetCamera()
  };
- function setState(working:boolean,visit:number){
+ // 안내에서만 방문 고양이의 걸음과 자세를 빌려 단색 실루엣으로 그린다.
+ const paper=new T.MeshBasicMaterial({color:0xffffff,toneMapped:false,fog:false});
+ // 한 장의 마스크로 합쳐 다리와 꼬리가 포개져도 채움이 진해지지 않게 한다.
+ const mask=new T.WebGLRenderTarget(1,1,{samples:2});
+ const edge=new T.Vector2(),overlay=new T.Scene(),eye=new T.Camera();
+ overlay.add(new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
+  uniforms:{silhouette:{value:mask.texture},stepUV:{value:edge}},
+  transparent:true,depthTest:false,depthWrite:false,toneMapped:false,
+  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader:`
+   uniform sampler2D silhouette;uniform vec2 stepUV;varying vec2 vUv;
+   void main(){
+    float body=texture2D(silhouette,vUv).r;
+    float lo=body,hi=body;
+    for(int i=0;i<8;i++){
+     float a=float(i)*.785398;
+     float v=texture2D(silhouette,vUv+vec2(cos(a),sin(a))*stepUV).r;
+     lo=min(lo,v);hi=max(hi,v);
+    }
+    gl_FragColor=vec4(1.,.961,.886,mix(body*.24,.98,hi-lo));
+   }`
+ })));
+ function drawFriend(){
+  const root=friend.cat.object,auto=renderer.autoClear,shadow=renderer.shadowMap.autoUpdate;
+  const ratio=renderer.getPixelRatio();
+  mask.setSize(Math.round(size.x*ratio),Math.round(size.y*ratio));
+  edge.set(1.15/size.x,1.15/size.y);
+  try{
+   root.visible=false;renderer.render(scene,cam);root.visible=true;
+   renderer.shadowMap.autoUpdate=false;
+   renderer.setRenderTarget(mask);renderer.render(root,cam);
+   renderer.setRenderTarget(null);renderer.autoClear=false;renderer.render(overlay,eye)
+  }finally{
+   root.visible=true;renderer.setRenderTarget(null);renderer.autoClear=auto;renderer.shadowMap.autoUpdate=shadow
+  }
+ }
+ const originals=new Map<T.Mesh,T.Material|T.Material[]>();
+ function setState(working:boolean,visit:number,preview=false){
+  if(preview&&!originals.size){
+   friend.cat.object.traverse(o=>{
+    if(o instanceof T.Mesh){originals.set(o,o.material);o.material=paper}
+   });
+  }else if(!preview&&originals.size){
+   friend.clearDemo();
+   for(const [mesh,material] of originals)mesh.material=material;
+   originals.clear();mask.setSize(1,1);mode=0
+  }
   if(working!==focus||mode!==visit)own.pet.stop();
   if(working!==focus){focus=working;if(focus&&mode!==2&&(leaving(own.cat)||Math.abs(own.root.x+.13)>.174))own.home()}
   if(mode!==visit){mode=visit;friend.toggle(mode===1);own.toggle(mode!==2);if(mode===1&&(leaving(own.cat)||own.root.x+.13>.174))own.home()}
@@ -398,7 +447,8 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  /** 장면을 그리고, 호두 곁에서는 얼굴에, 쓰다듬는 동안에는 손이 닿은 자리에 초점을 맞춘다 */
  function show(dt=0){
   own.cat.skel.bone('head').getWorldPosition(sharp);ears?.place(touched.copy(sharp).project(cam).x,close.near);
-  renderer.render(scene,cam);lens.draw(cam,touched.copy(sharp).lerp(own.pet.at,own.pet.shown),close.near,dt);hand.draw(renderer,cam)
+  if(originals.size)drawFriend();else renderer.render(scene,cam);
+  lens.draw(cam,touched.copy(sharp).lerp(own.pet.at,own.pet.shown),close.near,dt);hand.draw(renderer,cam)
  }
  /** 서랍만 보느라 셈을 쉬는 중인지 */
  let hushed=false;
