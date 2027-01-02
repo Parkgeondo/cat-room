@@ -130,6 +130,7 @@ test('모든 자산 바이트 일치',()=>{
   ['model','studio/linden/cat.glb'],
   ['atelier','studio/miniature/room.glb'],
   ['asset-light','studio/miniature/light.webp'],
+  ['asset-drape','studio/miniature/drape.webp'],
   ['asset-wood','studio/miniature/wood.webp'],
   ['asset-linen','studio/miniature/linen.webp'],
   ['asset-plaster','studio/miniature/plaster.webp'],

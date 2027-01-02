@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { G, softMat } from '../gfx/soft';
+import { CAT_LIGHT, G, softMat } from '../gfx/soft';
 
 /*
  * 고양이 눈: 홍채(CAT_Eye) + 그 위를 덮는 투명하고 볼록한 각막(CAT_Cornea).
@@ -98,6 +98,7 @@ export function irisMat(std: THREE.MeshStandardMaterial): THREE.MeshLambertMater
 }
 
 const CORNEA_PARS = /* glsl */ `
+${CAT_LIGHT}
 uniform vec3 uSunDir, uSunCol, uSkyCol, uGroundCol, uFillDir, uFillCol;
 `;
 
@@ -116,7 +117,8 @@ const CORNEA_OUT = /* glsl */ `
 	col += uFillCol * 1.4 * pow( saturate( dot( Rw, uFillDir ) ), 220.0 );
 	// 카메라 기준 반짝임 (보는 사람 왼쪽 위) — 어느 각도에서도 눈이 살아 보이게
 	float cl = saturate( dot( Rv, normalize( vec3( - 0.35, 0.45, 1.0 ) ) ) );
-	col += vec3( 1.0 ) * smoothstep( 0.986, 0.993, cl ) + vec3( 0.12 ) * pow( cl, 60.0 );
+	float sparkle = eyeLight( cameraPosition - ( vec4( vViewPosition, 0.0 ) * viewMatrix ).xyz );
+	col += sparkle * ( vec3( 1.0 ) * smoothstep( 0.986, 0.993, cl ) + vec3( 0.12 ) * pow( cl, 60.0 ) );
 	gl_FragColor = vec4( col, 1.0 );
 `;
 
@@ -131,6 +133,7 @@ export function corneaMat(name = 'CAT_Cornea'): THREE.MeshLambertMaterial {
   m.name = name;
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
+      uWeather: G.uWeather,
       uSunDir: G.uSunDir,
       uSunCol: G.uSunCol,
       uSkyCol: G.uSkyCol,

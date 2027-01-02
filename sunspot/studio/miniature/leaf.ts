@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {G} from '../../src/gfx/soft';
+import {G,ROOM_LIGHT} from '../../src/gfx/soft';
 
 // Study.blend의 잎과 꽃잎은 모두 가로 5점, 줄기에서 끝까지 9점인 격자다. 줄기와 화분은 점의 수가 다르다.
 const COLS=5,ROWS=9,GRID=COLS*ROWS;
@@ -174,18 +174,18 @@ export function leafMaterial(short:string,baked:T.Color,range:number,gate:string
  // 서랍의 모형이 같은 색을 쓴다
  mat.userData.tone=face;
  mat.onBeforeCompile=shader=>{
-  shader.uniforms.uSunDir=G.uSunDir;
+  shader.uniforms.uSunDir=G.uSunDir;shader.uniforms.uWeather=G.uWeather;
   shader.uniforms.uVein={value:veins};
   shader.uniforms.uBaked={value:baked.clone()};
   shader.uniforms.uFace={value:face};
   let v=swap(shader.vertexShader,'#include <common>','#include <common>\nattribute vec4 leaf;\nvarying vec4 vLeaf;\nvarying vec3 vLocal;\nvarying vec3 vWPos;');
   v=swap(v,'#include <project_vertex>','#include <project_vertex>\n\tvLeaf = leaf;\n\tvLocal = position;\n\tvWPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
   shader.vertexShader=v;
-  let f=swap(shader.fragmentShader,'#include <common>','#include <common>\nuniform vec3 uBaked, uFace;\nuniform sampler2D uVein;\nvarying vec4 vLeaf;\nvarying vec3 vLocal;\nvec3 leafThin;\n'+gate+NOISE);
+  let f=swap(shader.fragmentShader,'#include <common>','#include <common>\nuniform vec3 uBaked, uFace;\nuniform sampler2D uVein;\nvarying vec4 vLeaf;\nvarying vec3 vLocal;\nvec3 leafThin;\nuniform vec3 uWeather;\n'+gate+ROOM_LIGHT+NOISE);
   f=swap(f,'#include <color_fragment>',/* glsl */`
    vec3 s = vColor.rgb;
    // 구운 색에서 재질의 색을 나누면 그 자리에 닿는 빛만 남는다
-   vec3 lit = s * s * ${range.toFixed(1)} / max( uBaked, vec3( .012 ) );
+   vec3 lit = s * s * ${range.toFixed(1)} / max( uBaked, vec3( .012 ) ) * roomLight( vWPos, uWeather );
    vec2 vein = vec2( 0. );
    vec3 tone = uFace;
    float rnd = vLeaf.z, isLeaf = step( .5, vLeaf.w ) * step( vLeaf.w, 1.5 ), isPetal = step( 1.5, vLeaf.w ) * step( vLeaf.w, 2.5 );

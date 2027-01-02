@@ -10,11 +10,34 @@ let app;
 before(async()=>{
  const build=await rolldown({input:root+'tests/motion.ts',plugins:[{name:'rig',transform(code,id){
   if(id.endsWith('rig_tabby.json'))return readFileSync(root+'studio/linden/rig.json','utf8');
+  if(id.endsWith('hodu.ts'))return code+'\nexport {fur,eyes};';
+  if(id.endsWith('motion.ts'))return code+`
+   export {G,softMat} from '../src/gfx/soft';
+   export {irisMat,corneaMat} from '../src/cat/eyeMats';
+   export {fur,eyes} from '../src/cat/hodu';
+   export {ShaderLib,MeshStandardMaterial} from 'three';`;
   return rigTransform(code,id);
  }}]});
  const code=(await build.generate({format:'esm'})).output[0].code;
  await build.close();
  app=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+});
+test('털과 홍채, 각막은 방의 날씨를 함께 받고 낮이면 시간에 관계없이 배율이 1이다',()=>{
+ const fur=app.softMat(),std=new app.MeshStandardMaterial();
+ std.name='CAT_Eye';
+ const iris=app.irisMat(std),glass=app.corneaMat();
+ app.fur(fur,{value:0},{value:null},{value:0});
+ for(const m of [iris,glass])app.eyes(m,{value:0},{value:null});
+ assert.deepEqual(app.G.uWeather.value.toArray(),[0,0,0]);
+ for(const [m,use] of [[fur,'room*ambient'],[iris,'.23*sparkle'],[glass,'sparkle*vec3(.62']]){
+  const shader={...app.ShaderLib.lambert,uniforms:{}};
+  m.onBeforeCompile(shader);
+  assert.equal(shader.uniforms.uWeather,app.G.uWeather);
+  const f=shader.fragmentShader.replace(/\s/g,'');
+  assert.ok(f.includes('uniformvec3uWeather;')&&f.includes(use),m.customProgramCacheKey());
+  assert.ok(f.includes(m===fur?'ambient=catLight(vWPos)':'sparkle=eyeLight('));
+  assert.ok(f.includes('vec3catLight(vec3p){if(uWeather.x==0.&&uWeather.y==0.)returnvec3(1.);'));
+ }
 });
 test('방석은 딛는 높이보다 도톰하고, 제자리 안에 있으며, 천에 틈이나 뒤집힌 곳이 없다',()=>{
  for(const r of app.plump()){

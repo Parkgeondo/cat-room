@@ -477,15 +477,17 @@ ${COAT_GLSL}   #ifdef COAT
     wN=normalize(wN-clamp(1./(abs(det)+1e-9),0.,4e6)*sign(det)*(dFdx(rise)*r1+dFdy(rise)*r2)*.0021);sN=normalize((viewMatrix*vec4(wN,0.)).xyz);
    }
    // 방에서 재어 둔 주변 빛 (방 가구와 같은 빛) + 방석에 가까운 아래쪽 그늘
+   vec3 ambient=catLight(vWPos);
+   rimCol*=ambient;
    vec3 room=uSH[0]*.282095+uSH[1]*(.488603*wN.y)+uSH[2]*(.488603*wN.z)+uSH[3]*(.488603*wN.x)
     +uSH[4]*(1.092548*wN.x*wN.y)+uSH[5]*(1.092548*wN.y*wN.z)+uSH[6]*(.315392*(3.*wN.z*wN.z-1.))+uSH[7]*(1.092548*wN.x*wN.z)+uSH[8]*(.546274*(wN.x*wN.x-wN.y*wN.y));
    float high=smoothstep(.045,.25,vWPos.y),under=.5-.5*wN.y;
-   Lt=room*vec3(2.98,2.82,2.36)*(1.-(.62-.62*high)*under)*mix(.8,1.,high);
+   Lt=room*ambient*vec3(2.98,2.82,2.36)*(1.-(.62-.62*high)*under)*mix(.8,1.,high);
    // 창 전체와 볕 든 커튼에서 넓게 퍼지는 빛. 해의 그림자와 상관없이 창 쪽을 향한 정수리, 귀, 등에 닿는다
    vec3 winD=normalize(vec3(uWin.x+.4,uWin.y+.42,uRoom.y)-vWPos);
    float broad=smoothstep(-.3,.95,dot(wN,winD));
    Lt+=uKeyCol*broad*1.5;
-   Lt+=vec3(.012,.05,.038)*under*(1.-high);
+   Lt+=ambient*vec3(.012,.05,.038)*under*(1.-high);
    // 직사광은 털이 하얗게 날아가지 않을 만큼만 더한다
    Lt+=uSunCol*vec3(.52,.56,.5)*(windowCookie(vWPos)*lit);
    vec3 V=normalize(vViewPosition),sunV=normalize((viewMatrix*vec4(uSunDir,0.)).xyz);
@@ -514,10 +516,10 @@ ${COAT_GLSL}   #ifdef COAT
    float gum=smoothstep(mix(.48,0.,uGape),mix(.92,.14,uGape),vMouth.x),throat=smoothstep(246.,277.,p.z)*(1.-.45*smoothstep(4.,9.,abs(p.x))*(1.-smoothstep(268.,277.,p.z)));
    alb=mix(alb,mix(vec3(.07,.012,.013),vec3(.48,.16,.15),throat),gum);Lt*=mix(1.,.30+.55*throat,gum);glow*=1.-gum;
    Lt*=1.+vForm*(vForm<0.?vec3(.86,1.02,1.16):vec3(1.));
-   vec3 col=alb*Lt+glow*sqrt(alb)*(vec3(.075,.056,.038)+uKeyCol*broad*1.1);
+   vec3 col=alb*Lt+glow*sqrt(alb)*(ambient*vec3(.075,.056,.038)+uKeyCol*broad*1.1);
    // 젤리는 말랑해서 속으로 빛이 스미고, 매끈해서 하이라이트가 맺힌다
    {vec3 winV=normalize((viewMatrix*vec4(normalize(vec3(-.55,.62,.42)),0.)).xyz);float a=saturate(dot(sN,normalize(winV+V))),b=saturate(dot(sN,normalize(V+vec3(.25,.45,0.))));
-   col+=jelly*(alb*vec3(.20,.10,.09)+vec3(.30,.26,.23)*pow(a,38.)+vec3(.13,.115,.105)*pow(b,60.));}
+   col+=ambient*jelly*(alb*vec3(.20,.10,.09)+vec3(.30,.26,.23)*pow(a,38.)+vec3(.13,.115,.105)*pow(b,60.));}
    // 얇은 귀는 창을 등진 면으로 빛이 비쳐 나온다
    float ear=smoothstep(352.,376.,p.y)*smoothstep(150.,170.,p.z);
    col+=sqrt(alb)*uKeyCol*vec3(1.,.52,.34)*ear*saturate(.35-dot(wN,winD))*.8;
@@ -527,9 +529,9 @@ ${COAT_GLSL}   #ifdef COAT
     vec3 hair=normalize(vComb),winV=normalize((viewMatrix*vec4(normalize(vec3(-.55,.62,.42)),0.)).xyz);
     float a=dot(hair,normalize(sunV+V)),b=dot(hair,normalize(winV+V));
     float facing=saturate(dot(sN,winV)*.7+.3);
-    col+=(uSunCol*lit*windowCookie(vWPos)*.16*pow(sqrt(max(0.,1.-a*a)),46.)+vec3(.16,.13,.10)*facing*pow(sqrt(max(0.,1.-b*b)),26.))*vH*downy*(.35+.65*sqrt(alb));
+    col+=(uSunCol*lit*windowCookie(vWPos)*.16*pow(sqrt(max(0.,1.-a*a)),46.)+ambient*vec3(.16,.13,.10)*facing*pow(sqrt(max(0.,1.-b*b)),26.))*vH*downy*(.35+.65*sqrt(alb));
     // 해를 등진 가장자리 털은 빛이 비쳐 환해진다
-    col+=uSunCol*sqrt(alb)*(.55*vH*downy*glow*shadow*pow(saturate(.5-.5*dot(V,sunV)),3.));
+    col+=ambient*uSunCol*sqrt(alb)*(.55*vH*downy*glow*shadow*pow(saturate(.5-.5*dot(V,sunV)),3.));
    }
    #endif
   `);
@@ -559,15 +561,18 @@ function eyes(m:T.MeshLambertMaterial,closed:{value:number},tint:{value:T.Vector
    vec3 green=vec3(.63,.80,.32)*dot(diffuseColor.rgb,vec3(.57,.32,.11))*1.94*uTint;
    diffuseColor.rgb=mix(diffuseColor.rgb,green,.64)*(.72+.32*gleam+.05*streak);
    diffuseColor.rgb*=1.-.45*smoothstep(.70,1.05,radial);
-   float pf =`).replace('vec3( 0.012, 0.010, 0.010 )','vec3(.006,.006,.009)').replace('vec3 col = alb * Lt;', `vec3 col=alb*(.23+Lt*.84);
+   float pf =`).replace('vec3( 0.012, 0.010, 0.010 )','vec3(.006,.006,.009)').replace('vec3 col = alb * Lt;', `
+   float sparkle=eyeLight(vWPos);
+   rimCol*=sparkle;
+   vec3 col=alb*(.23*sparkle+Lt*.84);
    vec2 glint=(vMapUv-vec2(vMapUv.x<.5?.25:.75,.5));
-   col+=vec3(1.2)*(1.-smoothstep(.013,.022,length(glint-vec2(-.030,-.046))));
-   col+=vec3(.34)*(1.-smoothstep(.005,.012,length(glint-vec2(.034,.036))));
+   col+=sparkle*vec3(1.2)*(1.-smoothstep(.013,.022,length(glint-vec2(-.030,-.046))));
+   col+=sparkle*vec3(.34)*(1.-smoothstep(.005,.012,length(glint-vec2(.034,.036))));
    col*=1.-smoothstep(.6,.94,uClose);`);
   else f=f.replace('gl_FragColor = vec4( col, 1.0 );',`
    float dot2=saturate(dot(Rv, normalize(vec3(.40,-.34,1.))));
-   col+=vec3(.62,.65,.60)*smoothstep(.991,.999,dot2);
-   col=col*.35+vec3(.024,.032,.044)*smoothstep(.12,.81,Rv.y);
+   col+=sparkle*vec3(.62,.65,.60)*smoothstep(.991,.999,dot2);
+   col=col*.35+sparkle*vec3(.024,.032,.044)*smoothstep(.12,.81,Rv.y);
    gl_FragColor=vec4(col*(1.-smoothstep(.48,.87,uClose)),1.);`);
   shader.fragmentShader=f;
  };

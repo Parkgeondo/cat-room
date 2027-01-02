@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {G,ROOM_LIGHT} from '../gfx/soft';
 import {CELLS,OLD,PITCH,PLACES} from './grid';
 
 // 정해진 자리에 놓는 물건: 코인으로 사는 일곱 가지와, 처음부터 방에 있던 여섯 가지. 바닥은 y 0, 앞은 +z 다. 길이는 m.
@@ -166,15 +167,16 @@ export class Things{
  setPhoto(url:string){const im=new Image();im.onload=()=>{const c=this.photo.image as HTMLCanvasElement,x=c.getContext('2d')!,k=Math.max(c.width/im.width,c.height/im.height);x.drawImage(im,(c.width-im.width*k)/2,(c.height-im.height*k)/2,im.width*k,im.height*k);this.photo.needsUpdate=true};im.src=url}
 
  // ---- 재질 ----
- matter(more:T.MeshPhysicalMaterialParameters={},around=this.around){
+ /** inRoom 이면 방에 놓인 것이라 날씨에 따라 어두워진다. 서랍 안의 모형은 늘 같은 빛을 받는다 */
+ matter(more:T.MeshPhysicalMaterialParameters={},around=this.around,inRoom=false){
   const m=more.clearcoat?new T.MeshPhysicalMaterial({vertexColors:true,roughness:.8,...more}):new T.MeshStandardMaterial({vertexColors:true,roughness:.8,...more});
   if((more.roughness??.8)<.5||more.metalness){m.envMap=this.light.env;m.envMapIntensity=1}
   m.onBeforeCompile=s=>{
-   s.uniforms.uSunDir=this.light.sunDir;s.uniforms.uAround=around;
+   s.uniforms.uSunDir=this.light.sunDir;s.uniforms.uAround=around;if(inRoom)s.uniforms.uWeather=G.uWeather;
    s.vertexShader=swap(swap(s.vertexShader,'#include <common>','#include <common>\nvarying vec3 vWPos;'),'#include <project_vertex>','#include <project_vertex>\n\tvWPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
-   let f=swap(s.fragmentShader,'#include <common>','#include <common>\n'+this.light.gate+FACE);
+   let f=swap(s.fragmentShader,'#include <common>','#include <common>\n'+this.light.gate+FACE+(inRoom?'uniform vec3 uWeather;\n'+ROOM_LIGHT:''));
    f=swap(f,'#include <lights_fragment_begin>',this.light.lights);
-   s.fragmentShader=swap(f,'#include <lights_fragment_maps>',`vec3 L = aroundLight( inverseTransformDirection( normal, viewMatrix ) );
+   s.fragmentShader=swap(f,'#include <lights_fragment_maps>',`vec3 L = aroundLight( inverseTransformDirection( normal, viewMatrix ) )${inRoom?' * roomLight( vWPos, uWeather )':''};
 #if defined( RE_IndirectDiffuse )
  irradiance += L * PI;
 #endif
@@ -186,7 +188,7 @@ export class Things{
  #endif
 #endif`);
   };
-  m.customProgramCacheKey=()=>'thing'+(more.clearcoat?'-coat':'')+(more.map?'-map':'');
+  m.customProgramCacheKey=()=>'thing'+(inRoom?'-room':'')+(more.clearcoat?'-coat':'')+(more.map?'-map':'');
   return m;
  }
  solid(g:T.BufferGeometry,m:T.Material){const o=new T.Mesh(g,m);o.castShadow=o.receiveShadow=true;return o}
@@ -199,7 +201,7 @@ export class Things{
  // ---- 물건 ----
  /** 물건 하나를 만든다. around 를 주면 그 빛을 받고, shine 은 유리가 비치는 세기다 */
  make(id:string,wall=false,around?:T.IUniform<V[]>,shine=1):Thing{
-  const a=around??{value:this.around.value.map(c=>c.clone())},m=(more:T.MeshPhysicalMaterialParameters={})=>this.matter(more,a),group=new T.Group();
+  const a=around??{value:this.around.value.map(c=>c.clone())},m=(more:T.MeshPhysicalMaterialParameters={})=>this.matter(more,a,!around),group=new T.Group();
   const all:Record<string,()=>Omit<Thing,'group'>|void>={
    // 덮어 둔 노트. 펼친 노트는 원래 자리에서만 쓴다
    note:()=>{

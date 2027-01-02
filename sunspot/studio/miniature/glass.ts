@@ -9,7 +9,22 @@ export const ROWS=[[.109,.568],[.612,1.158]] as const;
 /** 반사, 두께 빛, 성에의 진하기 */
 const LOOK={sheen:.50,edge:.34,frost:.62,tint:.055};
 
-export function windowGlass(weather=new T.Vector3()){
+// 눈밭과 집의 불빛이 유리 안팎에서 이어지도록 같은 색을 쓴다.
+export const VIEW_COLOR=/* glsl */`
+uniform vec3 weather;
+vec3 viewColor(vec3 day,vec2 uv){
+ float lightness=dot(day,vec3(.2126,.7152,.0722));
+ vec3 overcast=vec3(.036,.059,.087)+lightness*vec3(.18,.25,.31);
+ vec3 night=vec3(.002,.006,.022)+lightness*vec3(.018,.047,.107);
+ vec2 house=abs(uv-vec2(.46,.435));
+ float windows=(1.-smoothstep(.072,.093,house.x))*(1.-smoothstep(.01,.022,house.y))*smoothstep(.22,.85,day.r-day.b)*day.r*day.r*day.r;
+ night+=vec3(1.32,.60,.17)*windows;
+ return day*(1.-weather.x-weather.y)+overcast*weather.x+night*weather.y;
+}
+`;
+
+type View={map:T.Texture;toPlane:T.Matrix4;size:T.Vector2;left:T.Vector3;right:T.Vector3};
+export function windowGlass(weather=new T.Vector3(),view?:View){
  const P:number[]=[],U:number[]=[],S:number[]=[],K:number[]=[],I:number[]=[];
  PANES.forEach(([x0,x1],i)=>ROWS.forEach(([y0,y1],j)=>{
   const n=P.length/3;
@@ -21,39 +36,125 @@ export function windowGlass(weather=new T.Vector3()){
  g.setAttribute('size',new T.Float32BufferAttribute(S,2));g.setAttribute('pane',new T.Float32BufferAttribute(K,1));g.setIndex(I);
  const m=new T.ShaderMaterial({
   transparent:true,depthWrite:false,side:T.DoubleSide,
-  uniforms:{weather:{value:weather},uLook:{value:new T.Vector4(LOOK.sheen,LOOK.edge,LOOK.frost,LOOK.tint)}},
+  uniforms:{
+   weather:{value:weather},uLook:{value:new T.Vector4(LOOK.sheen,LOOK.edge,LOOK.frost,LOOK.tint)},
+   uView:{value:view?.map??null},uToPlane:{value:view?.toPlane??new T.Matrix4()},uViewSize:{value:view?.size??new T.Vector2(1,1)},
+   uLeft:{value:view?.left??new T.Vector3()},uRight:{value:view?.right??new T.Vector3(1,0,0)},
+  },
   vertexShader:`attribute vec2 size;attribute float pane;varying vec2 vAt,vSize;varying float vPane;varying vec3 vPos;
 void main(){vAt=uv*size;vSize=size;vPane=pane;vPos=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(vPos,1.);}`,
-  fragmentShader:`uniform vec3 weather;uniform vec4 uLook;varying vec2 vAt,vSize;varying float vPane;varying vec3 vPos;
+  fragmentShader:`${VIEW_COLOR}
+uniform vec4 uLook;varying vec2 vAt,vSize;varying float vPane;varying vec3 vPos;
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float n(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
-// 물방울의 위쪽은 어둡고 아랫면에는 바깥 빛이 모인다. xy는 유리 위 거리(m).
-vec2 bead(vec2 p){
- float d=length(p),rim=1.-smoothstep(.72,1.04,d);
- float glint=1.-smoothstep(.06,.36,length(p-vec2(-.26,.34)));
- float base=1.-smoothstep(.06,.42,length(p-vec2(.16,-.54)));
- return vec2(rim*(.24+.36*smoothstep(-.4,.5,p.y)),rim*(glint*.92+base*.78));
+uniform sampler2D uView;
+uniform mat4 uToPlane;
+uniform vec2 uViewSize;
+uniform vec3 uLeft,uRight;
+
+// 유리에서 출발한 빛이 그림에 닿는 자리. 그림 아래로 넘어가면 이어 붙인 눈밭의 두 삼각형을 따른다.
+vec2 viewUV(vec3 ray){
+ vec3 o=(uToPlane*vec4(vPos,1.)).xyz,d=mat3(uToPlane)*ray;
+ vec2 uv=.5+(o.xy+d.xy*(o.z/max(.001,-d.z)))/uViewSize;
+ if(uv.y<0.){
+  vec3 p=vPos+ray*((uLeft.y-vPos.y)/min(-.001,ray.y));
+  float x=(p.x-uLeft.x)/(uRight.x-uLeft.x);
+  float y=p.z<mix(-.8,uRight.z,x)?(p.z-mix(uLeft.z,uRight.z,x))/(-.8-uLeft.z):1.-(-.8-p.z)/(-.8-uRight.z);
+  uv=vec2(x,y*.12);
+ }
+ return clamp(uv,0.,1.);
 }
-vec2 rain(vec2 pos,float t){
- vec2 wet=vec2(0.);
- // 먼 비는 창밖으로 비스듬히 내린다.
- vec2 a=vec2(pos.x-.15*pos.y,pos.y)*vec2(73.,8.);
- a.y+=t*(6.+h(vec2(floor(a.x),4.))*4.)+h(vec2(floor(a.x),1.))*11.;
- float seed=h(floor(a));vec2 streak=fract(a)-vec2(.18+.64*seed,.5);
- wet.y+=.28*(1.-smoothstep(.0,.11,abs(streak.x)))*(1.-smoothstep(.0,.21,abs(streak.y)))*step(.49,seed);
- // 고여 있는 잔방울
- vec2 b=pos*vec2(47.,44.);vec2 cell=floor(b);float f=h(cell);
- vec2 center=vec2(.22+.56*h(cell+19.),.22+.56*h(cell+3.));
- wet+=bead((fract(b)-center)/(.069+.14*f*f))*(.35+.65*f);
- // 유리 한 줄마다 다른 속도로 흘러내리며 잠깐씩 멎는다.
- float lane=floor(pos.x*19.),key=h(vec2(lane,23.));
- float phase=t*(.20+.25*key)+key*35.;
- float u=pos.y*2.9+phase+.068*sin(phase*12.)+.021*sin(phase*7.);
- float dy=fract(u)-.19;
- float dx=fract(pos.x*19.)-.23-.53*key-.043*sin(pos.y*68.+key*21.);
- float trail=(1.-smoothstep(.01,.078,abs(dx)))*step(0.,dy)*(1.-smoothstep(.0,.50,dy));
- wet+=bead(vec2(dx/.112,dy/.023))+.24*vec2(trail,trail*.83);
- return wet;
+vec3 seed(vec2 cell){
+ vec3 a=fract(cell.xyx*vec3(.1031,.1030,.0973));
+ a+=dot(a,a.yzx+33.33);
+ return fract((a.xxy+a.yzz)*a.zyx);
+}
+// 유리 위 거리는 mm. 한 점보다 작은 방울은 기울기와 함께 서서히 지운다.
+vec4 bead(vec2 delta,float r,float skew,float px,float strength){
+ vec2 p=delta/r;
+ p.x=(p.x+skew*p.y)*(1.+.16*clamp(p.y,-1.,1.));
+ p.y*=.94;
+ float aa=.55*px/r;
+ float mask=1.-smoothstep(1.-aa,1.+aa,length(p));
+ return vec4(p,r,mask*strength*smoothstep(.48,1.65,2.*r/px));
+}
+vec4 stillDrops(vec2 p,mat2 turn,float span,vec2 radii,float px,bool fine){
+ vec2 grid=turn*p/span,cell=floor(grid);
+ vec3 k=seed(cell+floor(vPane*47.)+span);
+ float r=mix(radii.x,radii.y,k.z*k.z);
+ vec2 delta=((fract(grid)-.5)*span-(k.xy-.5)*(span-2.55*r))*turn;
+ float phase=fract(weather.z*floor(105.+140.*k.y)/3600.+k.x);
+ float life=fine?smoothstep(.0,.23,phase)*(1.-smoothstep(.75,1.,phase)):1.;
+ return bead(delta,r,(k.x-.5)*.32,px,life*step(fine?.31:.53,h(cell+floor(vPane*19.))));
+}
+// 한 구간을 쉬었다가 내려간다. 지나간 길은 유리 좌표에 고정한다.
+vec4 runningDrop(vec2 p,float px,out float wipe,out float thread){
+ float lane=(p.x+.024*p.y)/74.;
+ vec3 k=seed(vec2(floor(lane)+17.,floor(vPane*39.)+7.));
+ float span=575.+420.*k.z;
+ float phase=fract(weather.z*floor(148.+191.*k.x)/3600.+k.y);
+ float stops=9.+floor(9.*k.z),s=phase*stops;
+ float slide=(floor(s)+mix(fract(s),smoothstep(.32,.93,fract(s)),.95))/stops;
+ float y=(fract(p.y/span+slide)-.06)*span;
+ float x=(fract(lane)-.22-.56*k.y)*74.-3.1*sin(p.y*.042+k.x*30.)-1.2*sin(p.y*.097+k.y*21.);
+ float r=4.+2.5*k.x,live=step(.28,k.z);
+ float tail=live*smoothstep(-r,0.,y)*(1.-smoothstep(22.,225.+95.*k.y,y));
+ wipe=tail*(1.-smoothstep(.38*r,1.35*r+px,abs(x)));
+ thread=tail*(1.-smoothstep(.0,1.6+px,abs(x)))*min(1.,1.8/px)*clamp(x,-1.,1.);
+ vec4 head=bead(vec2(x,y),r,.04,px,live);
+ float row=p.y/19.;
+ vec3 b=seed(vec2(floor(lane)+k.x,floor(row)));
+ vec4 drip=bead(vec2(x+3.*(b.x-.5),(fract(row)-.24-.52*b.y)*19.),.7+1.35*b.z,.08,px,tail*step(.45,b.z));
+ return head.w>drip.w?head:drip;
+}
+float streaks(vec2 p,float rate,float slant){
+ vec2 a=vec2(p.x-slant*p.y,p.y);
+ a.y+=weather.z*rate+h(vec2(floor(a.x),rate))*13.;
+ float k=h(vec2(floor(a.x),mod(floor(a.y),48.)));
+ vec2 d=abs(fract(a)-vec2(.18+.64*k,.5));
+ return (1.-smoothstep(.0,.087,d.x))*(1.-smoothstep(.0,.24,d.y))*step(.56,k);
+}
+vec3 rain(vec3 eye,float e){
+ vec2 p=vAt*1000.,width=fwidth(p);
+ float px=max(width.x,width.y),wipe,thread;
+ vec4 small=stillDrops(p,mat2(.96,.28,-.28,.96),8.7,vec2(.5,1.5),px,true);
+ vec4 mid=stillDrops(p,mat2(.8,-.6,.6,.8),23.5,vec2(2.,4.),px,false);
+ vec4 run=runningDrop(p,px,wipe,thread);
+ vec4 drop=mid.w>small.w?mid:small;
+ drop.w*=1.-wipe;
+ if(run.w>drop.w)drop=run;
+
+ // 김이 닦인 곳은 원래 해상도로 읽는다. 먼 비는 물방울 뒤에 놓는다.
+ float mist=.21+.39*exp(-e/.047)+.27*(1.-smoothstep(.0,.22,vAt.y))+.13*n(vAt*12.+vPane);
+ mist*=1.-max(wipe,run.w);
+ vec2 uv=viewUV(eye),texel=uv*vec2(textureSize(uView,0));
+ float lod=log2(max(1.,max(length(dFdx(texel)),length(dFdy(texel)))));
+ // 물길의 양쪽은 반대로 휜다. 흐림은 휘기 전의 시야로 정한다.
+ uv.x-=.024*thread;
+ vec3 sky=viewColor(textureLod(uView,uv,max(lod,5.4*sqrt(mist))).rgb,uv);
+ sky=mix(sky,vec3(.43,.53,.62),.16*mist);
+ vec2 farAt=eye.xy/max(.1,-eye.z);
+ float farRain=streaks((vPos.xy+farAt*.88)*vec2(87.,11.),4.8,1.16);
+ float nearRain=streaks((vPos.xy+farAt*.28)*vec2(55.,7.),7.2,1.39);
+ sky+=vec3(.75,.87,1.)*(.027*farRain+.045*nearRain);
+ sky+=vec3(.028,.041,.052)*abs(thread);
+
+ // 볼록한 물방울의 반대편을 보며, 작아진 풍경은 밉맵으로 거른다.
+ if(drop.w>0.){
+  vec3 water=refract(eye,vec3(0.,0.,1.),.75);
+  vec3 normal=normalize(vec3(drop.xy*(.84+.24*min(1.,dot(drop.xy,drop.xy))),-1.));
+  // 물에서 나올 때 전반사에 가까워지면 마지막으로 보이는 풍경이 어두워진다.
+  float facing=dot(water,normal),k=1.-(16./9.)*(1.-facing*facing);
+  vec3 ray=water*(4./3.)-normal*(facing*(4./3.)-sqrt(max(0.,k)));
+  vec2 bent=viewUV(ray);
+  float level=clamp(log2(42.*px/drop.z),1.,5.6);
+  vec3 lens=viewColor(textureLod(uView,bent,level).rgb,bent);
+  lens*=.38+.62*smoothstep(.48,.83,facing);
+  float spot=1.-smoothstep(.04,.31,length(drop.xy-vec2(-.26,.39)));
+  lens+=vec3(.23,.26,.27)*spot;
+  sky=mix(sky,lens,drop.w);
+ }
+ return sky;
 }
 void main(){
  vec3 eye=normalize(vPos-cameraPosition);
@@ -79,12 +180,11 @@ void main(){
  float all=1.-(1.-a)*(1.-b)*(1.-c)*(1.-f);
  vec3 ink=(pale*a+warm*b+vec3(.62,.86,.86)*c+white*f)/(a+b+c+f);
  if(weather.x>.001){
-  vec2 drop=rain(vAt+vPane*9.,weather.z)*weather.x*smoothstep(0.,.009,e);
-  float dark=min(.75,drop.x),shine=min(.91,drop.y);
-  ink=ink*all*(1.-dark)+vec3(.014,.03,.05)*dark;
-  all+=dark*(1.-all);
-  ink=ink*(1.-shine)+vec3(.87,.96,1.)*shine;
-  all+=shine*(1.-all);ink/=max(.001,all);
+  gl_FragColor=vec4(rain(eye,e),1.);
+  #include <tonemapping_fragment>
+  float wet=weather.x*smoothstep(0.,.006,e)*(1.-all);
+  ink=(ink*all+gl_FragColor.rgb*wet)/(all+wet);
+  all+=wet;
  }
  gl_FragColor=vec4(ink,all);
  #include <colorspace_fragment>

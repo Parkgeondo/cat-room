@@ -51,6 +51,7 @@ export const G = {
   /** 방 밖 배경색 — 바닥 앞쪽 끝이 이 색으로 스며든다 */
   uBgCol: { value: new THREE.Color(0x2b2429) },
   uTime: { value: 0 },
+  uWeather: { value: new THREE.Vector3() },
   /** 방의 주변 빛 (구면 조화 9개, 코사인을 적용하고 π 로 나눈 값). studio/miniature/env.hdr 에서 계산 */
   uSH: { value: [
     [1.4891, 1.1232, 0.8862], [-0.1559, 0.0005, 0.1512], [-0.1016, -0.0059, 0.1094], [0.0721, -0.0151, -0.0307], [-0.0746, -0.0281, -0.0083],
@@ -74,7 +75,30 @@ export interface SoftOptions {
   side?: THREE.Side;
 }
 
+export const ROOM_LIGHT = /* glsl */ `
+vec3 roomLight(vec3 p,vec3 weather){
+ vec3 d=p-vec3(.635,.33,-.31);
+ float lamp=1./(1.+5.*dot(d,d));
+ return 1.+weather.x*(vec3(.39,.60,.84)-1.)+weather.y*(vec3(.065,.12,.24)+vec3(1.05,.49,.12)*lamp-1.);
+}
+`;
+
+// 어두운 곳에서도 얼굴 무늬와 눈빛은 남긴다.
+export const CAT_LIGHT = /* glsl */ `
+${ROOM_LIGHT}
+uniform vec3 uWeather;
+vec3 catLight(vec3 p){
+ if(uWeather.x==0.&&uWeather.y==0.)return vec3(1.);
+ const float strength=.8;
+ return max(vec3(.2),mix(vec3(1.),roomLight(p,uWeather),strength));
+}
+float eyeLight(vec3 p){
+ return max(.5,1.+dot(catLight(p)-1.,vec3(.2126,.7152,.0722)));
+}
+`;
+
 const PARS = /* glsl */ `
+${CAT_LIGHT}
 varying vec3 vWPos;
 uniform vec3 uSunDir, uSunCol, uKeyCol, uSkyCol, uGroundCol, uFillDir, uFillCol, uRimCol;
 uniform vec4 uWin, uRoom;
@@ -201,10 +225,11 @@ const SHADE = /* glsl */ `
 	Lt += uFillCol * fl * fl + uKeyCol * lit;
 	Lt *= ao;
 	Lt += uSunCol * ( windowCookie( vWPos ) * lit );
+	vec3 rimCol = uRimCol;
 	vec3 col = alb * Lt;
 
 	float rim = 1.0 - saturate( dot( sN, normalize( vViewPosition ) ) );
-	col += uRimCol * ( uRim * rim * rim * rim * ( 0.4 + 0.6 * lit ) );
+	col += rimCol * ( uRim * rim * rim * rim * ( 0.4 + 0.6 * lit ) );
 
 	vec3 outgoingLight = col + totalEmissiveRadiance;
 `;
