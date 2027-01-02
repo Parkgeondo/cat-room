@@ -645,8 +645,6 @@ test('다 그만두지 못했다는 안내는 그 집중의 저장이 밀려 있
  const still=said[0][2];assert.ok(still());store.freed=()=>true;assert.ok(!still());store.freed=()=>false;store.owing=false;assert.ok(!still());store.owing=true;store.spell=2;assert.ok(!still());
  // 받은 코인은 띄울 때의 장부로 알린다. 다른 창에서 먼저 그만둔 것이 합쳐졌으면 그 창의 것이다
  let coins=7;store.book.earned=()=>coins;store.owing=false;timer.start('focus',now,25);els['#short'].onclick();asked[1][1][3]();const [say,,right]=said[1];coins=6;assert.match(say(),/코인 6개/);assert.ok(right());coins=0;assert.ok(!right());
- // 물건을 데려온 날과 새싹이 자란 만큼도 그렇다
- {let got=22;const said=[],{tell}=piece('function tell(','/** 창가 소리','store,thing,date,toast','tell',{store:{book:{has:()=>({got}),since:g=>g===21?25:0}},thing:()=>({name:'새싹'}),date:g=>g+'일',toast:s=>said.push(s)});tell('sprout');got=21;assert.equal(said[0](),'새싹, 21일에 데려왔어요. 25분만큼 자랐어요')}
 });
 test('목록을 다시 그리면 하던 일의 단추로 초점이 돌아가고, 그 일이 없어졌으면 장부를 바꾸지 않는 단추로 간다',()=>{
  const document={activeElement:null},make=(key,o={})=>({dataset:{key},disabled:false,focus(){document.activeElement=this},...o});let list=[];
@@ -662,7 +660,7 @@ test('목록을 다시 그리면 하던 일의 단추로 초점이 돌아가고,
  const code=source();for(const s of ["hold(o,()=>detail(id));return","dataset.key=w.id","?'move':'fetch'):'buy'","dataset.key='stow'","dataset.key='back';back.dataset.safe=''","dataset.key=[s.id,other?.id??'',at].join('/')"])assert.ok(code.includes(s),s);
  // 목록을 내려 둔 만큼은 초점을 맞추기 전에 되돌려, 짚은 단추가 화면 밖에 남지 않는다. 창 크기가 바뀌어도 짚은 것은 그대로다
  assert.match(code,/hold\(o,\(\)=>\{[^\n]*o\.scrollTop=top\}[,)]/);assert.match(code,/'resize',\(\)=>\{if\(placing\)again\(\)/);
- assert.match(code,/state=\[[^\n]*JSON\.stringify\(store\.book\.seats\)\]/);assert.match(code,/b\.move\(placing,slot,seen\)/);assert.match(code,/tell,slot=>choose\(slot,grasp\)/)
+ assert.match(code,/state=\[[^\n]*JSON\.stringify\(store\.book\.seats\)\]/);assert.match(code,/b\.move\(placing,slot,seen\)/);assert.match(code,/slot=>choose\(slot,grasp\)/)
 });
 test('서랍에서 짚고 있던 단추가 다른 일을 하게 되면 장부를 바꾸지 않는 단추로 옮긴다',()=>{
  const code=source(),i=code.indexOf('function counter('),j=code.indexOf('/** 서랍을 닫았다가 다음',i);assert.ok(i>0&&j>i);
@@ -716,4 +714,10 @@ test('자리를 고르던 사이 그 자리의 물건이 바뀌면 초점이 거
  still=again();kit.place('');kit.place('cup');assert.ok(!still());still=again();kit.again();assert.ok(still());
  // 서랍에 넣었다는 안내는 띄울 때까지 서랍에 있을 때만 맞다
  said.length=0;kit.stowed('note');assert.equal(said.length,book.has('note').slot===null?1:0);book.put('vase',null,Date.now()+9);said.length=0;kit.stowed('vase');still=said[0][2];assert.ok(still());book.put('vase','bloom',Date.now()+10);assert.ok(!still());said.length=0;kit.stowed('vase');assert.equal(said.length,0)
+});
+
+test('서랍 안내와 책상 물건 토스트 없이 물건의 터치 반응은 유지한다',()=>{
+ const main=readFileSync('src/main.ts','utf8'),scene=readFileSync('src/scene.ts','utf8');
+ assert.doesNotMatch(main,/물건을 누르면 꺼내서 볼 수 있어요|처음부터 이 방에 있었어요|에 데려왔어요/);
+ assert.ok(scene.includes('things?.tap(on.thing);return'));
 });

@@ -481,8 +481,7 @@ function counter(){
  const w=thing(held),mine=w&&book.has(held),short=w?w.price-book.coins+book.debt:0,main=q('#take') as HTMLButtonElement;
  const say=(sel:string,text:string)=>{if(q(sel).textContent!==text)q(sel).textContent=text};
  say('#name',w?w.name:'내 곁의 고양이 가게 '+(sheet+1)+'/'+SETS.length);
- const hint=SETS[sheet].some(id=>book.has(id)?.slot)?'':'물건을 누르면 꺼내서 볼 수 있어요';
- say('#about',w?'':book.debt?'먼저 쓴 '+book.debt+'코인을 채우는 중이에요':hint);
+ say('#about',!w&&book.debt?'먼저 쓴 '+book.debt+'코인을 채우는 중이에요':'');
  // 짚고 있던 단추가 하는 일이 바뀌거나 사라지면, 눌러도 장부가 바뀌지 않는 단추로 옮긴다
  const at=document.activeElement,stow=q('#stow'),does=!w?'':mine?(mine.slot?'move':'fetch'):'buy',kept=main.dataset.key===held+does;main.dataset.key=held+does;
  main.hidden=!w;main.disabled=!!w&&!mine&&short>0;
@@ -521,13 +520,6 @@ document.addEventListener('keydown',e=>{if(drawn&&(e.key==='ArrowRight'||e.key==
 q('#placed').onclick=()=>place('');
 q('#keep').onclick=()=>{const id=placing;note(b=>b.put(id,null));refresh();place('');stowed(id,'서랍에 넣어 두었어요. 가게에서 다시 꺼낼 수 있어요')};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&placing&&!panel.open)place('')});
-/** 책상 위 물건을 누르면 이름과 데려온 날을 알려 준다 */
-function tell(id:string){
- const o=store.book.has(id);if(!o||placing)return;
- const w=thing(id)!;if(w.home){toast(w.name+', 처음부터 이 방에 있었어요');return}
- // 띄울 때까지 기다리는 사이 다른 창에서 먼저 산 것이 합쳐질 수 있다
- toast(()=>{const {got}=store.book.has(id)!;return w.name+', '+date(got)+'에 데려왔어요'+(id==='sprout'?'. '+store.book.since(got)+'분만큼 자랐어요':'')})
-}
 /** 창가 소리와 호두의 소리. on 은 단추로 켠 뒤, muted 는 단추로 끈 뒤다. 둘 다 아니면 쓰다듬을 때 나는 소리만 난다 */
 const quiet=new Flag('sunspot:quiet:v1',()=>localStorage),loudKey='sunspot:loud:v1';
 let audio:AudioContext|undefined,master:GainNode|undefined,yard:Outside|undefined,voice:Voice|undefined,on=false,muted=quiet.on,level=60;
@@ -798,7 +790,7 @@ async function init(){
  view=await createDesk(q('#room') as HTMLCanvasElement,bytes.buffer,on=>{
   const s=on?'방 전체 보기':'고양이 곁으로',b=q('#near');
   document.body.classList.toggle('near',on);b.setAttribute('aria-pressed',String(on));b.title=s;b.setAttribute('aria-label',s)
- },tell,slot=>choose(slot,grasp),stage,ears,{
+ },slot=>choose(slot,grasp),stage,ears,{
   pick(id){if(held)pickUp(held);else if(id)pickUp(id)},swipe:flip,
   spots(list){marks=list;pin()},
   tags(list,shown){const o=q('#tags');o.classList.toggle('shown',!!shown);if(list.length)for(const b of o.children as HTMLCollectionOf<HTMLElement>){const t=list.find(t=>t.id===b.dataset.id);b.hidden=!t;if(t)b.style.translate=t.x+'px '+t.y+'px'}}

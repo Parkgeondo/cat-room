@@ -31,8 +31,8 @@ const V=T.Vector3;
 const step=1/120;
 /** 서랍의 물건을 눌렀을 때(빈 이름이면 빈 곳), 옆으로 쓸어 넘겼을 때(1 은 다음, -1 은 앞 세트), 이름표의 자리가 달라졌을 때, 물건 놓을 자리가 비치는 곳이 달라졌을 때(spots) 부른다 */
 export interface Counter{pick(id:string):void;swipe(by:number):void;tags(list:Tag[],shown:number):void;spots(list:Tag[]):void}
-/** onNear 는 카메라가 호두 곁으로 가거나 돌아올 때, onThing 은 책상 위 물건을, onSlot 은 놓을 자리를 눌렀을 때 부른다. stage 는 여는 화면에 얼마나 되었는지 알리고, ears 는 호두가 내는 소리를 듣는다 */
-export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNear:(on:boolean)=>void=()=>{},onThing:(id:string)=>void=()=>{},onSlot:(slot:string)=>void=()=>{},stage:(done:number,say?:string,slow?:number)=>Promise<void>=async()=>{},ears?:Ears,counter?:Counter,look:Look=parse(null)){
+/** onNear 는 카메라가 호두 곁으로 가거나 돌아올 때, onSlot 은 놓을 자리를 눌렀을 때 부른다. stage 는 여는 화면에 얼마나 되었는지 알리고, ears 는 호두가 내는 소리를 듣는다 */
+export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNear:(on:boolean)=>void=()=>{},onSlot:(slot:string)=>void=()=>{},stage:(done:number,say?:string,slow?:number)=>Promise<void>=async()=>{},ears?:Ears,counter?:Counter,look:Look=parse(null)){
  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'high-performance'});
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
  renderer.toneMapping=T.NeutralToneMapping;renderer.toneMappingExposure=1.03;
@@ -359,7 +359,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
    if(slot){onSlot(slot);return}
    if(offering)return;
    point(e);if(!on)return;
-   if('thing' in on){things?.tap(on.thing);onThing(on.thing);return}
+   if('thing' in on){things?.tap(on.thing);return}
    if(!on.cat.cat.object.visible)return;
    on.cat.praise();love(e.clientX,e.clientY);
    // 발이나 꼬리 끝을 톡 눌러도 손이 와서 머리를 두 번 쓰다듬는다
