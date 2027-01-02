@@ -7,7 +7,7 @@
   "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false }, "traces": { "enabled": false } },
   "vars": {
     // 로그인한 뒤 돌아갈 수 있는 앱의 주소. 쉼표로 여럿을 적는다
-    "APPS": "https://parkgeondo.github.io/cat-room/",
+    "APPS": "https://nearthecat.com/,https://parkgeondo.github.io/cat-room/",
     "KAKAO_AUTH": "https://kauth.kakao.com",
     "KAKAO_API": "https://kapi.kakao.com",
     // 1이면 이 컴퓨터에서만 카카오 없이 시험 로그인을 연다 (.dev.vars). 공개한 서버에서는 비워 둔다

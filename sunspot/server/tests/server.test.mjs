@@ -55,6 +55,16 @@ test('카카오에 다녀오면 앱으로 돌아와 열쇠를 받고, 회원번�
  const {DB}=await worker.getEnv(),rows=JSON.stringify((await DB.prepare('SELECT * FROM session').all()).results);
  assert.ok(!rows.includes(a.token)&&!rows.includes(again.token),'열쇠를 그대로 적어 두지 않는다')
 });
+test('새 주소와 예전 주소의 앱만 받아 준다',async()=>{
+ const seat='/live?'+new URLSearchParams({who:'abc123',look:'cheese,plain'}),knock=origin=>call(seat,{headers:{origin,upgrade:'websocket','sec-websocket-protocol':'other'}});
+ for(const origin of ['https://nearthecat.com',ORIGIN]){
+  assert.equal((await call('/save',{method:'OPTIONS',headers:{origin}})).headers.get('access-control-allow-origin'),origin);
+  // 주소는 통과하고 그다음 검사(약속한 말)에서 걸린다
+  assert.equal((await knock(origin)).status,400,origin);
+ }
+ for(const origin of ['https://nearthecat.com.evil.example','http://nearthecat.com','https://evil.example'])assert.equal((await knock(origin)).status,403,origin);
+ assert.equal((await begin(pair().challenge,'https://nearthecat.com/')).status,302)
+});
 test('다른 브라우저가 가로챈 표나 모르는 주소로는 들어갈 수 없다',async()=>{
  const {challenge}=pair(),{code:c}=await code(2,challenge);assert.equal((await swap(c,pair().verifier)).status,400);
  for(const back of ['https://evil.example/','https://parkgeondo.github.io/other/','http://localhost:5173/','javascript:alert(1)',''])assert.equal((await begin(challenge,back)).status,400,back);

@@ -5,7 +5,7 @@ interface __BaseEnv_Env {
 	DB: D1Database;
 	DOOR: RateLimit;
 	DESK: RateLimit;
-	APPS: "https://parkgeondo.github.io/cat-room/";
+	APPS: "https://nearthecat.com/,https://parkgeondo.github.io/cat-room/";
 	KAKAO_AUTH: "https://kauth.kakao.com";
 	KAKAO_API: "https://kapi.kakao.com";
 	DEV_LOGIN: string;

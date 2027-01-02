@@ -10,6 +10,7 @@ import {Book,LEAST,clash,olds,slots,thing,wares} from './book';
 import {BOOK,Store} from './store';
 import {address,arrive,Cloud,depart,shelf,WHO,who} from './cloud';
 import {comer,Crowd,HALL,type Near} from './crowd';
+import {MOVE,receive} from './move';
 import {Stray} from './stray';
 import {Awake} from './awake';
 import {carried,dawn,first,spell,sums,week} from './diary';
@@ -644,7 +645,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!q('#volume').hidde
 // ---- 계정과 놀러 오는 고양이 ----
 const server=address(location),hall=address(location,HALL),box=()=>localStorage,meet=new Flag('sunspot:meet:v1',box,true),mark=location.hash;
 // 돌아온 표가 주소에 남아 즐겨찾기나 기록에 들어가지 않게 바로 지운다
-if(/^#login(-error)?=/.test(mark))history.replaceState(null,'',location.pathname+location.search);
+if(/^#login(-error)?=/.test(mark)||mark.startsWith(MOVE))history.replaceState(null,'',location.pathname+location.search);
 /** 앱의 주소. 로그인한 뒤 여기로 돌아온다 */
 const home=()=>location.origin+location.pathname.replace(/index\.html$/,'');
 const redraw=()=>{lastView=''};
@@ -822,5 +823,6 @@ async function init(){
 function tock(){try{new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),1000)'],{type:'text/javascript'}))).onmessage=()=>{if(document.hidden)update()}}catch{}}
 ready.begun=true;
 watchText();
-init().catch(e=>{console.error(e);failed('3D 장면을 열 수 없어요. Chrome 또는 Edge에서 하드웨어 가속을 확인해 주세요. '+e.message)});
+// 예전 주소에서 넘어왔으면 기록부터 받는다. 처음 온 브라우저면 받은 것으로 처음부터 다시 연다
+void receive(mark,box,store,document.referrer).then(got=>got==='again'?location.reload():init().then(()=>{if(got==='lost')toast('예전 기록을 가져오지 못했어요. 예전 주소를 다시 열어 주세요',true)})).catch(e=>{console.error(e);failed('3D 장면을 열 수 없어요. Chrome 또는 Edge에서 하드웨어 가속을 확인해 주세요. '+e.message)});
 
