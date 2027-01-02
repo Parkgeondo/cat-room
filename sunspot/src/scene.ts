@@ -1,4 +1,5 @@
 import * as T from 'three';
+import type {Bed} from './birds';
 import {Cat} from './cat/cat';
 import {animateBori} from './cat/bori';
 import {animateHodu} from './cat/hodu';
@@ -8,7 +9,7 @@ import {tailContact} from './cat/contact';
 import {ModelCat,bonesFromJson} from './cat/modelCat';
 import {PupilDriver} from './cat/pupil';
 import {Roam,homeSpot,leaving} from './cat/roam';
-import {DOOR,SPOTS,clearAisle} from './world/things';
+import {DOOR,SPOTS,clearAisle,exitSide} from './world/things';
 import {Drawer,SETS,type Tag} from './world/drawer';
 import {Closeup,BESIDE} from './closeup';
 import {Acts} from './cat/acts';
@@ -42,6 +43,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  const things=scene.userData.things as Things|undefined;
  const drawer=things&&new Drawer(scene,things,softShadow);
  const room=new Room(),nav=new NavGrid(room);clearAisle(nav);
+ let doorSide=-1;
  let clock=0,focus=false,mode=0,attentionEnd=0;
  /** 마지막으로 그린 화면 크기 */
  const size=new T.Vector2(1,1);
@@ -155,7 +157,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
    if(acts.kind){acts.stop();later=[x,z];return}
    later=null;cat.setGoal(new V(x,room.heightAt(x,z),z));linger=0
   }
-  const out=()=>walk(side*1.35,guest?-.054:DOOR);
+  const out=()=>walk(side*1.35,side>0?-.054:DOOR);
   function home(){
    if(guest){walk(.405,.074);return}
    const to=homeSpot(root,cat.yaw);
@@ -166,8 +168,11 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   function toggle(on:boolean){
    if(on===wanted)return;
    wanted=on;
-   if(on){show(true);home()}
-   else out()
+   if(on){
+    // 호두가 집을 비운 사이에 통로에 물건을 놓았을 수 있다.
+    if(!guest&&!visible&&side!==doorSide){side=doorSide;cat.placeAt(side*1.16,-.108,-side*1.32)}
+    show(true);home()
+   }else{side=guest?1:doorSide;out()}
   }
   show(visible);
   cat.attention=cam.position.clone().setY(.38);
@@ -455,6 +460,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
  if(renderer.getContext().isContextLost())throw new Error('그래픽 장치와 연결이 끊겼어요.');
  requestAnimationFrame(frame);
  return {setState,vacant,invite,overhead,resetCamera,
+  weather(bed:Bed,immediate=false){scene.userData.bed=bed;scene.userData.snapWeather=immediate},
   /** 소리를 끌 때 부른다 */
   hush(){own.noises?.hush()},
   /** 화면을 떠날 때 부른다. 누르고 있던 손가락을 모두 뗀 것으로 친다. 뗀 것을 듣지 못하면 다음 손가락이 둘째 손가락이 된다 */
@@ -491,7 +497,7 @@ export async function createDesk(canvas:HTMLCanvasElement,bytes:ArrayBuffer,onNe
   setPhoto(url:string){things?.setPhoto(url)},
   /** 산 물건을 자리에 놓는다. grown 은 새싹이 자란 정도 */
   setThings(list:{id:string,slot:string|null}[],grown:number){
-   things?.sync(list,grown);
+   doorSide=exitSide(list);things?.sync(list,grown);
    // 날아가는 사이에 자리가 바뀌었으면, 옛 자리로 마저 날아가지 않고 새 자리에 바로 놓인다
    const f=flight;if(f&&!list.some(o=>o.id===f.id&&o.slot===f.slot))drawer?.finish()
   },

@@ -15,6 +15,16 @@ test('칸은 한 격자에 고르게 놓이고, 작은 물건은 한 칸, 큰 �
  for(const w of [...wares,...olds].filter(w=>!w.hang)){const l=offer(w.id),big=w.size>.06;assert.ok(l.length>=(big?15:30),w.id+' '+l.length);assert.ok(l.every(s=>big?s.cover.length>1:s.cover.length===1),w.id)}
  assert.deepEqual(slots.filter(s=>s.only).map(s=>s.id),['note']);
 });
+test('창가와 방석 왼쪽에 커피를 놓고 원래 자리를 복원한다',()=>{
+ const b=new Book();let t=now;
+ for(const id of ['k0+','l1+','m0+','n1+','k3+','k4+','k5+','tea']){
+  assert.ok(b.fits('cup',id)&&b.suits('cup',slot(id)),id);
+  assert.ok(b.put('cup',id,t++));
+  assert.equal(Book.read(JSON.stringify(b)).has('cup').slot,id);
+ }
+ assert.ok(clash('k3+','leaf')&&clash('k4+','mid')&&clash('n1+','tea'));
+ assert.ok(!b.fits('note','k3+'));
+});
 test('겹치는 칸에 놓으면 하나뿐일 때는 자리를 바꾸고, 여럿이거나 바꿀 수 없으면 서랍에 넣는다',()=>{
  assert.ok(clash('tea','a1')&&clash('c0+','c1+')&&!clash('c0','c1')&&!clash('sill','a1')&&!clash(null,null));
  const b=rich();assert.ok(b.put('walnut','d1',now+1)&&b.put('yarn','d2',now+2)&&b.put('walnut','d2',now+3));assert.equal(b.has('yarn').slot,'d1');

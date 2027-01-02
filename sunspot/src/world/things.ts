@@ -35,6 +35,10 @@ export const SPOTS:Record<string,{at:Rgb,face:number,wall?:boolean,hang?:boolean
 const LAID=.04;
 /** 호두가 드나드는 줄(z)과, 방석 왼쪽의 비켜 갈 곳(x, z)에서 가슴이 떨어져 지나갈 거리 */
 export const DOOR=-.14,BERTH=.32,ASIDE:[number,number]=[-.598,.138];
+/** 왼쪽 통로까지 물건을 놓았다면 방석 오른쪽으로 드나든다. */
+export function exitSide(list:{slot:string|null}[]){
+ return list.some(({slot})=>slot&&PLACES.some(p=>p.id===slot&&p.cover.some(c=>c==='k0'||/^[lmn]/.test(c))))?1:-1
+}
 /** 방석 앞의 비켜 갈 두 곳에서 가슴이 떨어져 지나갈 거리 */
 const APRON=.27;
 /** 방석 왼쪽과 앞쪽에 놓은 물건을 밟지 않게 길 찾기에서 그 둘레를 비운다. 책상의 칸은 이렇게 다니는 길을 재어 깔았으므로, 여기를 고치면 grid.ts 도 다시 본다 */
@@ -525,7 +529,7 @@ export class Things{
   const flat=(id:string)=>OLD[id]??PLACES.find(p=>p.id===id)?.cover??(SILL[id]?[id]:null),want=new Set(this.offered.flatMap(id=>flat(id)??[])),mine=new Set(chosen&&slots?flat(chosen):null);
   for(const id of new Set([...this.tiles.keys(),...want])){
    let t=this.tiles.get(id);const on=want.has(id);
-   if(!t){const c=CELLS.find(c=>c.id===id),[x,y,z]=c?[c.x,0,c.z]:SILL[id];t=tile();t.position.set(x,y+.0032,z);this.scene.add(t);this.tiles.set(id,t)}
+   if(!t){const c=CELLS.find(c=>c.id===id),[x,y,z]=c?[c.x,0,c.z]:SILL[id];t=tile();if(id==='k0'||/^[lmn]/.test(id))t.scale.y=.90;t.position.set(x,y+.0032,z);this.scene.add(t);this.tiles.set(id,t)}
    t.visible=on;const hot=mine.has(id);for(const [k,m] of (t.children as T.Mesh[]).entries()){const s=m.material as T.MeshBasicMaterial;s.color.set(hot?0xffb258:0xfff1cf);s.opacity=(k?[.62,1]:[.13,.42])[+hot]}
   }
   for(const slot of new Set([...this.rings.keys(),...this.offered])){

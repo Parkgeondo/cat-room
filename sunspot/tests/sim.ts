@@ -6,7 +6,7 @@ import rig from '../src/cat/rig_tabby.json';
 import {MathUtils,Vector3} from 'three';
 import {Timer} from '../src/timer';
 import {Roam,homeSpot} from '../src/cat/roam';
-import {clearAisle,DOOR} from '../src/world/things';
+import {clearAisle,DOOR,exitSide} from '../src/world/things';
 import {seeded} from './check';
 const room=new Room(),nav=new NavGrid(room);
 const cat=new Cat(room,nav,{defs:bonesFromJson(rig),probeScale:1.5,clips:true});
@@ -35,7 +35,8 @@ export {Timer};
 export {Book,wares,olds,slots,clash,BONUS,LEAST} from '../src/book';
 export {seeded} from './check';
 /** 앱과 같은 길로 돌아다니다가 나가고 들어오는 동안 발과 몸이 지나간 곳: [x, z, 반지름, 발인지] */
-export function outing(seed:number,times:number){
+export function outing(seed:number,times:number,slot:string|null=null){
+ const side=exitSide([{slot}]);
  const old=Math.random;Math.random=seeded(seed);
  try{
   const grid=new NavGrid(room);clearAisle(grid);
@@ -51,13 +52,13 @@ export function outing(seed:number,times:number){
   const go=()=>{for(let i=0;i<14/dt;i++){step();if(i>4&&!cat.sit&&!cat.isWalking)return}};
   for(let n=0;n<times;n++){
    for(const stop=clock+6+Math.random()*30;clock<stop;clock+=dt){step();roam.watch(true,dt);if(cat.isWalking)still=0;else roam.idle(clock,still+=dt,false)}
-   leaving=true;for(let k=0;k<4&&root.x>-1.02;k++){walk(-1.35,DOOR);go()}
-   if(root.x>-1.02)throw Error('나가지 못함 '+seed);
+   leaving=true;for(let k=0;k<4&&root.x*side<1.02;k++){walk(side*1.35,side>0?-.054:DOOR);go()}
+   if(root.x*side<1.02)throw Error('나가지 못함 '+seed);
    leaving=false;home();go();if(Math.abs(root.x+.13)>.3)throw Error('돌아오지 못함 '+seed);
   }
   return trace;
  }finally{Math.random=old}
 }
-export {SPOTS,Things,BOARD,cords} from '../src/world/things';
+export {SPOTS,Things,BOARD,cords,exitSide} from '../src/world/things';
 export {Store,TIMER,BOOK} from '../src/store';
 export * as three from 'three';

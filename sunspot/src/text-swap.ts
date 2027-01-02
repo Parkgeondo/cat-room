@@ -188,8 +188,7 @@ const motion = new Map([digits, clockFade, label, message, toast].map(fx => [fx,
 function swap(node: Text, before: string) {
   const host = node.parentElement!;
   const text = node.data;
-  const numeric = host.matches('#coins, #much, .dial b') ||
-    (host.matches('.main') && /^\d+분으로 정하기$/.test(text) && text.length === before.length);
+  const numeric = host.matches('#coins, #much, .dial b, .minutes');
   const fx = host.id === 'clock' ? clockFade : numeric ? digits : host.closest('#toast, #bubble') ? toast :
     text.length <= 12 && !text.includes('\n') && !host.closest('p, small, .times') ? label : message;
   const keys = motion.get(fx)!;

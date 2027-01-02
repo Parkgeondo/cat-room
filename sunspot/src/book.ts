@@ -58,8 +58,8 @@ export interface Ware{
  /** 처음부터 방에 있던 물건이 놓여 있던 자리 */
  home?:string;
 }
-/** cover 는 차지하는 책상 격자의 칸(world/grid.ts). 칸이 하나라도 겹치는 두 자리는 함께 쓰지 못한다. only 는 그 물건에만 권하는 자리. room 은 놓을 수 있는 가장 큰 반지름(m). wall 은 벽, hang 은 창문에 달린 고리, under 는 커튼 자락 밑, tight 는 책과 벽 사이의 좁은 곳 */
-export interface Slot{id:string;name:string;room:number;wall?:boolean;hang?:boolean;under?:boolean;tight?:boolean;cover?:string[];only?:string}
+/** cover 는 차지하는 책상 격자의 칸(world/grid.ts). 칸이 하나라도 겹치는 두 자리는 함께 쓰지 못한다. only 는 그 물건에만 권하는 자리. room 은 놓을 수 있는 가장 큰 반지름(m). wall 은 벽, hang 은 창문에 달린 고리, under 는 커튼 자락 밑, tight 는 책과 벽 사이의 좁은 곳, low 는 커피와 안경만 들어가는 방석 뒤 */
+export interface Slot{id:string;name:string;room:number;wall?:boolean;hang?:boolean;under?:boolean;tight?:boolean;low?:boolean;cover?:string[];only?:string}
 
 /** 끝까지 마치면 더 주는 코인과, 중간에 그만둬도 남기는 가장 짧은 시간(분) */
 export const BONUS=5,LEAST=5;
@@ -89,7 +89,7 @@ export const slots:Slot[]=[
  {id:'hang',name:'창문 왼쪽 고리',room:.065,hang:true},{id:'hook',name:'창문 오른쪽 고리',room:.065,hang:true},
  {id:'tea',name:'방석 왼쪽',room:.11},{id:'specs',name:'앞쪽 왼편',room:.11},{id:'note',name:'앞쪽 가운데',room:.11,only:'note'},
  {id:'wall',name:'벽',room:.065,wall:true},
- ...PLACES.map(({id,name,cover,big})=>({id,name,cover,room:big?.11:SMALL})),
+ ...PLACES.map(({id,name,cover,big})=>({id,name,cover,room:big?.11:SMALL,low:big&&cover.length===2})),
 ];
 for(const s of slots)s.cover??=OLD[s.id];
 const covers=new Map(slots.map(s=>[s.id,s.cover]));
@@ -323,7 +323,7 @@ export class Book{
  at(slot:string){const l=this.on(slot);return l.find(o=>o.slot===slot)??l[0]}
  /** 이 자리와 칸이 겹치는 물건 모두 */
  on(slot:string){return this.owned.filter(o=>clash(o.slot,slot))}
- fits(id:string,slot:string){const w=thing(id),s=slots.find(s=>s.id===slot);return !!w&&!!s&&(!s.wall||!!w.wall)&&(!w.hang||!!s.hang)&&(!w.leafy||!s.under)&&(!w.long||!s.tight)&&(w.size??SMALL)<=s.room}
+ fits(id:string,slot:string){const w=thing(id),s=slots.find(s=>s.id===slot);return !!w&&!!s&&(!s.wall||!!w.wall)&&(!w.hang||!!s.hang)&&(!w.leafy||!s.under)&&(!w.long||!s.tight)&&(!s.low||id==='cup'||id==='glasses')&&(w.size??SMALL)<=s.room}
  /** 이 물건을 놓으라고 권할 자리인지. 작은 물건에는 한 칸을, 큰 물건에는 여러 칸을 권한다. 예전에 놓은 곳은 권하지 않는 자리여도 그대로 둔다 */
  suits(id:string,s:Slot){return (!s.only||s.only===id)&&(!s.cover||s.cover.length>1===(thing(id)?.size??SMALL)>SMALL)}
  /** 산다. 코인이 모자라거나 이미 있으면 false */

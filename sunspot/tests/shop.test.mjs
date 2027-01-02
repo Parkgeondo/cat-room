@@ -7,7 +7,7 @@ const code=(await build.generate({format:'esm'})).output[0].code;
 await build.close();
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const {outing,seeded,Timer,Book,wares,olds,slots,clash,SPOTS,Things,BOARD,cords,three,BONUS,LEAST}=await import('data:text/javascript;base64,'+Buffer.from(code+'\n//# sourceURL=shop-simulation.js').toString('base64'));
+const {outing,exitSide,seeded,Timer,Book,wares,olds,slots,clash,SPOTS,Things,BOARD,cords,three,BONUS,LEAST}=await import('data:text/javascript;base64,'+Buffer.from(code+'\n//# sourceURL=shop-simulation.js').toString('base64'));
 const MIN=60000,noon=new Date(2026,11,15,12,0).getTime();
 /** n 코인이 든 장부 */
 const rich=n=>{const b=new Book();b.add(1,(n-BONUS)*MIN,n-BONUS,noon);assert.equal(b.coins,n);return b};
@@ -91,17 +91,19 @@ test('놓을 자리는 서로, 방석, 호두가 드나드는 길과 겹치지 �
  }
 });
 test('돌아다니다가 나가고 들어오는 호두가 놓인 물건을 밟지 않고, 덮은 노트는 방석에 걸치지 않는다',()=>{
- const T=three,trace=[1,3,4,12,14,19,22,29,43].flatMap(seed=>outing(seed,4)),path=slots.filter(s=>s.cover&&!['right','vase','bloom'].includes(s.id)).map(s=>s.id),least=(list,f)=>list.reduce((n,t)=>Math.min(n,f(t)),9);
+ const seeds=[1,3,4,12,14,19,22,29,43],left=seeds.flatMap(seed=>outing(seed,4)),right=seeds.flatMap(seed=>outing(seed,4,'m1+'));
+ const both=left.concat(right),traceFor=k=>exitSide([{slot:k}])===1?right:both;
+ const T=three,path=slots.filter(s=>s.cover&&!['right','vase','bloom'].includes(s.id)).map(s=>s.id),least=(list,f)=>list.reduce((n,t)=>Math.min(n,f(t)),9);
  // 덮은 노트는 책 옆에는 놓을 수 없다. 책과 벽, 꽃병 자리 사이가 노트보다 좁다
  assert.deepEqual(slots.filter(s=>new Book().fits('note',s.id)).map(s=>s.id),slots.filter(s=>s.cover?.length>3).map(s=>s.id));
  // 방석 뒤 오른쪽 자리에는 이음매에서 제자리로 돌 때 드물게 엉덩이가 스친다. 물건을 옮길 수 있기 전부터 있던 걸음이라 여기서 따지지 않는다
- for(const k of path){const {at}=SPOTS[k];const r=slots.find(s=>s.id===k).room,near=least(trace,([x,z,q])=>Math.hypot(x-at[0],z-at[2])-q);assert.ok(near>r,k+' '+near)}
+ for(const k of path){const {at}=SPOTS[k];const r=slots.find(s=>s.id===k).room,near=least(traceFor(k),([x,z,q])=>Math.hypot(x-at[0],z-at[2])-q);assert.ok(near>r,k+' '+near)}
  const flat=()=>[0,1,2,3,4,5].map(()=>new T.Vector3(1,1,1)),scene=new T.Scene(),past=globalThis.document;globalThis.document={createElement:()=>({getContext:()=>new Proxy({},{get:(_,k)=>/^create\w+Gradient$/.test(k)?()=>({addColorStop(){}}):()=>{},set:()=>true})})};
  try{const things=new Things(scene,{around:flat,sun:()=>0,bright:flat()},()=>new T.Mesh(),{},new T.Texture());for(const slot of slots.filter(s=>s.id!=='note'&&new Book().fits('note',s.id)).map(s=>s.id)){
   things.sync([{id:'note',slot}],0);scene.updateMatrixWorld(true);
   const group=scene.getObjectByName('thing:note'),box=new T.Box3(),back=group.matrixWorld.clone().invert(),v=new T.Vector3();
   group.traverse(o=>{if(o.isMesh){const p=o.geometry.attributes.position;for(let i=0;i<p.count;i++)box.expandByPoint(v.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld).applyMatrix4(back))}});
-  const paws=trace.filter(t=>t[3]),gap=(x,z)=>{v.set(x,.01,z).applyMatrix4(back);return Math.hypot(Math.max(box.min.x-v.x,0,v.x-box.max.x),Math.max(box.min.z-v.z,0,v.z-box.max.z))};
+  const paws=traceFor(slot).filter(t=>t[3]),gap=(x,z)=>{v.set(x,.01,z).applyMatrix4(back);return Math.hypot(Math.max(box.min.x-v.x,0,v.x-box.max.x),Math.max(box.min.z-v.z,0,v.z-box.max.z))};
   if(path.includes(slot)){const near=least(paws,([x,z,r])=>gap(x,z)-r);assert.ok(near>.005,slot+' 발 '+near)}
   for(const [x0,x1] of [[-.49,.23],[.24,.78]])for(let i=0;i<=60;i++)for(const [x,z] of [[x0+(x1-x0)*i/60,-.28],[x0+(x1-x0)*i/60,.27],[x0,-.28+.55*i/60],[x1,-.28+.55*i/60]])assert.ok(gap(x,z)>0,slot+' 방석 '+x+','+z);
  }

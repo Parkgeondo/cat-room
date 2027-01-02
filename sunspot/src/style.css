@@ -169,6 +169,12 @@ i.cheese{background:repeating-linear-gradient(100deg,#e2a05a 0 5px,#c67c37 5px 8
 .dial{position:relative;width:min(100%,232px);aspect-ratio:1;margin:0 auto;touch-action:none;cursor:grab;border-radius:50%}.dial:active{cursor:grabbing}.dial:focus-visible{outline:3px solid var(--color-line-focus);outline-offset:-3px}.dial svg{width:100%;height:100%;fill:none}
 .dial .rail{stroke:var(--color-paper-sand);stroke-width:20}.dial .arc{stroke:var(--color-accent-caramel);stroke-width:20}.dial .ticks path{stroke:var(--color-line-paper-strong);stroke-width:1.5}.dial .ticks .long{stroke:var(--color-text-on-light-soft);stroke-width:2}.dial .knob{fill:var(--color-fill-white);stroke:var(--color-accent-brick);stroke-width:5}
 #options .dial p{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:3px;margin:0;line-height:1;font-size:var(--font-size-lead);color:var(--color-text-on-light);pointer-events:none}.dial b{font-family:var(--font-clock);font-size:var(--font-size-dial);font-weight:var(--font-weight-regular);letter-spacing:var(--font-tracking-clock)}
+/* 두 자리 기준으로 단추 문구를 가운데 두고, 백의 자리는 왼쪽으로 늘린다. */
+.main :is(.minutes,.sound-name){display:inline-block;text-align:right;white-space:pre}
+.main .minutes{width:3ch;margin-inline-start:-1ch;font-variant-numeric:tabular-nums}
+.main .sound-name{width:5em;margin-inline-start:-2.5em}
+.main :is(.minutes,.sound-name) ts-run{width:100%}
+.main :is(.minutes,.sound-name) ts-old{text-align:right;white-space:pre}
 #options .quick{display:flex;gap:var(--space-3);margin-top:var(--space-4)}#options .quick button{flex:1;align-items:center;margin:0;padding:0;height:var(--size-button)}#options .quick+button{margin-top:var(--space-6)}#options .quick~p{margin:var(--space-5) 0 0}
 @media(max-height:535px) and (min-width:560px){#panel:has(.dial){width:min(620px,92vw);padding:var(--space-7) var(--space-9)}#options:has(.dial){display:grid;grid-template-columns:200px 1fr;column-gap:var(--space-9);align-content:start}.dial{width:200px;grid-area:1/1/6/2;align-self:start}#options:has(.dial)>*:not(.dial){grid-column:2}}
 /* 창 위에 한 가지를 알리는 작은 창 */

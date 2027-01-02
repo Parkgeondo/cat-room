@@ -228,15 +228,21 @@ function dialog(title:string,description:string,items:[string,string,boolean,((w
  tip(o,description);panel.showModal()
 }
 q('#close').onclick=()=>panel.close();q('#noticed').onclick=()=>(q('#notice') as HTMLDialogElement).close();
+/** 바뀌는 값만 교체한다. 뒤 문구는 같은 자리에 둔다. */
+function settingButton(o:HTMLElement,kind:'minutes'|'sound-name',suffix:string){
+ const main=add(o,'button','','main'),label=add(main,'span'),value=add(label,'span','',kind);
+ label.append(suffix);
+ return [main,value] as const
+}
 /** 집중 시간을 다이얼로 고른다. 자주 쓰는 시간은 단추를 누르면 다이얼이 그리로 간다 */
 q('#choose').onclick=()=>{
  page='';const was=store.look,o=q('#options');let m=timer.minutes;q('h2').textContent='집중 시간';o.replaceChildren();
  const d=dial(m,show);o.append(d.el);
  const quick=add(o,'div','','quick'),picks=[15,25,50].map(v=>{const b=add(quick,'button',v+'분');b.onclick=()=>{d.set(v);show(v)};return [v,b] as const});
- const main=add(o,'button','','main');
+ const [main,minutes]=settingButton(o,'minutes','분으로 정하기');
  // 이 창을 띄워 둔 사이 다른 창에서 집중을 시작하거나 마쳤을 수 있다
  main.onclick=()=>{panel.close();turn(()=>{if(timer.phase==='ready'){timer.minutes=m;timer.reset()}},was)};
- function show(v:number){m=v;for(const [n,b] of picks)b.setAttribute('aria-pressed',String(n===v));main.textContent=v+'분으로 정하기'}
+ function show(v:number){m=v;for(const [n,b] of picks)b.setAttribute('aria-pressed',String(n===v));minutes.textContent=String(v)}
  show(m);panel.showModal();o.scrollTop=0
 };
 q('#choose').addEventListener('click',bells);
@@ -468,7 +474,8 @@ function counter(){
  const w=thing(held),mine=w&&book.has(held),short=w?w.price-book.coins+book.debt:0,main=q('#take') as HTMLButtonElement;
  const say=(sel:string,text:string)=>{if(q(sel).textContent!==text)q(sel).textContent=text};
  say('#name',w?w.name:'내 곁의 고양이 가게 '+(sheet+1)+'/'+SETS.length);
- say('#about',w?'':book.debt?'먼저 쓴 '+book.debt+'코인을 채우는 중이에요':SETS[sheet].some(id=>book.has(id)?.slot)?'색이 빠진 물건은 이미 배치했어요':'물건을 누르면 꺼내서 볼 수 있어요');
+ const hint=SETS[sheet].some(id=>book.has(id)?.slot)?'':'물건을 누르면 꺼내서 볼 수 있어요';
+ say('#about',w?'':book.debt?'먼저 쓴 '+book.debt+'코인을 채우는 중이에요':hint);
  // 짚고 있던 단추가 하는 일이 바뀌거나 사라지면, 눌러도 장부가 바뀌지 않는 단추로 옮긴다
  const at=document.activeElement,stow=q('#stow'),does=!w?'':mine?(mine.slot?'move':'fetch'):'buy',kept=main.dataset.key===held+does;main.dataset.key=held+does;
  main.hidden=!w;main.disabled=!!w&&!mine&&short>0;
@@ -518,10 +525,10 @@ function tell(id:string){
 const quiet=new Flag('sunspot:quiet:v1',()=>localStorage),loudKey='sunspot:loud:v1';
 let audio:AudioContext|undefined,master:GainNode|undefined,yard:Outside|undefined,voice:Voice|undefined,on=false,muted=quiet.on,level=60;
 /** 고를 수 있는 배경음. 단추에 쓰는 이름과 가장 중요한 단추에 쓰는 이름 */
-const BEDS:[Bed,string,string][]=[['wind','바람과 새','바람과 새 소리'],['rain','빗소리','빗소리'],['fire','난로 소리','난로 소리']],bedKey='sunspot:bed:v1';
+const BEDS:[Bed,string,string][]=[['wind','바람과 새','바람과 새 '],['rain','빗소리','빗'],['fire','난로 소리','난로 ']],bedKey='sunspot:bed:v1';
 let bed:Bed='wind';
 /** 저장해 둔 배경음을 따른다 */
-function bedding(){try{const v=localStorage.getItem(bedKey);if(isBed(v))bed=v}catch{}const name=BEDS.find(b=>b[0]===bed)![1];q('#which span').textContent=name;q('#which').setAttribute('aria-label','배경음 고르기, 지금은 '+name)}
+function bedding(){try{const v=localStorage.getItem(bedKey);if(isBed(v))bed=v}catch{}view?.weather(bed);const name=BEDS.find(b=>b[0]===bed)![1];q('#which span').textContent=name;q('#which').setAttribute('aria-label','배경음 고르기, 지금은 '+name)}
 bedding();
 /** 저장해 둔 크기를 따른다 */
 function gauge(){try{const v=Number(localStorage.getItem(loudKey)??60);if(Number.isInteger(v)&&v>0&&v<=100)level=v}catch{}}
@@ -619,9 +626,9 @@ let picking=false;
 q('#which').onclick=()=>{
  page='';picking=true;const o=q('#options');let now=bed;q('h2').textContent='배경음';o.replaceChildren();
  const quick=add(o,'div','','quick beds'),picks=BEDS.map(([id,name])=>{const b=add(quick,'button',name);b.onclick=()=>show(id);return [id,b] as const});
- const main=add(o,'button','','main');
+ const [main,soundName]=settingButton(o,'sound-name','소리로 정하기');
  main.onclick=()=>{bed=now;try{localStorage.setItem(bedKey,bed)}catch{}panel.close()};
- function show(v:Bed){now=v;yard?.choose(v);for(const [id,b] of picks)b.setAttribute('aria-pressed',String(id===v));main.textContent=BEDS.find(b=>b[0]===v)![2]+'로 정하기'}
+ function show(v:Bed){now=v;yard?.choose(v);for(const [id,b] of picks)b.setAttribute('aria-pressed',String(id===v));soundName.textContent=BEDS.find(b=>b[0]===v)![2]}
  show(now);panel.showModal();o.scrollTop=0
 };
 panel.addEventListener('close',()=>{if(!picking)return;picking=false;bedding();yard?.choose(bed);q('#sound').focus({preventScroll:true})});
@@ -778,7 +785,7 @@ async function init(){
   pick(id){if(held)pickUp(held);else if(id)pickUp(id)},swipe:flip,
   spots(list){marks=list;pin()},
   tags(list,shown){const o=q('#tags');o.classList.toggle('shown',!!shown);if(list.length)for(const b of o.children as HTMLCollectionOf<HTMLElement>){const t=list.find(t=>t.id===b.dataset.id);b.hidden=!t;if(t)b.style.translate=t.x+'px '+t.y+'px'}}
- },look);view.wear(look);void unpack().catch(()=>{});
+ },look);view.wear(look);view.weather(bed,true);void unpack().catch(()=>{});
  try{const old=localStorage.getItem(photoKey);if(old)view.setPhoto(old)}catch{}
  window.addEventListener('resize',()=>{if(placing)again();if(drawn){held='';view?.drawer?.hold('');counter()}shade()});
  // 다 열리기 전에는 뒤에 있는 단추를 누를 수 없다

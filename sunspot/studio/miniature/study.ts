@@ -79,6 +79,8 @@ function litMapsChunk(isMap:boolean){
  return /* glsl */`
 vec3 s = ${isMap?'texture2D( lightMap, vLightMapUv ).rgb':'vColor.rgb'};
 vec3 L = s * s * ${LIGHT_RANGE.toFixed(1)};
+float lamp = 1. / (1. + 5. * dot(vWPos-vec3(.635,.33,-.31),vWPos-vec3(.635,.33,-.31)));
+L *= 1. + weather.x*(vec3(.39,.60,.84)-1.) + weather.y*(vec3(.065,.12,.24) + vec3(1.05,.49,.12)*lamp-1.);
 #if defined( RE_IndirectDiffuse )
  irradiance += L * PI;
 #endif
@@ -163,6 +165,8 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
  rawEnv.dispose();
  pmrem.dispose();
 
+ // x는 비, y는 밤, z는 유리창 위 빗방울의 시간이다.
+ const weather=new T.Vector3(),motion=matchMedia('(prefers-reduced-motion: reduce)');
  const veins=drawVeins(renderer);
  const room=gltf.scene;
  scene.add(room);
@@ -235,9 +239,10 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
     const mapsChunk=litMapsChunk(isMap);
     std.onBeforeCompile=shader=>{
      shader.uniforms.uSunDir=G.uSunDir;
+     shader.uniforms.weather={value:weather};
      shader.vertexShader=swap(shader.vertexShader,'#include <common>','#include <common>\nvarying vec3 vWPos;');
      shader.vertexShader=swap(shader.vertexShader,'#include <project_vertex>','#include <project_vertex>\n\tvWPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
-     let f=swap(shader.fragmentShader,'#include <common>','#include <common>\n'+SUN_GATE_GLSL);
+     let f=swap(shader.fragmentShader,'#include <common>','#include <common>\nuniform vec3 weather;\n'+SUN_GATE_GLSL);
      if(!isMap)f=swap(f,'#include <color_fragment>','');
      if(tile){
       // 색 질감의 평균은 선형 .5이므로 두 배 하면 1을 중심으로 한 밝기가 된다.
@@ -261,6 +266,10 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
      ...(isMap?{map:lightMap}:{vertexColors:true}),
     });
     basic.onBeforeCompile=shader=>{
+     shader.uniforms.weather={value:weather};
+     shader.fragmentShader='uniform vec3 weather;\n'+swap(shader.fragmentShader,'#include <opaque_fragment>',`
+      outgoingLight *= 1. + weather.x*(vec3(.36,.56,.78)-1.) + weather.y*(vec3(.18,.15,.22)-1.);
+      #include <opaque_fragment>`);
      if(isMap){
       shader.fragmentShader=swap(
        shader.fragmentShader,
@@ -351,6 +360,20 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
   new T.PlaneGeometry(viewW,viewH),
   new T.MeshBasicMaterial({map:viewTex,fog:false}),
  );
+ // 눈밭의 명암을 보존하고 멀리 있는 집의 창문만 노랗게 남긴다.
+ viewPlane.material.onBeforeCompile=shader=>{
+  shader.uniforms.weather={value:weather};
+  shader.fragmentShader='uniform vec3 weather;\n'+swap(shader.fragmentShader,'#include <map_fragment>',`
+   #include <map_fragment>
+   vec3 day=diffuseColor.rgb;
+   float lightness=dot(day,vec3(.2126,.7152,.0722));
+   vec3 overcast=vec3(.036,.059,.087)+lightness*vec3(.18,.25,.31);
+   vec3 night=vec3(.002,.006,.022)+lightness*vec3(.018,.047,.107);
+   vec2 house=abs(vMapUv-vec2(.46,.435));
+   float windows=(1.-smoothstep(.072,.093,house.x))*(1.-smoothstep(.01,.022,house.y))*smoothstep(.22,.85,day.r-day.b)*day.r*day.r*day.r;
+   night+=vec3(1.32,.60,.17)*windows;
+   diffuseColor.rgb=day*(1.-weather.x-weather.y)+overcast*weather.x+night*weather.y;`);
+ };
  viewPlane.position.copy(eye).addScaledVector(viewDir,VIEW.dist);
  viewPlane.lookAt(eye);
  viewPlane.castShadow=false;
@@ -362,7 +385,7 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
  yard.setAttribute('position',new T.Float32BufferAttribute([...near,...near.map(p=>p.clone().setZ(-.8))].flatMap(p=>p.toArray()),3));
  yard.setAttribute('uv',new T.Float32BufferAttribute([0,0,1,0,0,.12,1,.12],2));
  yard.setIndex([0,2,1,1,2,3]);
- scene.add(new T.Mesh(yard,viewPlane.material.clone()));yard.computeBoundingSphere();
+ scene.add(new T.Mesh(yard,viewPlane.material));yard.computeBoundingSphere();
 
  // 전등 무리, 먼지, 찻잔 김
  const glow=canvasTex(256,c=>{
@@ -397,7 +420,7 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
   return o;
  });
 
- scene.add(windowGlass());
+ scene.add(windowGlass(weather));
 
  // 창 구멍에서 해의 반대 방향으로 뻗는 빛줄기 4장
  const shaftTex=canvasTex(256,c=>{
@@ -459,7 +482,31 @@ export async function furnish(scene:T.Scene,renderer:T.WebGLRenderer):Promise<(t
   scene.add(mesh);
  }
 
+ const light=(color:T.Color,base:readonly number[],rain:number[],night:number[])=>{
+  const k=1-weather.x-weather.y;
+  color.setRGB(base[0]*k+rain[0]*weather.x+night[0]*weather.y,base[1]*k+rain[1]*weather.x+night[1]*weather.y,base[2]*k+rain[2]*weather.x+night[2]*weather.y);
+ };
+ let lastTime=0;
  return (t:number)=>{
+  // 배경음을 고를 때는 소리만 미리 듣고, 정한 뒤에 유리와 방 안의 빛을 함께 바꾼다.
+  const rain=+(scene.userData.bed==='rain'),night=+(scene.userData.bed==='fire');
+  const f=motion.matches||scene.userData.snapWeather?1:1-Math.exp(-4*(t-lastTime));
+  lastTime=t;scene.userData.snapWeather=false;
+  if(weather.x!==rain||weather.y!==night){
+   const toward=(v:number,w:number)=>Math.abs(w-v)<.001?w:T.MathUtils.lerp(v,w,f);
+   weather.x=toward(weather.x,rain);weather.y=toward(weather.y,night);
+   const day=Math.max(0,1-weather.x-weather.y);
+   sun.intensity=SUN.power*day;
+   shaftMat.opacity=SHAFT*day;motes.material.opacity=.64*day;
+   halo.material.opacity=.25+.17*weather.x+.53*weather.y;
+   light(fog.color,HAZE.color,[.22,.32,.42],[.05,.046,.087]);
+   light(G.uSunCol.value,CAT.sun,[0,0,0],[0,0,0]);
+   light(G.uKeyCol.value,CAT.key,[.16,.23,.33],[.085,.11,.19]);
+   light(G.uSkyCol.value,CAT.sky,[.26,.33,.42],[.17,.14,.15]);
+   light(G.uGroundCol.value,CAT.ground,[.24,.23,.23],[.16,.085,.05]);
+   light(G.uFillCol.value,CAT.fill,[.22,.23,.26],[.34,.18,.085]);
+  }
+  if(!motion.matches&&weather.x>0)weather.z=t%3600;
   motes.position.set(.02*Math.sin(t*.4),.04*Math.cos(t*.23),.015*Math.sin(t*.24));
   if(pivot)pivot.rotation.z=Math.sin(t*.82)*SWING.turn;
   const cup=things.moved('cup');
